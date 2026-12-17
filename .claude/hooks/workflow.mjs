@@ -11,6 +11,7 @@
  * @property {number | null} ticket
  * @property {boolean} needsClear    a feature finished in this context; /clear before the next one
  * @property {boolean} harnessUnlocked  user allowed edits to hooks, settings, CLAUDE.md, rules
+ * @property {number} apiAllowance  outbound API requests the user has allowed and the agent has not used yet
  * @property {string[]} log
  */
 
@@ -23,6 +24,7 @@ export function initialState() {
     ticket: null,
     needsClear: false,
     harnessUnlocked: false,
+    apiAllowance: 0,
     log: [],
   };
 }
@@ -47,6 +49,7 @@ export function statusLine(state) {
   if (state.specIssue) parts.push(`spec=#${state.specIssue}`);
   if (state.ticket) parts.push(`ticket=#${state.ticket}`);
   if (state.harnessUnlocked) parts.push("harness=UNLOCKED");
+  if (state.apiAllowance > 0) parts.push(`api_requests_allowed=${state.apiAllowance}`);
   return `[workflow] ${parts.join(" ")}. ${NEXT_STEP[state.phase]} Questions to the user: tag [Current feature] or [Follow-up].`;
 }
 
@@ -62,6 +65,7 @@ export function sessionContext(state) {
     "Code edits are blocked outside the build phase. Never merge, never push to main, never skip hooks (--no-verify).",
     "Claim nothing is done or passing without fresh command output in the same message.",
     "Tag every decision you ask the user for as [Current feature] (update the spec and tickets) or [Follow-up] (append to docs/FOLLOWUPS.md, do not build).",
+    "Never send an external API request without the user's permission. Reuse a cached response in .cache/api/ or a test fixture first; if none fits, ask, naming the endpoint and the number of requests. The user allows it by typing `allow api once` or `allow api <n>`.",
   ].join("\n");
 }
 
@@ -89,6 +93,20 @@ export function applyPrompt(state, prompt, now = new Date().toISOString()) {
       state: next,
       note: "Harness unlocked: hooks, settings, CLAUDE.md and rules may be edited until `lock harness`.",
     };
+  }
+  const allow = lower.match(/^allow api (once|\d+)$/);
+  if (allow) {
+    next.apiAllowance = allow[1] === "once" ? 1 : Math.min(Number(allow[1]), 50);
+    record(`api requests allowed: ${next.apiAllowance}`);
+    return {
+      state: next,
+      note: `The agent may send ${next.apiAllowance} outbound API request(s), after checking the cache.`,
+    };
+  }
+  if (lower === "deny api") {
+    next.apiAllowance = 0;
+    record("api requests denied");
+    return { state: next, note: "Outbound API requests are blocked again." };
   }
   if (lower === "lock harness") {
     next.harnessUnlocked = false;
@@ -286,13 +304,34 @@ function writesToFile(segment) {
   return />/.test(stripped.replace(/"[^"]*"|'[^']*'/g, ""));
 }
 
+// Commands that send a request to an external API. git, gh (GitHub) and npm (the registry) are tooling, not APIs.
+const API_REQUEST =
+  /(^|[\s;&|(])(curl|wget|http|https|xh|httpie)\s|\bfetch\s*\(|\baxios\b|\b(npx|uvx)\s+(-y\s+)?@?reporails/;
+
+/**
+ * @param {WorkflowState} state
+ * @param {string} command
+ * @param {string} branch
+ * @returns {{ deny?: string, needsChecks?: boolean, usesApi?: boolean }}
+ */
+export function checkBash(state, command, branch) {
+  if (!API_REQUEST.test(command)) return checkBashRules(state, command, branch);
+  if (state.apiAllowance < 1) {
+    return {
+      deny: "Blocked: this sends an external API request. Reuse a cached response in .cache/api/ or a fixture first. If none fits, ask the user, naming the endpoint and how many requests; they allow it by typing `allow api once`.",
+    };
+  }
+  const verdict = checkBashRules(state, command, branch);
+  return verdict.deny ? verdict : { ...verdict, usesApi: true };
+}
+
 /**
  * @param {WorkflowState} state
  * @param {string} command
  * @param {string} branch
  * @returns {{ deny?: string, needsChecks?: boolean }}
  */
-export function checkBash(state, command, branch) {
+function checkBashRules(state, command, branch) {
   for (const [pattern, what] of DESTRUCTIVE) {
     if (pattern.test(command))
       return { deny: `Blocked: ${what}. Ask the user to do this themselves if it is really needed.` };

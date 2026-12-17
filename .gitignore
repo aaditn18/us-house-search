@@ -10,3 +10,6 @@ coverage/
 
 # Mockup images stay local (referenced from docs/VISION.md)
 docs/vision/*.png
+
+# cached API responses (may hold provider data; never committed)
+.cache/

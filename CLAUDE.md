@@ -24,11 +24,14 @@ Hooks in `.claude/hooks/` enforce them, so follow a hook's block message instead
    - Tell the user when a `[Current feature]` change no longer fits the approved spec, because they may want to re-approve it.
    - Append a `[Follow-up]` decision as a row in `docs/FOLLOWUPS.md`, and build it only after the user promotes it into `docs/ROADMAP.md`.
 8. Ask the user to type `unlock harness` before you edit hooks, settings, rules, skills, agents, CI or this file.
+9. Ask the user before sending any external API request, naming the endpoint and the number of requests; they allow it by typing `allow api once` or `allow api <n>`.
+   - Look for a cached response in `.cache/api/` or a fixture in `tests/fixtures/` before asking, as the `External APIs` section describes.
 
 - *Never type or simulate a gate command such as `approve design` yourself.*
 - *Never push to `main`, use `--no-verify`, or force push.*
 - *Never run `gh pr merge`.*
 - *Never edit `docs/VISION.md`, `docs/vision/`, `.env*` or `.claude/state/`.*
+- *Never send an external API request, from the shell, a script or a test, without the user's permission.*
 
 | Phase | Your work | Skills | The user opens the next gate with |
 |---|---|---|---|
@@ -85,6 +88,18 @@ The lefthook pre-commit hook formats and typechecks staged files, and the pre-pu
 - *Never log a user's search criteria together with anything that identifies them.*
 - Validate every MCP tool argument before it reaches a data provider or a query.
 
+## External APIs
+
+The data sources have small quotas (RentCast's free plan allows 50 requests a month), so every request counts.
+
+- Reuse a cached response before any new request: check `.cache/api/<provider>/` for a file keyed by the SHA-256 of the method, URL and body.
+- Save every live response to `.cache/api/<provider>/<hash>.json`, with the request and a `fetchedAt` timestamp.
+- Serve repeat searches from that cache in app code, and show the cached results with their age when a live call fails.
+- Run every test against a recorded response in `tests/fixtures/`, never a live endpoint.
+- Batch a request to return as many homes as the provider allows per call, such as RentCast's `limit=500`.
+- The hooks block `curl`, `wget`, `fetch(` and `npx @reporails/cli` until the user types `allow api once`; `git`, `gh` and `npm install` count as tooling.
+- *Never retry a failed API request in a loop: report the failure and ask the user.*
+
 ## MCP
 
 - The app itself is an MCP server; its tools and widgets live in `src/` once the first feature creates them.
@@ -126,4 +141,4 @@ docs/
 ## Health checks
 
 - Suggest `/ponytail-audit` and `/improve-codebase-architecture` after every third shipped feature.
-- Ask the user to run `npx @reporails/cli check` after this file, `.claude/rules/`, skills or agents change, because it sends them to Reporails' service.
+- Ask the user to type `allow api once` for `npx @reporails/cli check` after this file, `.claude/rules/`, skills or agents change, because it sends them to Reporails' service and is limited to 5 checks an hour.

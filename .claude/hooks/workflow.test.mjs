@@ -210,3 +210,39 @@ describe("session context", () => {
     assert.match(text, /docs\/FOLLOWUPS\.md/);
   });
 });
+
+describe("external API requests", () => {
+  it("are blocked until the user allows them, in every phase", () => {
+    for (const cmd of [
+      "curl -s https://api.rentcast.io/v1/listings/sale?city=Austin",
+      "wget https://example.com/data.json",
+      "node -e \"fetch('https://api.rentcast.io/v1/markets')\"",
+      "npx -y @reporails/cli check",
+    ]) {
+      assert.match(checkBash(BUILDING, cmd, "feat/5").deny ?? "", /allow api once/, cmd);
+    }
+  });
+
+  it("leave git, GitHub and npm tooling alone", () => {
+    assert.equal(checkBash(BUILDING, "gh issue view 5", "feat/5").deny, undefined);
+    assert.equal(checkBash(BUILDING, "git fetch origin", "feat/5").deny, undefined);
+  });
+
+  it("go through only as many times as the user allowed", () => {
+    const once = applyPrompt(BUILDING, "allow api once").state;
+    assert.equal(once.apiAllowance, 1);
+    assert.deepEqual(checkBash(once, "curl -s https://api.rentcast.io/v1/markets", "feat/5"), { usesApi: true });
+    assert.equal(applyPrompt(BUILDING, "allow api 3").state.apiAllowance, 3);
+    assert.equal(applyPrompt(once, "deny api").state.apiAllowance, 0);
+  });
+
+  it("still obey the other shell rules when allowed", () => {
+    const allowed = applyPrompt(walk("/start-feature x"), "allow api once").state;
+    assert.match(checkBash(allowed, "curl -s https://x.dev/a > src/a.json", "main").deny ?? "", /read-only/);
+  });
+
+  it("are part of the context every session starts with", () => {
+    assert.match(sessionContext(initialState()), /allow api once/);
+    assert.match(sessionContext(initialState()), /\.cache\/api/);
+  });
+});

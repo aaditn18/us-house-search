@@ -111,6 +111,7 @@ switch (event) {
     } else if (tool === "Bash") {
       const verdict = checkBash(state, ti.command ?? "", currentBranch());
       if (verdict.deny) deny(verdict.deny);
+      if (verdict.usesApi) saveState({ ...state, apiAllowance: state.apiAllowance - 1 });
       if (verdict.needsChecks) {
         const failure = runCheck("check");
         if (failure) deny(`Blocked: \`npm run check\` fails, so nothing is pushed or opened as a PR.\n${failure}`);
