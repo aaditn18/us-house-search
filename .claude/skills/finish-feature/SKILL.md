@@ -11,8 +11,10 @@ The hook has already reset the workflow to idle and will block the next `/start-
 1. Check that the work really landed: every ticket of the spec is closed and its PR merged (`gh issue view <spec> --json ...`, `gh pr list --state merged`). If something is open, list it and stop.
 2. Run `npm run check` on an up-to-date `main` and show the result.
 3. Update `docs/ROADMAP.md`: move the feature to **Shipped** with its spec issue, one line on what it delivers toward the vision, and any `shortcut:` debt it left (call the Skill tool with `ponytail-debt`).
-4. Every third feature, suggest `/ponytail-audit` and `/improve-codebase-architecture`.
-5. Commit the roadmap update on a `docs/` branch and open a PR for it.
+4. List the `docs/FOLLOWUPS.md` rows added during this feature and ask the user which, if any, is `next`. Recommend one,
+   tagged **[Follow-up]**, with how it serves the vision.
+5. Every third feature, suggest `/ponytail-audit` and `/improve-codebase-architecture`.
+6. Commit the roadmap and follow-ups update on a `docs/` branch and open a PR for it.
 
 End with exactly this line, so the user knows what to do:
 

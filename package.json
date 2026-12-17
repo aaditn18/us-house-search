@@ -11,14 +11,19 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \".claude/hooks/*.test.mjs\"",
+    "test": "npm run -s test:harness && vitest run",
     "check": "npm run -s lint && npm run -s typecheck && npm run -s test",
-    "prepare": "lefthook install || true"
+    "prepare": "lefthook install || true",
+    "test:harness": "node --test \".claude/hooks/*.test.mjs\""
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/node": "24.19.5",
     "lefthook": "2.3.3",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "lefthook": false
   }
 }

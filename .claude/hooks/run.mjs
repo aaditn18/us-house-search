@@ -77,7 +77,14 @@ switch (event) {
   case "session-start": {
     const state = applySessionStart(loadState(), input.source);
     saveState(state);
-    emit({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: sessionContext(state) } });
+    const major = Number(process.versions.node.split(".")[0]);
+    const nodeWarning =
+      major < 24
+        ? `\nWARNING: hooks run on Node ${process.version}; the project needs Node 24. Tell the user to fix PATH (nvm alias default 24).`
+        : "";
+    emit({
+      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: sessionContext(state) + nodeWarning },
+    });
     break;
   }
 

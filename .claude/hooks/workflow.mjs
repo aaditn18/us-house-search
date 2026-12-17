@@ -47,7 +47,7 @@ export function statusLine(state) {
   if (state.specIssue) parts.push(`spec=#${state.specIssue}`);
   if (state.ticket) parts.push(`ticket=#${state.ticket}`);
   if (state.harnessUnlocked) parts.push("harness=UNLOCKED");
-  return `[workflow] ${parts.join(" ")}. ${NEXT_STEP[state.phase]}`;
+  return `[workflow] ${parts.join(" ")}. ${NEXT_STEP[state.phase]} Questions to the user: tag [Current feature] or [Follow-up].`;
 }
 
 /** Context injected at session start, after /clear and after compaction.
@@ -61,6 +61,7 @@ export function sessionContext(state) {
     "Gates only the user can open: approve design -> approve spec -> approve tickets -> the user merges each PR.",
     "Code edits are blocked outside the build phase. Never merge, never push to main, never skip hooks (--no-verify).",
     "Claim nothing is done or passing without fresh command output in the same message.",
+    "Tag every decision you ask the user for as [Current feature] (update the spec and tickets) or [Follow-up] (append to docs/FOLLOWUPS.md, do not build).",
   ].join("\n");
 }
 

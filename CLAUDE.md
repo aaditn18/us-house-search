@@ -10,7 +10,7 @@ when a hook blocks you, follow its message instead of looking for a way around i
 
 1. **One feature at a time, in a fresh context.** A feature starts with `/start-feature` and ends with `/finish-feature`.
    The user types `/clear` between features. You cannot start a new feature in a context that just finished one.
-2. **Re-anchor before planning.** Read `docs/VISION.md`, `docs/vision/`, `docs/ROADMAP.md`, `GLOSSARY.md` and
+2. **Re-anchor before planning.** Read `docs/VISION.md`, `docs/vision/`, `docs/ROADMAP.md`, `docs/FOLLOWUPS.md`, `GLOSSARY.md` and
    `docs/adr/` at the start of every feature, and say how the feature serves the vision.
 3. **Gates only the user opens.** The user types each of these; you never type or simulate them:
 
@@ -26,7 +26,15 @@ when a hook blocks you, follow its message instead of looking for a way around i
 5. **Never merge, never push to `main`, never use `--no-verify`, never force push.** The user merges every PR.
 6. **Evidence before claims.** Never say done, fixed or passing without fresh output from the command that proves it
    (`verification-before-completion`). The Stop hook runs `npm run check` and blocks a turn that ends on red.
-7. **The vision and the harness are the user's.** You cannot edit `docs/VISION.md`, `docs/vision/`, `.env*` or
+7. **Label every decision you put to the user** as **[Current feature]** or **[Follow-up]**, with your recommendation
+   and one line on why it belongs there. Then act on the label:
+   - **[Current feature]**: after the user decides, update the plan of record before building on it. In align, that is
+     the design notes, `GLOSSARY.md` or an ADR. From spec onward, edit the spec issue (add a dated line under
+     "Plan changes") and every affected ticket. If the change no longer fits the approved spec, say so: the user may
+     want to re-approve.
+   - **[Follow-up]**: append a row to `docs/FOLLOWUPS.md` and do not build it now. It becomes work only when the user
+     promotes it into `docs/ROADMAP.md`.
+8. **The vision and the harness are the user's.** You cannot edit `docs/VISION.md`, `docs/vision/`, `.env*` or
    `.claude/state/`. Hooks, settings, rules, skills, agents, CI and this file need the user to type `unlock harness`.
 
 Every prompt carries a `[workflow]` status line from the hooks: trust it over your memory of the conversation.
@@ -52,6 +60,7 @@ GLOSSARY.md                domain terms (created by domain-modeling as terms set
 docs/
   VISION.md, vision/       the product's end state (user-owned)
   ROADMAP.md               feature order, what shipped, what is next
+  FOLLOWUPS.md             parked decisions and ideas, not yet scheduled
   CODING_STANDARDS.md      the design rules both reviewers check
   adr/                     decisions that are hard to reverse
   agents/                  issue tracker conventions, tooling decisions

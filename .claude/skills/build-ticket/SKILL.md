@@ -25,6 +25,10 @@ The hook has recorded the ticket and unlocked code edits. One ticket at a time.
 - Call the Skill tool with `tdd`. Test only at the seams agreed in the spec. Red, then green, one slice at a time.
 - Run `npm run check` often. The Stop hook runs it too and will not let you end a turn on a red check.
 
+When a question comes up mid-build, tag it **[Current feature]** or **[Follow-up]** (CLAUDE.md rule 7). A
+**[Current feature]** answer updates the spec's "Plan changes" and the ticket before you code it. A **[Follow-up]**
+goes to `docs/FOLLOWUPS.md`; do not build it in this ticket.
+
 ## 4. Review
 
 Commit (Conventional Commits, `Refs #<n>`), then call the Skill tool with `review`. Fix every **Must fix** item and commit again. **Should fix** items: fix, or record why not in the PR.

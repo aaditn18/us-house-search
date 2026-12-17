@@ -70,7 +70,11 @@ A list of testing decisions that were made. Include:
 
 ## Out of Scope
 
-A description of the things that are out of scope for this spec.
+A description of the things that are out of scope for this spec. Anything parked during the interview also gets a row in `docs/FOLLOWUPS.md`.
+
+## Plan Changes
+
+Leave empty at publish time. Every **[Current feature]** decision made after the spec is approved gets a dated line here, and the affected tickets are edited to match.
 
 ## Further Notes
 

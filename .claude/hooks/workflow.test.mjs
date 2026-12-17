@@ -200,5 +200,7 @@ describe("session context", () => {
     assert.match(text, /docs\/VISION\.md/);
     assert.match(text, /phase=align/);
     assert.match(text, /approve design/);
+    assert.match(text, /\[Current feature\].*\[Follow-up\]/);
+    assert.match(text, /docs\/FOLLOWUPS\.md/);
   });
 });
