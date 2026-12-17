@@ -1,0 +1,14 @@
+# Git hooks for everyone, human or agent. Claude Code hooks add the workflow gates on top.
+pre-commit:
+  parallel: true
+  commands:
+    format-and-lint:
+      glob: "*.{ts,tsx,js,mjs,cjs,json,css}"
+      run: npx biome check --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    typecheck:
+      run: npm run -s typecheck
+pre-push:
+  commands:
+    check:
+      run: npm run -s check

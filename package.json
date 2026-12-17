@@ -1,0 +1,24 @@
+{
+  "name": "us-house-search",
+  "version": "0.0.0",
+  "private": true,
+  "description": "ChatGPT app for finding US homes that match any criteria",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \".claude/hooks/*.test.mjs\"",
+    "check": "npm run -s lint && npm run -s typecheck && npm run -s test",
+    "prepare": "lefthook install || true"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "lefthook": "2.3.3",
+    "typescript": "7.0.2"
+  }
+}

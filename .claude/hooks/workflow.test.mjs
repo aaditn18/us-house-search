@@ -1,0 +1,204 @@
+// Harness tests use node:test so they run on a fresh clone with no dependencies installed.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  applyPrompt,
+  applySessionStart,
+  checkBash,
+  checkFileRead,
+  checkFileWrite,
+  initialState,
+  relativePath,
+  sessionContext,
+} from "./workflow.mjs";
+
+/** Drive the state machine with a sequence of user prompts, failing on any block.
+ * @param {...string} prompts */
+function walk(...prompts) {
+  let state = initialState();
+  for (const p of prompts) {
+    const res = applyPrompt(state, p);
+    assert.equal(res.block, undefined, `unexpected block on "${p}": ${res.block}`);
+    state = res.state;
+  }
+  return state;
+}
+
+const BUILDING = walk(
+  "/start-feature saved searches",
+  "approve design",
+  "approve spec #4",
+  "approve tickets",
+  "/build-ticket #5",
+);
+
+describe("gates only move forward through user prompts", () => {
+  it("walks idle -> align -> spec -> tickets -> build", () => {
+    assert.equal(BUILDING.phase, "build");
+    assert.equal(BUILDING.feature, "saved searches");
+    assert.equal(BUILDING.specIssue, 4);
+    assert.equal(BUILDING.ticket, 5);
+    assert.equal(BUILDING.log.length, 5);
+  });
+
+  it("refuses an approval that skips a gate", () => {
+    const aligning = walk("/start-feature x");
+    const res = applyPrompt(aligning, "approve tickets");
+    assert.match(res.block ?? "", /only applies in phase tickets/);
+    assert.equal(res.state, aligning);
+  });
+
+  it("needs the spec issue number", () => {
+    const spec = walk("/start-feature x", "approve design");
+    assert.match(applyPrompt(spec, "approve spec").block ?? "", /Name the spec issue/);
+  });
+
+  it("ignores approvals that are not at the start of the prompt", () => {
+    const aligning = walk("/start-feature x");
+    assert.equal(applyPrompt(aligning, "should I approve design now?").state.phase, "align");
+  });
+
+  it("refuses a second feature while one is open", () => {
+    assert.match(applyPrompt(BUILDING, "/start-feature other").block ?? "", /still in phase build/);
+  });
+});
+
+describe("context is cleared between features", () => {
+  const finished = applyPrompt(BUILDING, "/finish-feature").state;
+
+  it("finishing moves to wrap-up and demands /clear", () => {
+    assert.equal(finished.phase, "wrapup");
+    assert.equal(finished.needsClear, true);
+    assert.match(checkFileWrite(finished, "src/server.ts", "docs/roadmap") ?? "", /approved ticket/);
+    assert.deepEqual(
+      checkBash(finished, 'git switch -c docs/roadmap && git add docs && git commit -m "x"', "docs/roadmap"),
+      {},
+    );
+    assert.ok(checkBash(finished, "npm install zod", "docs/roadmap").deny);
+    assert.match(applyPrompt(finished, "/start-feature next").block ?? "", /Type \/clear first/);
+  });
+
+  it("/clear or a new session lifts the block, resume and compact do not", () => {
+    assert.equal(applySessionStart(finished, "resume").needsClear, true);
+    assert.equal(applySessionStart(finished, "compact").needsClear, true);
+    assert.deepEqual(applySessionStart(finished, "clear"), { ...initialState(), log: finished.log });
+    assert.equal(applySessionStart(finished, "startup").phase, "idle");
+  });
+
+  it("reset workflow is the escape hatch", () => {
+    const reset = applyPrompt(BUILDING, "reset workflow").state;
+    assert.equal(reset.phase, "idle");
+    assert.equal(reset.needsClear, false);
+  });
+});
+
+describe("file writes", () => {
+  const idle = initialState();
+
+  it("blocks code outside the build phase", () => {
+    assert.match(checkFileWrite(idle, "src/server.ts", "feat/1") ?? "", /approved ticket/);
+  });
+
+  it("allows code on a ticket branch in the build phase", () => {
+    assert.equal(checkFileWrite(BUILDING, "src/server.ts", "feat/5-saved"), null);
+  });
+
+  it("blocks code on main even in the build phase", () => {
+    assert.match(checkFileWrite(BUILDING, "src/server.ts", "main") ?? "", /on main/);
+  });
+
+  it("allows docs and the glossary in any phase", () => {
+    assert.equal(checkFileWrite(idle, "docs/adr/0001-data-source.md", "main"), null);
+    assert.equal(checkFileWrite(idle, "GLOSSARY.md", "main"), null);
+  });
+
+  it("protects the harness until the user unlocks it", () => {
+    for (const p of [".claude/settings.json", ".claude/hooks/run.mjs", "CLAUDE.md", ".github/workflows/ci.yml"]) {
+      assert.match(checkFileWrite(BUILDING, p, "feat/5") ?? "", /unlock harness/, p);
+    }
+    const unlocked = applyPrompt(idle, "unlock harness").state;
+    assert.equal(checkFileWrite(unlocked, "CLAUDE.md", "main"), null);
+  });
+
+  it("never lets the agent write state, secrets or the vision", () => {
+    const unlocked = applyPrompt(BUILDING, "unlock harness").state;
+    for (const p of [".claude/state/workflow.json", ".env", ".env.local", "docs/VISION.md", "docs/vision/ref.png"]) {
+      assert.match(checkFileWrite(unlocked, p, "feat/5") ?? "", /user-owned or secret/, p);
+    }
+  });
+
+  it("resolves absolute paths and leaves files outside the project alone", () => {
+    assert.equal(relativePath("/repo/src/a.ts", "/repo"), "src/a.ts");
+    assert.equal(relativePath("/tmp/body.md", "/repo"), null);
+    assert.equal(checkFileWrite(idle, null, "main"), null);
+  });
+
+  it("never reads .env but may read .env.example", () => {
+    assert.ok(checkFileRead(".env"));
+    assert.equal(checkFileRead(".env.example"), null);
+  });
+});
+
+describe("shell commands", () => {
+  const idle = initialState();
+  const spec = walk("/start-feature x", "approve design");
+
+  it("blocks destructive git and merges in every phase", () => {
+    for (const c of [
+      "git push --force origin feat/1",
+      "git reset --hard HEAD~1",
+      "git clean -fd",
+      "git branch -D feat/1",
+      "git checkout .",
+      'git commit --no-verify -m "x"',
+      "gh pr merge 3 --squash",
+    ]) {
+      assert.ok(checkBash(BUILDING, c, "feat/5").deny, c);
+    }
+  });
+
+  it("is read-only outside the build phase", () => {
+    assert.deepEqual(checkBash(idle, "git status && git log --oneline -5 | head", "main"), {});
+    assert.deepEqual(checkBash(idle, "cat src/a.ts 2>/dev/null", "main"), {});
+    assert.ok(checkBash(idle, "echo hi > src/a.ts", "main").deny);
+    assert.ok(checkBash(idle, "npm install zod", "main").deny);
+    assert.ok(checkBash(idle, "sed -i '' s/a/b/ src/a.ts", "main").deny);
+  });
+
+  it("files issues only after the design is approved, heredoc bodies included", () => {
+    assert.ok(checkBash(idle, 'gh issue create --title "Spec" --body "x"', "main").deny);
+    const body = "gh issue create --title Spec --body \"$(cat <<'EOF'\n| a | b |\n> quote\nEOF\n)\"";
+    assert.deepEqual(checkBash(spec, body, "main"), {});
+  });
+
+  it("never touches state, secrets or the harness from the shell", () => {
+    assert.ok(checkBash(BUILDING, "echo '{}' > .claude/state/workflow.json", "feat/5").deny);
+    assert.ok(checkBash(BUILDING, "cat .env", "feat/5").deny);
+    assert.ok(checkBash(BUILDING, "sed -i '' s/x/y/ CLAUDE.md", "feat/5").deny);
+    assert.deepEqual(checkBash(BUILDING, "cat CLAUDE.md", "feat/5"), {});
+    assert.deepEqual(checkBash(BUILDING, "cp .env.example /tmp/x", "feat/5"), {});
+  });
+
+  it("does not push or commit on main", () => {
+    assert.ok(checkBash(BUILDING, "git push origin main", "feat/5").deny);
+    assert.ok(checkBash(BUILDING, "git push", "main").deny);
+    assert.ok(checkBash(BUILDING, 'git commit -m "x"', "main").deny);
+  });
+
+  it("asks for a green check before pushing a ticket branch or opening a PR", () => {
+    assert.deepEqual(checkBash(BUILDING, "git push -u origin feat/5-main-search", "feat/5-main-search"), {
+      needsChecks: true,
+    });
+    assert.deepEqual(checkBash(BUILDING, "gh pr create --fill", "feat/5"), { needsChecks: true });
+    assert.deepEqual(checkBash(BUILDING, "npm install zod", "feat/5"), {});
+  });
+});
+
+describe("session context", () => {
+  it("always points at the vision and the current gate", () => {
+    const text = sessionContext(walk("/start-feature x"));
+    assert.match(text, /docs\/VISION\.md/);
+    assert.match(text, /phase=align/);
+    assert.match(text, /approve design/);
+  });
+});
