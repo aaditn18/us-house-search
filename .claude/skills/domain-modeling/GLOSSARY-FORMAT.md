@@ -1,61 +1,37 @@
-# GLOSSARY.md Format
+# GLOSSARY.md format
 
-## Structure
+## Template
 
 ```md
 # {Context Name}
 
-{One or two sentence description of what this context is and why it exists.}
+{One or two sentences on what this context is and why it exists.}
 
 ## Language
 
-**Order**:
-{A one or two sentence description of the term}
-_Avoid_: Purchase, transaction
+**Listing**:
+A home offered for sale or rent, as one record from a data source.
+_Avoid_: property, house, unit
 
-**Invoice**:
-A request for payment for an **Order**, sent to its **Customer** after delivery.
-_Avoid_: Bill, payment request
-
-**Customer**:
-A person or organization that places an **Order**.
-_Avoid_: Client, buyer, account
+**Saved Search**:
+A **Buyer**'s stored criteria that re-runs to find new **Listings**.
+_Avoid_: alert, filter set
 ```
 
-## Rules
+Bold markup inside `GLOSSARY.md` itself is part of the format: it marks terms and cross-references.
 
-- **Be opinionated.** When multiple words exist for the same concept, pick the best one and list the others under `_Avoid_`.
-- **Keep definitions tight.** One or two sentences max. Define what it IS, not what it does.
-- **Bold other glossary terms inside a definition.** When a definition mentions another term, write it as `**Order**`, and let the sentence around it say how the two relate.
-- **Only include terms specific to this project's context.** General programming concepts (timeouts, error types, utility patterns) don't belong even if the project uses them extensively. Before adding a term, ask: is this a concept unique to this context, or a general programming concept? Only the former belongs.
-- **Group terms under subheadings** when natural clusters emerge. If all terms belong to a single cohesive area, a flat list is fine.
+## Entry rules
 
-## Single vs multi-context repos
+- Pick one word per concept, and list the competing words under `_Avoid_`.
+- Keep each definition to one or two sentences that say what the term is, not what it does.
+- Bold every other glossary term inside a definition, as in `**Buyer**`.
+- Add only terms specific to this product's domain, such as `Listing` or `Commute Budget`.
+- *Never add general programming terms such as timeout, retry or cache to `GLOSSARY.md`.*
+- Group terms under `###` subheadings once natural clusters appear.
 
-**Single context (most repos):** One `GLOSSARY.md` at the repo root.
+## Several contexts
 
-**Multiple contexts:** A `GLOSSARY-MAP.md` at the repo root lists the contexts, where they live, and how they relate to each other:
-
-```md
-# Glossary Map
-
-## Contexts
-
-- [Ordering](./src/ordering/GLOSSARY.md): receives and tracks customer orders
-- [Billing](./src/billing/GLOSSARY.md): generates invoices and processes payments
-- [Fulfillment](./src/fulfillment/GLOSSARY.md): manages warehouse picking and shipping
-
-## Relationships
-
-- **Ordering → Fulfillment**: Ordering emits `OrderPlaced` events; Fulfillment consumes them to start picking
-- **Fulfillment → Billing**: Fulfillment emits `ShipmentDispatched` events; Billing consumes them to generate invoices
-- **Ordering ↔ Billing**: Shared types for `CustomerId` and `Money`
-```
-
-The skill infers which structure applies:
-
-- If `GLOSSARY-MAP.md` exists, read it to find contexts
-- If only a root `GLOSSARY.md` exists, single context
-- If neither exists, create a root `GLOSSARY.md` lazily when the first term is resolved
-
-When multiple contexts exist, infer which one the current topic relates to. If unclear, ask.
+- A repo with several contexts keeps a `GLOSSARY-MAP.md` at the root that links each context's `GLOSSARY.md`.
+- Each entry in `GLOSSARY-MAP.md` names the context, its path such as `src/search/GLOSSARY.md`, and one line on its job.
+- A `## Relationships` section in `GLOSSARY-MAP.md` states how contexts exchange data, such as an event or a shared type.
+- Ask the user which context a term belongs to whenever the topic could fit more than one.

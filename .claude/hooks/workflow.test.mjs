@@ -113,7 +113,13 @@ describe("file writes", () => {
   });
 
   it("protects the harness until the user unlocks it", () => {
-    for (const p of [".claude/settings.json", ".claude/hooks/run.mjs", "CLAUDE.md", ".github/workflows/ci.yml"]) {
+    for (const p of [
+      ".claude/settings.json",
+      ".claude/hooks/run.mjs",
+      ".claude/vendor/VENDORED.md",
+      "CLAUDE.md",
+      ".github/workflows/ci.yml",
+    ]) {
       assert.match(checkFileWrite(BUILDING, p, "feat/5") ?? "", /unlock harness/, p);
     }
     const unlocked = applyPrompt(idle, "unlock harness").state;

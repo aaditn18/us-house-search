@@ -1,37 +1,25 @@
-# Deepening
+# Deepening a cluster of modules
 
-How to deepen a cluster of shallow modules safely, given its dependencies. Assumes the vocabulary in [SKILL.md](SKILL.md): **module**, **interface**, **seam**, **adapter**.
+This file uses the terms module, interface, seam and adapter from `SKILL.md`.
 
 ## Dependency categories
 
-When assessing a candidate for deepening, classify its dependencies. The category determines how the deepened module is tested across its seam.
+Classify each `import` of a deepening candidate into a category below, because the category decides how the deepened module gets tested.
 
-### 1. In-process
-
-Pure computation, in-memory state, no I/O. Always deepenable: merge the modules and test through the new interface directly. No adapter needed.
-
-### 2. Local-substitutable
-
-Dependencies that have local test stand-ins (PGLite for Postgres, in-memory filesystem). Deepenable if the stand-in exists. The deepened module is tested with the stand-in running in the test suite. The seam is internal; no port at the module's external interface.
-
-### 3. Remote but owned (Ports & Adapters)
-
-Your own services across a network boundary (microservices, internal APIs). Define a **port** (interface) at the seam. The deep module owns the logic; the transport is injected as an **adapter**. Tests use an in-memory adapter. Production uses an HTTP/gRPC/queue adapter.
-
-Recommendation shape: *"Define a port at the seam, implement an HTTP adapter for production and an in-memory adapter for testing, so the logic sits in one deep module even though it's deployed across a network."*
-
-### 4. True external (Mock)
-
-Third-party services (Stripe, Twilio, etc.) you don't control. The deepened module takes the external dependency as an injected port; tests provide a mock adapter.
+| Category | Examples | Test approach |
+|---|---|---|
+| In-process | Pure computation, in-memory state | Merged modules, tested at the new interface |
+| Local-substitutable | `PGLite` for Postgres, an in-memory filesystem | The stand-in running inside `vitest` |
+| Remote but owned | Our own services across the network | A port with an in-memory test adapter and an HTTP production adapter |
+| True external | A listings provider, a maps API | A port whose test adapter is a fake |
 
 ## Seam discipline
 
-- **One adapter means a hypothetical seam. Two adapters means a real one.** Don't introduce a port unless at least two adapters are justified (typically production + test). A single-adapter seam is just indirection.
-- **Internal seams vs external seams.** A deep module can have internal seams (private to its implementation, used by its own tests) as well as the external seam at its interface. Don't expose internal seams through the interface just because tests use them.
+- Add a port in `src/` only when at least two adapters justify it, typically production and test.
+- Keep a deep module's internal seams out of its `export` list, even when its own tests use them.
 
-## Testing strategy: replace, don't layer
+## Test strategy
 
-- Old unit tests on shallow modules become waste once tests at the deepened module's interface exist; delete them.
-- Write new tests at the deepened module's interface. The **interface is the test surface**.
-- Tests assert on observable outcomes through the interface, not internal state.
-- Tests should survive internal refactors, since they describe behaviour, not implementation. If a test has to change when the implementation changes, it's testing past the interface.
+- Delete the old `*.test.ts` files of the shallow modules once tests exist at the deepened interface.
+- Write the new `vitest` tests at the deepened module's interface, asserting on observable outcomes.
+- Rewrite any `*.test.ts` that must change with the implementation, because it reaches past the interface.

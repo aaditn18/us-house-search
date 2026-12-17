@@ -7,3 +7,6 @@ coverage/
 .claude/state/
 .claude/settings.local.json
 .DS_Store
+
+# Mockup images stay local (referenced from docs/VISION.md)
+docs/vision/*.png

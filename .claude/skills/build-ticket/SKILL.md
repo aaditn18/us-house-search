@@ -5,36 +5,43 @@ disable-model-invocation: true
 argument-hint: "#<ticket number>"
 ---
 
-# Build a ticket
+# Ticket delivery
 
-The hook has recorded the ticket and unlocked code edits. One ticket at a time.
+The hook has recorded the ticket and unlocked code edits for this one ticket.
 
-## 1. Load the ticket
+## Ticket context
 
-- `gh issue view <n> --json number,title,body,comments` and its parent spec (`approve spec #` in the workflow status line).
-- Re-read the spec's **How This Serves The Vision** and **Testing Decisions**: the agreed test seams.
-- State the ticket title and its acceptance criteria back in three lines.
+- Load the ticket with `gh issue view <n> --json number,title,body,comments`.
+- Load its parent spec, whose number appears after `spec #` in the `[workflow]` status line.
+- Re-read the spec sections `How This Serves The Vision` and `Testing Decisions`, which fix the agreed test seams.
+- Restate the ticket title and its acceptance criteria to the user in three lines.
 
-## 2. Branch
+## Branch setup
 
-`git switch -c feat/<n>-<short-slug>` from an up-to-date `main` (`git fetch origin && git switch main && git pull --ff-only` first). Code edits on `main` are blocked.
+- Run `git fetch origin && git switch main && git pull --ff-only` to start from an up-to-date `main`.
+- Run `git switch -c feat/<n>-<short-slug>` to create the ticket branch.
+- *Never edit code on `main`: the hooks block it.*
 
-## 3. Build
+## Implementation loop
 
-- Follow `docs/CODING_STANDARDS.md`. Before each new piece of code, climb the ladder in the `ponytail` skill: does it need to exist, is it already in the repo, does the platform do it.
-- Call the Skill tool with `tdd`. Test only at the seams agreed in the spec. Red, then green, one slice at a time.
-- Run `npm run check` often. The Stop hook runs it too and will not let you end a turn on a red check.
+- Follow `docs/CODING_STANDARDS.md` for every file you write in `src/` or `tests/`.
+- Climb the ladder in the `ponytail` skill before each new piece of code.
+- Call the Skill tool with `tdd`, and write tests only at the seams the spec's `Testing Decisions` agreed.
+- Run `npm run check` after each red-green cycle, because the Stop hook refuses to end a turn on a red check.
+- Tag any question that comes up mid-build as `[Current feature]` or `[Follow-up]`, following rule 7 of `CLAUDE.md`.
+- Record a `[Current feature]` answer under the spec's `Plan Changes` and in the ticket before you code it.
+- Append a `[Follow-up]` answer to `docs/FOLLOWUPS.md`, and leave it out of this ticket.
 
-When a question comes up mid-build, tag it **[Current feature]** or **[Follow-up]** (CLAUDE.md rule 7). A
-**[Current feature]** answer updates the spec's "Plan changes" and the ticket before you code it. A **[Follow-up]**
-goes to `docs/FOLLOWUPS.md`; do not build it in this ticket.
+## Review pass
 
-## 4. Review
+- Commit with a Conventional Commits message that ends in `Refs #<n>`.
+- Call the Skill tool with `review` on the branch.
+- Fix every `Must fix` finding, then commit again.
+- Fix each `Should fix` finding, or record in the PR body why it stays.
 
-Commit (Conventional Commits, `Refs #<n>`), then call the Skill tool with `review`. Fix every **Must fix** item and commit again. **Should fix** items: fix, or record why not in the PR.
+## Pull request
 
-## 5. PR
-
-Call the Skill tool with `pr` for the body. Add `Closes #<n>` and the review's verdict. `git push -u origin HEAD`, then `gh pr create`. The hook runs `npm run check` first and refuses on red.
-
-Report the PR link and stop. The user reviews and merges. Never merge.
+- Call the Skill tool with `pr` to write the PR body, adding `Closes #<n>` and the review verdict.
+- Run `git push -u origin HEAD`, then `gh pr create`; the hook runs `npm run check` first and refuses on red.
+- Report the PR link to the user and stop, because the user reviews and merges.
+- *Never run `gh pr merge`: merging belongs to the user.*

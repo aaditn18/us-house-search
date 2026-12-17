@@ -3,37 +3,44 @@ name: tdd
 description: Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "red-green-refactor", or wants integration tests.
 ---
 
-# Test-Driven Development
+# Test-driven development
 
-TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, the anti-patterns, and the rules of the loop. Every section applies on every cycle: consult them before and during the loop, not after.
+TDD is the red-green loop, and this skill makes that loop produce tests worth keeping.
+Apply every section below on every red-green cycle in `vitest`, not after the code is written.
+Read `GLOSSARY.md` first, so that test names and interfaces use the domain's words.
 
-When exploring the codebase, read `GLOSSARY.md` (if it exists) so test names and interface vocabulary match the project's domain language, and respect ADRs in the area you're touching.
+## Good tests
 
-## What a good test is
+- Test behavior through public interfaces, so that a test survives a full rewrite of the internals.
+- Name each test as a capability, such as `test("buyer sees homes under the commute budget")`.
+- Take examples of good and bad tests from [tests.md](tests.md), and the mocking rules from [mocking.md](mocking.md).
 
-Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "user can checkout with valid cart" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.
+## Seams
 
-See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking guidelines.
+A seam is the public interface where a test observes behavior without reaching inside.
 
-## Seams: where tests go
-
-A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
-
-**Test only at pre-agreed seams.** Before writing any test, write down the seams under test and confirm them with the user. No test is written at an unconfirmed seam. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
-
-Ask: "What's the public interface, and which seams should we test?" Give each proposed seam a one-line note on what it catches and what it misses.
-
-When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), call the Skill tool with "codebase-design" for the vocabulary. It is the shared source of the module, interface, depth, seam, adapter, leverage and locality terms, and it is a reference to consult, not a session to run.
+- List the seams under test before the first `test()` call, with one line each on what the seam catches and misses.
+- Take the seams from the spec's `Testing Decisions` section when it lists them.
+- Confirm any seam missing from `Testing Decisions` with the user before testing it.
+- Call the Skill tool with `codebase-design` when the shape of the interface itself is in question.
+- *Never write a test at a seam the user has not confirmed.*
 
 ## Anti-patterns
 
-- **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
-- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
-- **Mock drift**: a boundary mock returns, raises or writes something the real dependency never would, so the test passes against behaviour that doesn't exist. Take the mock's behaviour from an independent source of truth too: a recorded response, the dependency's docs or types, a contract test.
-- **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior: you test the _shape_ of things rather than user-facing behavior, the tests go insensitive to real changes, and you commit to test structure before understanding the implementation. Work in **vertical slices** instead: one test → one implementation → repeat, each test a **tracer bullet** that responds to what the last cycle taught you.
+| Anti-pattern | Tell |
+|---|---|
+| Implementation-coupled | Mocks an internal collaborator, tests a private function, or checks the database instead of the interface |
+| Tautological | Recomputes the expected value the way the code does, as in `expect(add(a, b)).toBe(a + b)` |
+| Mock drift | A boundary mock returns something the real dependency never would |
+| Horizontal slicing | All tests are written first, then all the code |
 
-## Rules of the loop
+- Take each `expect()` value from an independent source: a known literal, a worked example or the spec.
+- Take each fake's behavior from a recorded response in `fixtures/`, the dependency's docs or its types.
 
-- **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features.
-- **One slice at a time.** One seam, one test, one minimal implementation per cycle.
-- **Refactoring is not part of the loop.** It belongs to the review stage (see the `review` skill), not the red → green implementation cycle.
+## Loop rules
+
+- Write one failing test, and watch it fail with `npx vitest run <file>`.
+- Write only enough code in `src/` to make that test pass.
+- Limit each cycle to one seam, one `test()` and one minimal change in `src/`.
+- Leave refactoring to the `review` skill, outside the red-green cycle.
+- *Never write code for a test that does not exist yet.*

@@ -1,77 +1,54 @@
-# Good and Bad Tests
+# Good and bad tests
 
-## Good Tests
-
-**Integration-style**: Test through real interfaces, not mocks of internal parts.
+## Behavior through the interface
 
 ```typescript
-// GOOD: Tests observable behavior
-test("user can checkout with valid cart", async () => {
-  const cart = createCart();
-  cart.add(product);
-  const result = await checkout(cart, paymentMethod);
-  expect(result.status).toBe("confirmed");
+// GOOD: tests what a caller can observe
+test("buyer can save a search and get it back", async () => {
+  const saved = await saveSearch({ city: "Austin", maxPrice: 500_000 });
+  const found = await getSavedSearch(saved.id);
+  expect(found.city).toBe("Austin");
 });
 ```
 
-Characteristics:
+Traits of a good test: it uses the public interface only, survives internal refactors, describes what happens rather than how, and makes one logical assertion.
 
-- Tests behavior users/callers care about
-- Uses public API only
-- Survives internal refactors
-- Describes WHAT, not HOW
-- One logical assertion per test
-
-## Bad Tests
-
-**Implementation-detail tests**: Coupled to internal structure.
+## Implementation detail
 
 ```typescript
-// BAD: Tests implementation details
-test("checkout calls paymentService.process", async () => {
-  const mockPayment = jest.mock(paymentService);
-  await checkout(cart, payment);
-  expect(mockPayment.process).toHaveBeenCalledWith(cart.total);
+// BAD: breaks when internals change, even if behavior does not
+test("saveSearch calls repository.insert", async () => {
+  const insert = vi.spyOn(repository, "insert");
+  await saveSearch(criteria);
+  expect(insert).toHaveBeenCalledWith(criteria);
 });
 ```
 
-Red flags:
+Red flags in a test: a mocked internal collaborator, a private function under test, assertions on call counts or call order, or a name that describes how instead of what.
 
-- Mocking internal collaborators
-- Testing private methods
-- Asserting on call counts/order
-- Test breaks when refactoring without behavior change
-- Test name describes HOW not WHAT
-- Verifying through external means instead of interface
+## Side-channel checks
 
 ```typescript
-// BAD: Bypasses interface to verify
-test("createUser saves to database", async () => {
-  await createUser({ name: "Alice" });
-  const row = await db.query("SELECT * FROM users WHERE name = ?", ["Alice"]);
-  expect(row).toBeDefined();
-});
-
-// GOOD: Verifies through interface
-test("createUser makes user retrievable", async () => {
-  const user = await createUser({ name: "Alice" });
-  const retrieved = await getUser(user.id);
-  expect(retrieved.name).toBe("Alice");
+// BAD: bypasses the interface to verify
+test("saveSearch writes a row", async () => {
+  await saveSearch(criteria);
+  expect(await db.query("SELECT * FROM searches")).toHaveLength(1);
 });
 ```
 
-**Tautological tests**: Expected value restates the implementation, so the test passes by construction.
+The good test above verifies the same behavior through `getSavedSearch` instead.
+
+## Tautological tests
 
 ```typescript
-// BAD: Expected value is recomputed the way the code computes it
-test("calculateTotal sums line items", () => {
-  const items = [{ price: 10 }, { price: 5 }];
-  const expected = items.reduce((sum, i) => sum + i.price, 0);
-  expect(calculateTotal(items)).toBe(expected);
+// BAD: recomputes the expected value the way the code does
+test("monthlyPayment matches the formula", () => {
+  const expected = (principal * rate) / (1 - (1 + rate) ** -months);
+  expect(monthlyPayment(principal, rate, months)).toBe(expected);
 });
 
-// GOOD: Expected value is an independent, known literal
-test("calculateTotal sums line items", () => {
-  expect(calculateTotal([{ price: 10 }, { price: 5 }])).toBe(15);
+// GOOD: an independent, known literal
+test("monthlyPayment for $300k at 6% over 30 years", () => {
+  expect(monthlyPayment(300_000, 0.005, 360)).toBeCloseTo(1798.65, 2);
 });
 ```

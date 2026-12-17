@@ -6,39 +6,27 @@ description: >
   shortcuts", /ponytail-debt.
 ---
 
-Every deliberate ponytail shortcut is marked with a `shortcut:` comment naming
-its ceiling and upgrade path (older code may say `ponytail:`). This collects them into one ledger so a deferral
-can't quietly become permanent.
+# Shortcut debt ledger
 
-## Scan
+Every deliberate shortcut carries a `shortcut:` comment that names its limit and its upgrade path; older code may say `ponytail:`.
+This skill collects those comments into one ledger so a deferral cannot quietly become permanent.
 
-Grep the repo for comment markers, skipping `.git` and everything the
-`.gitignore` files ignore (dependencies, build output, caches, in any stack):
+## Scan command
 
-`git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?(shortcut|ponytail):'`  (add other comment prefixes if your stack uses them)
+- Run `git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?(shortcut|ponytail):'` from the repo root.
+- Swap the marker word for the user's own word when they type something like `/ponytail-debt TODO`.
+- Drop any hit that is not a deferral, such as a comment about a keyboard shortcut.
 
-If the user names their own marker word (`/ponytail-debt TODO`), grep for that word instead.
+## Ledger format
 
-Each hit is one ledger row. The comment prefix keeps prose that merely mentions
-the convention out of the ledger. Skip hits that are not a deferral, like a note
-about a keyboard shortcut.
-
-## Output
-
-One row per marker, grouped by file:
-
-`<file>:<line>, <what was simplified>. ceiling: <the limit named>. upgrade: <the trigger to revisit>.`
-
-The convention is `shortcut: <ceiling>, <upgrade path>`, so pull the ceiling
-and the trigger straight from the comment. Want an owner per row too? add
-`git blame -L<line>,<line>`.
-
-Flag the rot risk: any marker comment that names no upgrade path or
-trigger gets a `no-trigger` tag, those are the ones that silently rot.
-
-End with `<N> markers, <M> with no trigger.` Nothing found: `No shortcut debt. Clean ledger.`
+- Write one row per marker, grouped by file, in the form `<file>:<line>, <what was simplified>. ceiling: <the limit>. upgrade: <the trigger>.`
+- Take the ceiling and the trigger straight from the comment text after `shortcut:`.
+- Add the owner of a row with `git blame -L<line>,<line> <file>` only when the user asks for owners.
+- Tag a marker that names no upgrade trigger with `no-trigger`, because those are the ones that rot.
+- End the ledger with `<N> markers, <M> with no trigger.`
+- With no hits, print exactly `No shortcut debt. Clean ledger.`
 
 ## Boundaries
 
-Reads and reports only, changes nothing. To persist it, ask and it writes the
-ledger to a file (e.g. `PONYTAIL-DEBT.md`). One-shot.
+- *Never edit files during a `/ponytail-debt` run: it only reads and reports.*
+- Write the ledger to a file such as `PONYTAIL-DEBT.md` only when the user asks for one.

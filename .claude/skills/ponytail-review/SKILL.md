@@ -8,96 +8,59 @@ description: >
   the last commit", "review my PR", "is this over-engineered", /ponytail-review.
 ---
 
-Review a change like the senior developer who will be paged when it breaks.
-Order of importance: correct, safe, holds under load, tested, fast, lean.
-Lean still matters: every extra line must be read, tested and fixed later.
-This is a report the user asked for, so give it in full.
+# Ponytail change review
 
-## 1. Understand first
+Review the change as the senior developer who gets paged when it breaks.
+Rank every concern in this order: correct, safe, holds under load, tested, fast, lean.
 
-- Review what the user names: uncommitted or staged changes, a branch, a PR
-  link, or files. Nothing named: the uncommitted changes, or the last commit
-  if there are none.
-- Read the diff, then the code it touches: callers of every changed function,
-  the functions it calls, the tests, the README.
-- Trace the real flow: where data comes in, what is stored, what goes out.
-- A change can break code it does not touch. When a signature, return value
-  or behavior changes, grep every caller.
-- Find the expected load in the repo (README, deploy config): one person
-  running a script, or many users and processes at once. Judge scale against
-  that, and say which load you assumed.
+## Target and context
 
-## 2. Look for
+- Take the target from the user: staged changes, a branch name, a PR link such as `#12`, or a list of file paths.
+- With no target named, review `git diff HEAD`, or `git show HEAD` when the working tree is clean.
+- Read every caller of each changed function with `git grep -n '<function name>'` before you judge the diff.
+- Trace where data enters, what `src/` stores, and what leaves the system through the MCP tools.
+- State the expected load you assumed, taken from `README.md` or `docs/VISION.md`.
 
-1. **Bug:** wrong result, crash, missed edge case (empty, zero, last item,
-   rounding, time zones), a caller broken by the change, a fix applied in one
-   caller while the shared function stays broken. At every limit, try the
-   values just below and just above it, and check each result against the
-   rule the code itself follows, not only against the ticket's examples.
-2. **Risk:** security holes (injection, weak randomness, secrets, missing
-   checks on input from users), data loss (errors swallowed, writes in the
-   wrong order, no transaction).
-3. **Scale:** fine for one user, wrong for many: check-then-write races, the
-   same work done by every process, memory or lists that only grow, a query
-   per item, O(n^2) on big input, per-process state that must be shared.
-4. **Missing test:** risky new logic (a branch, a parser, money, security,
-   data writes, a bug fix) with no test that fails when it breaks. One good
-   test, not coverage.
-5. **Speed:** big slowdowns are problems. Small wins (work repeated in a hot
-   loop) are suggestions; some software counts every millisecond.
-6. **Lean:** code that should not exist or should be smaller.
-   - delete: dead code, unused options, speculative features
-   - reuse: the repo already has this helper (name the path)
-   - stdlib / native: the standard library or platform already does it; a
-     new dependency for a few lines
-   - yagni: abstraction with one implementation, config nobody sets
-   - merge: near-copies that must change together
-   - split: one function doing several unrelated jobs, so it is hard to read
-     or test. Split by job, never by line count, and never into helpers that
-     exist only to make a function shorter.
+## Finding categories
 
-## 3. Check before you report
+| Category | What counts |
+|---|---|
+| Bug | Wrong result, crash, missed edge case (empty, zero, last item, rounding, time zones), broken caller |
+| Limit | A value just below or above a limit breaks the rule the code follows |
+| Risk | Injection, weak randomness, leaked secrets, unchecked user input, swallowed errors |
+| Scale | Check-then-write races, a query per item, `O(n^2)` loops on big input, lists that only grow |
+| Missing test | A branch, parser, money path, security path or bug fix with no test that fails when it breaks |
+| Speed | A big slowdown is a problem; a small win in a hot loop is a suggestion |
+| Lean | Dead code, an unused option, a helper the repo already has, a dependency the standard library replaces |
+| Shape | An abstraction with one implementation, near-copies that change together, a function that mixes jobs |
 
-- Every finding needs a concrete case: "this input or situation leads to this
-  wrong result". No case, no finding.
-- Re-read the lines and confirm: the caller exists, the value can really be
-  empty, the code really is unused.
-- A shortcut marked with a `shortcut:` (or older `ponytail:`) comment that names its limit is a
-  decision, not a finding, unless the expected load already crosses it.
-- Propose the smallest fix that works. Prefer fixes that delete code. Never
-  add layers, frameworks or config the problem does not need.
-- No style taste, no "consider", no vague worries.
+## Evidence rules
 
-## 4. Output
+- Attach a concrete case to every finding, in the form `<this input> leads to <this wrong result>`.
+- Re-read the changed lines in `git diff` to confirm that the caller exists or the value can be empty.
+- Treat a `shortcut:` comment that names its limit as a decision, unless the expected load already crosses it.
+- Propose the smallest fix that works, preferring a fix that removes lines from `git diff`.
+- *Never report style taste, a bare "consider", or a vague worry as a finding.*
+- *Never propose new layers, frameworks or config files that the problem does not need.*
 
-Very simple English: short sentences, everyday words. Explain a technical
-term the first time you use it. The reader may never have seen this code.
+## Output format
 
-Start with `What this change does:` in two or three sentences.
+- Write every finding in plain English, defining each technical term such as `race condition` on first use.
+- Open the report with `What this change does:` followed by two or three sentences.
+- Group findings under the headings `Must fix`, `Should fix` and `Nice to have`, omitting any empty group.
+- Number findings across all groups so the user can reply with `fix 2 and 5`.
+- Give each finding a title with its `file:line` location, then the lines `What this is`, `Problem`, `Fix` and `If we skip it`.
 
-Then the findings in three groups, skip empty groups:
-- **Must fix:** bug, security, data loss, breaks at the expected load.
-- **Should fix:** risky code without a test, real slowness, duplication, a
-  function that mixes jobs, code that should not exist.
-- **Nice to have:** small speed-ups, shorter forms.
+```markdown
+2. Orders land on the wrong day (`billing/close_day.py:40-52`)
+   - What this is: at midnight this job bills all orders of the day.
+   - Problem: it reads "today" from the UTC server clock, so a 00:30 Berlin order is billed a day early.
+   - Fix: compute the day in the shop's time zone with `datetime.now(ZoneInfo("Europe/Berlin")).date()`.
+   - If we skip it: late orders show the wrong date, and accounting fixes them by hand.
+```
 
-Number findings across all groups, so the user can say "fix 2 and 5".
-Every finding has all four parts, each one or two short sentences:
-
-2. **Orders land on the wrong day** (`billing/close_day.py:L40-52`)
-   - **What this is:** At midnight this job closes the day and bills all orders of that day.
-   - **Problem:** It takes "today" from the server clock, which runs in UTC. An order placed
-     at 00:30 in Berlin is billed on the day before.
-   - **Fix:** Compute the day once in the shop's time zone:
-     `datetime.now(ZoneInfo("Europe/Berlin")).date()`. One line, nothing else changes.
-   - **If we skip it:** Late orders show the wrong date, and accounting fixes them by hand.
-
-End with:
-- `Verdict: Ship.` or `Verdict: fix 1 and 3 first.`
-- `Lean: -<N> lines possible.` when lean findings exist.
-- `Not checked:` one line, if something mattered and you could not check it.
-
-Nothing found: `What this change does:`, then `Looks good. Ship.` and one line
-on what you checked.
-
-Lists findings, changes no code.
+- Close the report with `Verdict: Ship.` or a line such as `Verdict: fix 1 and 3 first.`
+- Add `Lean: -<N> lines possible.` whenever the report holds a Lean finding.
+- Add `Not checked:` with one line for anything that mattered and could not be checked.
+- With no findings, write `What this change does:`, then `Looks good. Ship.` and one line on what you checked.
+- *Never edit code during a `ponytail-review` run, because this skill only reports.*

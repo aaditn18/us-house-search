@@ -4,18 +4,27 @@ description: Close out a feature once all of its PRs are merged. Records what sh
 disable-model-invocation: true
 ---
 
-# Finish a feature
+# Feature close-out
 
-The hook has already reset the workflow to idle and will block the next `/start-feature` until the user types `/clear`.
+The hook has moved the workflow to `wrapup`, and it blocks the next `/start-feature` until the user types `/clear`.
 
-1. Check that the work really landed: every ticket of the spec is closed and its PR merged (`gh issue view <spec> --json ...`, `gh pr list --state merged`). If something is open, list it and stop.
-2. Run `npm run check` on an up-to-date `main` and show the result.
-3. Update `docs/ROADMAP.md`: move the feature to **Shipped** with its spec issue, one line on what it delivers toward the vision, and any `shortcut:` debt it left (call the Skill tool with `ponytail-debt`).
-4. List the `docs/FOLLOWUPS.md` rows added during this feature and ask the user which, if any, is `next`. Recommend one,
-   tagged **[Follow-up]**, with how it serves the vision.
-5. Every third feature, suggest `/ponytail-audit` and `/improve-codebase-architecture`.
-6. Commit the roadmap and follow-ups update on a `docs/` branch and open a PR for it.
+## Close-out steps
 
-End with exactly this line, so the user knows what to do:
+1. Confirm that every ticket of the spec is closed with `gh issue list --state open --label ready-for-agent`.
+2. Confirm that every ticket PR is merged with `gh pr list --state merged --limit 20`.
+3. List any open ticket or PR to the user and stop, when step 1 or step 2 finds one.
+4. Run `npm run check` on an up-to-date `main`, then show its output.
+5. Move the feature to the `Shipped` table of `docs/ROADMAP.md` with its spec issue number.
+6. Add one line to that `Shipped` row on what the feature delivers toward `docs/VISION.md`.
+7. Call the Skill tool with `ponytail-debt`, then add the `shortcut:` debt it lists to the same row.
+8. List the `docs/FOLLOWUPS.md` rows added during this feature.
+9. Recommend one of those rows as `next`, tagged `[Follow-up]`, with how it serves the vision.
+10. Suggest `/ponytail-audit` and `/improve-codebase-architecture` when this is every third shipped feature.
+11. Commit the `docs/ROADMAP.md` and `docs/FOLLOWUPS.md` changes on a `docs/<feature>` branch.
+12. Open a PR for that branch with `gh pr create`.
+
+## Closing line
+
+End with exactly this line, so the user knows the next step:
 
 > Feature closed. Type `/clear`, then `/start-feature <next>` for a clean context.

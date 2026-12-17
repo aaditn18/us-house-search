@@ -175,7 +175,7 @@ export function applySessionStart(state, source) {
 // ---- tool gating ----------------------------------------------------------
 
 const HARNESS = [
-  /^\.claude\/(settings[^/]*\.json|hooks\/|rules\/|agents\/|skills\/)/,
+  /^\.claude\/(settings[^/]*\.json|hooks\/|rules\/|agents\/|skills\/|vendor\/)/,
   /^CLAUDE\.md$/,
   /^lefthook\.yml$/,
   /^\.github\//,

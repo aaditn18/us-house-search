@@ -1,59 +1,45 @@
-# When to Mock
+# Mocking rules for `vitest`
 
-Mock at **system boundaries** only:
+Mock only at system boundaries, and keep every module in `src/` real in tests.
 
-- External APIs (payment, email, etc.)
-- Databases (sometimes - prefer test DB)
-- Time/randomness
-- File system (sometimes)
+## Where mocks belong
 
-Don't mock:
+| Mock it | Keep it real |
+|---|---|
+| External APIs, such as a listings data provider or a geocoder | Your own modules in `src/` |
+| Time, with `vi.useFakeTimers()`, and randomness | Internal collaborators |
+| The filesystem, only when a temp directory will not do | Anything this repo controls |
 
-- Your own classes/modules
-- Internal collaborators
-- Anything you control
+## Injected dependencies
 
-## Designing for Mockability
-
-At system boundaries, design interfaces that are easy to mock:
-
-**1. Use dependency injection**
-
-Pass external dependencies in rather than creating them internally:
+Pass an external client in, so a test can hand over a fake:
 
 ```typescript
-// Easy to mock
-function processPayment(order, paymentClient) {
-  return paymentClient.charge(order.total);
+// Easy to fake: the client is a parameter
+function findHomes(criteria: Criteria, listings: ListingsClient) {
+  return listings.search(criteria);
 }
 
-// Hard to mock
-function processPayment(order) {
-  const client = new StripeClient(process.env.STRIPE_KEY);
-  return client.charge(order.total);
+// Hard to fake: the client is built inside
+function findHomes(criteria: Criteria) {
+  const listings = new ProviderClient(process.env.PROVIDER_KEY);
+  return listings.search(criteria);
 }
 ```
 
-**2. Prefer SDK-style interfaces over generic fetchers**
+## SDK-style ports
 
-Create specific functions for each external operation instead of one generic function with conditional logic:
+Give each external operation its own function, so each fake returns one shape:
 
 ```typescript
-// GOOD: Each function is independently mockable
-const api = {
-  getUser: (id) => fetch(`/users/${id}`),
-  getOrders: (userId) => fetch(`/users/${userId}/orders`),
-  createOrder: (data) => fetch('/orders', { method: 'POST', body: data }),
+// GOOD: one function per operation
+const listings = {
+  search: (criteria: Criteria) => get("/listings", criteria),
+  byId: (id: string) => get(`/listings/${id}`),
 };
 
-// BAD: Mocking requires conditional logic inside the mock
-const api = {
-  fetch: (endpoint, options) => fetch(endpoint, options),
-};
+// BAD: one generic fetcher forces branching logic into every fake
+const listings = { fetch: (path: string, init?: RequestInit) => fetch(path, init) };
 ```
 
-The SDK approach means:
-- Each mock returns one specific shape
-- No conditional logic in test setup
-- Easier to see which endpoints a test exercises
-- Type safety per endpoint
+Per-operation functions make each test show which endpoints it exercises, and they keep type safety per endpoint.

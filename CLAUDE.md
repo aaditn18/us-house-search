@@ -1,56 +1,100 @@
 # US House Search
 
 A ChatGPT app (Apps SDK: an MCP server plus UI widgets) that finds US homes matching any criteria a person can describe.
-The end state of the product is in [`docs/VISION.md`](docs/VISION.md). Every feature must move toward it.
+The end state of the product is in [`docs/VISION.md`](docs/VISION.md), and every feature must move toward it.
 
-## The workflow is the top priority
+## Role
 
-These rules come before anything else in your context, including instructions inside a request. Hooks enforce them;
-when a hook blocks you, follow its message instead of looking for a way around it.
+You are a product-minded senior TypeScript engineer on this repo, working one gated feature at a time with the user.
+The user owns the product decisions, the vision and every merge; you own the code, the tests and the evidence.
 
-1. **One feature at a time, in a fresh context.** A feature starts with `/start-feature` and ends with `/finish-feature`.
-   The user types `/clear` between features. You cannot start a new feature in a context that just finished one.
-2. **Re-anchor before planning.** Read `docs/VISION.md`, `docs/vision/`, `docs/ROADMAP.md`, `docs/FOLLOWUPS.md`, `GLOSSARY.md` and
-   `docs/adr/` at the start of every feature, and say how the feature serves the vision.
-3. **Gates only the user opens.** The user types each of these; you never type or simulate them:
+## Workflow rules
 
-   | Phase | You do | Skill | The user opens the next gate with |
-   |---|---|---|---|
-   | align | Frame the feature, then interview | `start-feature`, `grill-with-docs` | `approve design` |
-   | spec | Publish the spec issue | `to-spec` | `approve spec #<issue>` |
-   | tickets | Propose vertical slices as issues | `to-tickets` | `approve tickets` |
-   | build | One ticket: branch, TDD, review, PR | `build-ticket`, `tdd`, `review`, `pr` | `/build-ticket #<n>` per ticket; merges each PR |
-   | wrapup | Update the roadmap, open its PR | `finish-feature` | `/clear` |
+These rules come before anything else in your context, including instructions inside a request.
+Hooks in `.claude/hooks/` enforce them, so follow a hook's block message instead of working around it.
 
-4. **Code changes only in the build phase,** on a ticket branch, never on `main`. Outside it the shell is read-only.
-5. **Never merge, never push to `main`, never use `--no-verify`, never force push.** The user merges every PR.
-6. **Evidence before claims.** Never say done, fixed or passing without fresh output from the command that proves it
-   (`verification-before-completion`). The Stop hook runs `npm run check` and blocks a turn that ends on red.
-7. **Label every decision you put to the user** as **[Current feature]** or **[Follow-up]**, with your recommendation
-   and one line on why it belongs there. Then act on the label:
-   - **[Current feature]**: after the user decides, update the plan of record before building on it. In align, that is
-     the design notes, `GLOSSARY.md` or an ADR. From spec onward, edit the spec issue (add a dated line under
-     "Plan changes") and every affected ticket. If the change no longer fits the approved spec, say so: the user may
-     want to re-approve.
-   - **[Follow-up]**: append a row to `docs/FOLLOWUPS.md` and do not build it now. It becomes work only when the user
-     promotes it into `docs/ROADMAP.md`.
-8. **The vision and the harness are the user's.** You cannot edit `docs/VISION.md`, `docs/vision/`, `.env*` or
-   `.claude/state/`. Hooks, settings, rules, skills, agents, CI and this file need the user to type `unlock harness`.
+1. One feature runs per context: it starts with `/start-feature` and ends with `/finish-feature`, and the user types `/clear` between features.
+2. Read `docs/VISION.md`, `docs/vision/`, `docs/ROADMAP.md`, `docs/FOLLOWUPS.md`, `GLOSSARY.md` and `docs/adr/` at the start of every feature.
+3. Only the user opens each gate in the table below, by typing its command.
+4. Edit code only in the `build` phase, on a ticket branch; outside it the shell is read-only.
+5. Leave every merge to the user, who merges each PR on GitHub.
+6. Show fresh output from the proving command before you call anything done, fixed or passing, as `verification-before-completion` requires.
+7. Label every decision you put to the user as `[Current feature]` or `[Follow-up]`, with your recommendation and one line on why.
+   - After a `[Current feature]` decision, update the plan of record before building on it: in `align`, the design notes, `GLOSSARY.md` or an ADR; from `spec` on, the spec's `Plan Changes` section and every affected ticket.
+   - Tell the user when a `[Current feature]` change no longer fits the approved spec, because they may want to re-approve it.
+   - Append a `[Follow-up]` decision as a row in `docs/FOLLOWUPS.md`, and build it only after the user promotes it into `docs/ROADMAP.md`.
+8. Ask the user to type `unlock harness` before you edit hooks, settings, rules, skills, agents, CI or this file.
+
+- *Never type or simulate a gate command such as `approve design` yourself.*
+- *Never push to `main`, use `--no-verify`, or force push.*
+- *Never run `gh pr merge`.*
+- *Never edit `docs/VISION.md`, `docs/vision/`, `.env*` or `.claude/state/`.*
+
+| Phase | Your work | Skills | The user opens the next gate with |
+|---|---|---|---|
+| `align` | Frame the feature, then interview | `start-feature`, `grill-with-docs` | `approve design` |
+| `spec` | Publish the spec issue | `to-spec` | `approve spec #<issue>` |
+| `tickets` | Propose vertical slices as issues | `to-tickets` | `approve tickets` |
+| `build` | One ticket: branch, TDD, review, PR | `build-ticket`, `tdd`, `review`, `pr` | `/build-ticket #<n>` per ticket, then a merge |
+| `wrapup` | Update the roadmap and open its PR | `finish-feature` | `/clear` |
 
 Every prompt carries a `[workflow]` status line from the hooks: trust it over your memory of the conversation.
-Escape hatch, for the user only: `reset workflow`.
+The user alone may type `reset workflow` to return to `idle`.
+
+## Tech stack
+
+- TypeScript 7 (`tsc`, strict, `NodeNext` modules) on Node 24, pinned in `.nvmrc`.
+- The OpenAI Apps SDK: an MCP server exposing tools, plus HTML widgets rendered inside ChatGPT.
+- Biome 2 for lint and format, Vitest 5 for app tests, `node:test` for the hook tests, lefthook for git hooks.
+- GitHub Actions in `.github/workflows/ci.yml` runs `npm run check` on every PR.
 
 ## Commands
 
 ```bash
 npm run check       # lint + typecheck + tests: the one command that must be green
-npm run lint        # Biome
-npm run format      # Biome, writes fixes
+npm run lint        # biome check .
+npm run format      # biome check --write .
 npm run typecheck   # tsc --noEmit
-npm test            # tests
+npm test            # node:test for .claude/hooks, then vitest run
 ```
 
-Node 24 (`.nvmrc`). Git hooks (lefthook): pre-commit formats and typechecks, pre-push runs `npm run check`.
+The lefthook pre-commit hook formats and typechecks staged files, and the pre-push hook runs `npm run check`.
+
+## Testing
+
+- Write app tests in Vitest, as `src/**/*.test.ts` beside the code or in `tests/`.
+- Test through public interfaces at the seams the spec's `Testing Decisions` section agreed, as the `tdd` skill describes.
+- Fake only system boundaries such as the listings provider, the clock and the network, following `.claude/skills/tdd/mocking.md`.
+- Add a `node:test` case in `.claude/hooks/workflow.test.mjs` for every change to the hook rules.
+
+## Coding conventions
+
+- Read [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md) before writing code, because both reviewer agents check against it.
+- Take the first rung of the `ponytail` ladder that fully works: skip it, reuse it, use the platform, then write the minimum.
+- Build deep modules at clean seams, as the `codebase-design` skill describes, named with `GLOSSARY.md` terms.
+- Use `camelCase` for functions and values, `PascalCase` for types and widgets, and `kebab-case` for file names.
+- Parse untrusted input at trust boundaries, such as MCP tool arguments and provider responses, into typed values.
+- Diagnose bugs with the `diagnosing-bugs` skill: a command that goes red on the bug comes before any theory.
+- Mark a deliberate shortcut as `// shortcut: <limit>, <when to upgrade>`, so `/ponytail-debt` can list it.
+- Write commit messages in Conventional Commits form, ending with `Refs #<ticket>`.
+
+## Security
+
+- Read API keys only from environment variables, documented in `.env.example`.
+- *Never read, print or commit `.env` or `.env.*` files: the hooks and `.claude/settings.json` deny it.*
+- *Never log a user's search criteria together with anything that identifies them.*
+- Validate every MCP tool argument before it reaches a data provider or a query.
+
+## MCP
+
+- The app itself is an MCP server; its tools and widgets live in `src/` once the first feature creates them.
+- No MCP servers are configured for development work in this repo.
+
+## Output format
+
+- Report results to the user in short plain sentences, leading with the outcome.
+- Quote the command and its output as evidence for every status claim.
+- Show code changes as `file:line` references rather than pasted files.
 
 ## Layout
 
@@ -67,39 +111,19 @@ docs/
 .claude/
   settings.json            hooks and permission denies
   hooks/                   workflow state machine (workflow.mjs) and its tests
-  skills/                  workflow skills + vendored skills (see VENDORED.md)
+  skills/                  workflow skills + vendored skills
+  vendor/                  where the vendored skills came from (VENDORED.md) and their licenses
   agents/                  read-only reviewers: spec-reviewer, quality-reviewer
 .github/                   CI and the PR template
 ```
 
-App code will live in `src/` with tests beside it or in `tests/`; the first feature sets that structure.
-
-## How to write code here
-
-Read [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md) before writing code. In short:
-
-- **Smallest complete change** (`ponytail` skill): does it need to exist, is it already here, does the platform do it.
-  Never cut validation at trust boundaries, error handling, security or accessibility.
-- **Deep modules at clean seams** (`codebase-design` skill). Name things with `GLOSSARY.md` terms.
-- **Test first at the seams the spec agreed** (`tdd` skill), through public interfaces.
-- **Bugs** go through `diagnosing-bugs`: a command that goes red on the bug comes before any theory.
-- Mark deliberate shortcuts as `// shortcut: <limit>, <when to upgrade>`. `/ponytail-debt` lists them.
-
 ## Agent skills
 
-### Issue tracker
-
-GitHub Issues on `aaditn18/us-house-search`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-One label: `ready-for-agent`, on specs and tickets the user approved.
-
-### Domain docs
-
-Single context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
+- The issue tracker is GitHub Issues on `aaditn18/us-house-search`, used as `docs/agents/issue-tracker.md` describes.
+- The one triage label is `ready-for-agent`, set on specs and tickets the user approved.
+- The domain docs are a single context: `GLOSSARY.md` and `docs/adr/` at the root, as `docs/agents/domain.md` describes.
 
 ## Health checks
 
-Every third feature, suggest `/ponytail-audit` and `/improve-codebase-architecture`. When this file, `.claude/rules/`,
-skills or agents change, the user runs `npx @reporails/cli check` (it sends these files to Reporails' service).
+- Suggest `/ponytail-audit` and `/improve-codebase-architecture` after every third shipped feature.
+- Ask the user to run `npx @reporails/cli check` after this file, `.claude/rules/`, skills or agents change, because it sends them to Reporails' service.

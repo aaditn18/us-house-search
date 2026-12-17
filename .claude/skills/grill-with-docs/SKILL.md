@@ -4,4 +4,9 @@ description: A relentless interview to sharpen a plan or design, which also crea
 disable-model-invocation: true
 ---
 
-Call the Skill tool twice, for "grilling" and "domain-modeling".
+# Grilling with domain docs
+
+- Call the Skill tool with `grilling` to load the interview rules.
+- Call the Skill tool with `domain-modeling` to load the glossary and ADR rules.
+- Write each settled term into `GLOSSARY.md` during the interview, not after it.
+- Write each qualifying decision into a new file in `docs/adr/` during the interview.

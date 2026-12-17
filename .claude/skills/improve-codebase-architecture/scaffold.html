@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Architecture review for {{repo name}}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      /* dashed seam lines, leakage edges and the dark deep-module box */
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+      <header>
+        <!-- repo name, date, legend: solid box = module, dashed line = seam, red arrow = leakage, dark box = deep module -->
+      </header>
+      <section id="candidates" class="space-y-10">
+        <!-- one <article> per candidate -->
+        <article>
+          <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <pre class="mermaid">
+              flowchart LR
+                A[OrderHandler] --> B[OrderValidator]
+                B --> C[OrderRepo]
+                C -.leak.-> D[PricingClient]
+                classDef leak stroke:#dc2626,stroke-width:2px;
+                class C,D leak
+            </pre>
+          </div>
+        </article>
+      </section>
+      <section id="top-recommendation"></section>
+    </main>
+  </body>
+</html>
