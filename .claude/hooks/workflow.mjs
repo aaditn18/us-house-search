@@ -123,6 +123,14 @@ export function applyPrompt(state, prompt, now = new Date().toISOString()) {
           "The last feature finished in this conversation. Type /clear first, then /start-feature, so the new feature starts with a clean context.",
       };
     }
+    const requested = (start[1] ?? "").trim();
+    if (state.phase === "align" && requested.toLowerCase() === (state.feature ?? "").toLowerCase()) {
+      // A new session on the same feature: let the skill re-anchor and resume the interview, state unchanged.
+      return {
+        state,
+        note: `Resuming feature "${state.feature}" in phase align. Re-read the repo docs and pick the design interview up where it stopped.`,
+      };
+    }
     if (state.phase !== "idle") {
       return {
         state,

@@ -211,6 +211,21 @@ describe("session context", () => {
   });
 });
 
+describe("resuming a feature in a new session", () => {
+  it("lets /start-feature with the same name through while still aligning", () => {
+    const aligning = walk("/start-feature walking skeleton");
+    const res = applyPrompt(aligning, "/start-feature Walking Skeleton");
+    assert.equal(res.block, undefined);
+    assert.equal(res.state.phase, "align");
+    assert.match(res.note ?? "", /Resuming/);
+  });
+
+  it("still blocks a different feature, or the same one past align", () => {
+    assert.match(applyPrompt(walk("/start-feature a"), "/start-feature b").block ?? "", /still in phase align/);
+    assert.match(applyPrompt(BUILDING, "/start-feature saved searches").block ?? "", /still in phase build/);
+  });
+});
+
 describe("external API requests", () => {
   it("are blocked until the user allows them, in every phase", () => {
     for (const cmd of [
