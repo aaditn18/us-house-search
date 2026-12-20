@@ -26,8 +26,7 @@ design interview) → `approve design` → spec issue → `approve spec #n` → 
 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
-| 1 | Walking skeleton | End-state 3, 4 | An MCP server with one `search_homes` tool, fixture listings for one city, and an inline widget of home cards with the Harbor palette, running in ChatGPT developer mode through a tunnel | Proves the whole pipe (server, tool, widget, ChatGPT) before anything depends on it; also sets the `src/` layout and test seams | None |
-| 2 | Redfin handoff spike | End-state 6, open decision "Redfin handoff" | A throwaway prototype that tries the card button both ways: a follow-up chat message asking Redfin's app for the home, and a redfin.com link | The vision calls this untested and it shapes the card's only button; a one-day answer now avoids redesigning cards later | None (Redfin is reached by ChatGPT, not by us) |
+| 2 | Open one Home (handoff spike), widened on 2026-12-21 | End-state 6, 7; open decision "Redfin handoff" | A throwaway prototype that finds how the card's one button opens exactly one Home, never a list: asking Redfin's or Zillow's app in ChatGPT, per-home Redfin or Zillow links, allowed photo sources, or our own property page as the fallback; then the button and each Home's `detailsUrl` (FOLLOWUPS rows 1, 14) | The vision calls the handoff untested and it shapes the card's only button. It needs real addresses to prove anything, because the fixture addresses are made up, so it can only show results after #3 | None from us (Redfin and Zillow are reached by ChatGPT or by the person's browser) |
 | 3 | Live listings | Open decision "Data source", end-state 4 | A `ListingsProvider` port with a RentCast adapter, cache-first (`.cache/api/` in dev, cached results with their age on failure), for-sale and for-rent listings in two demo cities, and a map on cards with no photo | The smallest step from fixtures to real homes; the port keeps the provider swappable | RentCast: about 4 to 8 requests to fill the cache for two cities |
 | 4 | Visible filters and match reasons | End-state 2, 4; Principles "Visible criteria", "Every result explains itself", "Honest about gaps" | The model maps the request to a typed `Criteria` (core filters: location, status, price, beds, baths, sq ft, type) with must-have and nice-to-have; code does the matching and ranking; the widget shows filter chips and at most two "why it matched" bullets, with "unknown" for missing data | This is the product's core promise and its main difference from Zillow and Redfin | None (works on cached listings) |
 | 5 | Side panel and refine by talking | End-state 1, 3, 5 | Fullscreen (side panel) layout with title, count, the in-app smart search bar, editable chips and a two-column grid; the widget re-runs the search itself; "drop the gym, show cheaper ones" updates chips without starting over | Turns the search into the HiringCafe-style experience once the data and criteria underneath are real | None |
@@ -46,36 +45,33 @@ These are listed here so they are not forgotten; each is settled in that feature
 
 | Feature | Decision |
 |---|---|
-| 1 | Widget built with React and Vite, or plain HTML; server hosting for development (a tunnel such as `cloudflared`) |
 | 3 | The two demo cities; how much of each city to cache within 50 requests a month |
 | 6 | Routing provider (OpenRouteService, Mapbox or another free tier); whether transit commute is in scope, since most free routing APIs only do car, walk and bike |
 | 7 | OpenStreetMap place search (free, no key) or a paid places API |
 | 10 | School ratings source, since free ratings data is scarce |
 
-## Brief for the next feature: 1, walking skeleton
+## Brief for the next feature: 3, live listings (recommended; the user picks)
 
-Read this at `/start-feature walking skeleton`, together with `docs/VISION.md` and `CLAUDE.md`.
+Feature 2 is listed first, but it needs real addresses to prove anything (FOLLOWUPS row 14), so the recommendation is
+to build 3 first. If the user starts 2 instead, rewrite this brief at `/start-feature`.
+Read this at `/start-feature live listings`, together with `docs/VISION.md` and `CLAUDE.md`.
 
-- **Goal.** A person in ChatGPT developer mode asks for homes and sees home cards from our app. Nothing more: no
-  real data, no filters, no side panel yet.
-- **Already decided.** TypeScript on Node 24; Vitest; the Harbor palette and card fields from `docs/VISION.md`
-  (photo or map, status tag, price, beds, baths, sq ft, address, at most two "why it matched" bullets, one
-  "See photos on Redfin" button that can be a plain link for now); ChatGPT only; fixture listings, zero API calls.
-- **To settle in the design interview.** React plus Vite or plain HTML for the widget; the shape of the
-  `search_homes` tool's input and output; the `src/` layout and the test seams (the tool handler and the widget's
-  rendering are the likely two); how the server is exposed to ChatGPT while developing (a tunnel such as
-  `cloudflared`); where the fixture listings come from (hand-written, shaped like a RentCast response, so feature 3
-  only swaps the adapter).
-- **Platform facts to check against current docs before the spec.** The Apps SDK serves the widget as an MCP
-  resource and gives it `window.openai`, with `requestDisplayMode` (fullscreen side panel), `callTool`,
-  `sendFollowUpMessage` and `openExternal`. Reference: developers.openai.com Apps SDK docs and the
-  `openai/openai-apps-sdk-examples` repo. Reading docs is fine; sending requests to an external API is not, per
-  `CLAUDE.md` rule 9.
-- **Needs from the user.** ChatGPT developer mode turned on in their account, to connect the dev server.
-- **Done when.** `npm run check` is green, the tool and widget have tests at the agreed seams, and the user has seen
-  the cards render in ChatGPT.
+- **Goal.** The same Home Cards in ChatGPT, now showing real RentCast Listings for sale and for rent in two demo
+  cities, served from a cache, with the cached results and their age shown when a live call fails.
+- **Already built (feature 1, spec #1).** `search_homes` on the MCP Apps standard (ADR 0001); a RentCast-shaped
+  parser that skips and counts bad records, so the adapter only replaces where the responses come from; per-call
+  logging without the request; three test seams: the in-memory MCP client, the HTTP endpoint and the widget.
+- **Follow-ups this feature absorbs.** Rows 2 (adapter and `Active` only), 3 (`openWorldHint` and dropping the
+  "sample homes" text), 4 (a map on cards with no photo), 11 (cache with an expiry, broad per-city requests, a
+  monthly request cap in the app), 15 (log failed calls) and 16 (log why records were skipped).
+- **To settle in the design interview.** The two demo cities; how much of each to cache within 50 requests a month;
+  the expiry length; the map tile provider and its CSP domains.
+- **External APIs.** RentCast, about 4 to 8 requests to fill the cache. Each one needs the user's `allow api`.
+- **Done when.** `npm run check` is green against recorded responses in `tests/fixtures/`, the cache serves
+  repeat searches, and the user has seen real Homes render in ChatGPT.
 
 ## Shipped
 
 | Feature | Spec | What it delivers toward the vision | Shortcut debt left |
 |---|---|---|---|
+| 1 Walking skeleton (2026-12-20) | #1 | The whole pipe works in ChatGPT (end-state 3, 4): a `search_homes` MCP tool returns fixture Homes for sale and for rent, shown inline as Home Cards in the Harbor palette that follow ChatGPT's light or dark theme, honest about unknown facts. Bad records are skipped and counted, and each call is logged without the request. The Redfin button moved to #2 | `src/server/create-server.ts`: fixture data and no filtering, until #3 and #4. `src/server/main.ts`: fixture Listings, until #3's RentCast adapter. `src/widget/home-cards.tsx`: a house icon instead of a photo or map, until #3 |
