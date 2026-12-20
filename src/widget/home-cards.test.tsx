@@ -1,30 +1,78 @@
 // @vitest-environment happy-dom
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
 import type { Home } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
 
-function home(id: string, line: string, zip: string): Home {
-  return {
-    id,
-    status: "forSale",
-    price: { dollars: 500000, per: "total" },
-    beds: 3,
-    baths: 2,
-    squareFeet: 1500,
-    address: { line, city: "Austin", state: "TX", zip },
-    location: { lat: 30.3, lng: -97.7 },
-    photoUrl: null,
-    matchReasons: [],
-  };
+afterEach(cleanup);
+
+const forSale: Home = {
+  id: "4217-Berkman-Dr,-Austin,-TX-78723",
+  status: "forSale",
+  price: { dollars: 579000, per: "total" },
+  beds: 3,
+  baths: 2,
+  squareFeet: 1740,
+  address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
+  location: { lat: 30.30561, lng: -97.69873 },
+  photoUrl: null,
+  matchReasons: [],
+};
+const forRent: Home = {
+  id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+  status: "forRent",
+  price: { dollars: 1450, per: "month" },
+  beds: 1,
+  baths: 1,
+  squareFeet: null,
+  address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
+  location: { lat: 30.24987, lng: -97.76102 },
+  photoUrl: null,
+  matchReasons: [],
+};
+
+function card(addressText: string) {
+  return within(screen.getByText(addressText).closest("li") as HTMLElement);
 }
 
 test("shows how many homes were found and where each one is", () => {
-  const homes = [home("a", "4217 Berkman Dr", "78723"), home("b", "1913 Cedar Ave", "78702")];
-
-  render(<HomeCards result={{ query: "homes in Austin", homes }} />);
+  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
 
   expect(screen.getByText("2 sample homes")).toBeDefined();
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeDefined();
-  expect(screen.getByText("1913 Cedar Ave, Austin, TX 78702")).toBeDefined();
+  expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();
+});
+
+test("shows a sale price in full and a rent per month", () => {
+  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+
+  expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("$579,000")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("$1,450/mo")).toBeDefined();
+});
+
+test("shows beds, baths and square feet, and says unknown for a missing fact", () => {
+  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+
+  expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("3 bd · 2 ba · 1,740 sq ft")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("1 bd · 1 ba · sq ft unknown")).toBeDefined();
+});
+
+test("tags each Home with its Status", () => {
+  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+
+  expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("For sale")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("For rent")).toBeDefined();
+});
+
+test("shows the Match Reasons line only for a Home that has Match Reasons", () => {
+  const matched: Home = { ...forSale, matchReasons: ["✓ 22 min", "• Gym 1.8 mi"] };
+  render(<HomeCards result={{ query: "homes in Austin", homes: [matched, forRent] }} />);
+
+  const reasons = card("4217 Berkman Dr, Austin, TX 78723").getByRole("list", { name: "Why it matched" });
+  expect(
+    within(reasons)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["✓ 22 min", "• Gym 1.8 mi"]);
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").queryByRole("list", { name: "Why it matched" })).toBeNull();
 });

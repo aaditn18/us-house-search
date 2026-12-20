@@ -1,13 +1,10 @@
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, expect, test } from "vitest";
+import { listings } from "../../tests/rentcast-fixtures.ts";
 import { createHttpServer } from "./http.ts";
 
-const listings: unknown = JSON.parse(
-  await readFile(new URL("../../tests/fixtures/rentcast/austin.json", import.meta.url), "utf8"),
-);
 const servers: ReturnType<typeof createHttpServer>[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
@@ -31,7 +28,7 @@ test("an MCP client over Streamable HTTP can call search_homes at /mcp", async (
   await client.close();
 
   expect(result.isError).toBeFalsy();
-  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(8);
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
 });
 
 test("any path other than /mcp is not found", async () => {

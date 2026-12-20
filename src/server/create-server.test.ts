@@ -1,12 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test } from "vitest";
+import { listings } from "../../tests/rentcast-fixtures.ts";
 import { createServer } from "./create-server.ts";
 
-const listings: unknown = JSON.parse(
-  await readFile(new URL("../../tests/fixtures/rentcast/austin.json", import.meta.url), "utf8"),
-);
 const widgetHtml = "<!doctype html><div id=root></div>";
 
 async function connect() {
@@ -26,7 +23,7 @@ test("search_homes returns every fixture Home for any request", async () => {
   expect(result.isError).toBeFalsy();
   expect(result.structuredContent).toMatchObject({ query: "3 bed in Austin under $600k" });
   const { homes } = result.structuredContent as { homes: unknown[] };
-  expect(homes).toHaveLength(8);
+  expect(homes).toHaveLength(10);
   expect(homes[0]).toEqual({
     id: "4217-Berkman-Dr,-Austin,-TX-78723",
     status: "forSale",
@@ -36,6 +33,38 @@ test("search_homes returns every fixture Home for any request", async () => {
     squareFeet: 1740,
     address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
     location: { lat: 30.30561, lng: -97.69873 },
+    photoUrl: null,
+    matchReasons: [],
+  });
+});
+
+test("search_homes returns rentals for rent at a monthly price, with unknown facts as null", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "1 bed to rent in Austin" } });
+
+  const { homes } = result.structuredContent as { homes: unknown[] };
+  expect(homes).toContainEqual({
+    id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+    status: "forRent",
+    price: { dollars: 1450, per: "month" },
+    beds: 1,
+    baths: 1,
+    squareFeet: null,
+    address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
+    location: { lat: 30.24987, lng: -97.76102 },
+    photoUrl: null,
+    matchReasons: [],
+  });
+  expect(homes).toContainEqual({
+    id: "2013-Arborside-Dr,-Austin,-TX-78754",
+    status: "forRent",
+    price: { dollars: 2200, per: "month" },
+    beds: 3,
+    baths: 2.5,
+    squareFeet: 1878,
+    address: { line: "2013 Arborside Dr", city: "Austin", state: "TX", zip: "78754" },
+    location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
     matchReasons: [],
   });
@@ -83,6 +112,6 @@ test("search_homes tells the model these are sample homes with no filters applie
   const result = await client.callTool({ name: "search_homes", arguments: { query: "anything" } });
 
   expect(result.content).toEqual([
-    { type: "text", text: "8 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
+    { type: "text", text: "10 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
   ]);
 });
