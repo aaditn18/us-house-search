@@ -1,0 +1,88 @@
+import { readFile } from "node:fs/promises";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { expect, test } from "vitest";
+import { createServer } from "./create-server.ts";
+
+const listings: unknown = JSON.parse(
+  await readFile(new URL("../../tests/fixtures/rentcast/austin.json", import.meta.url), "utf8"),
+);
+const widgetHtml = "<!doctype html><div id=root></div>";
+
+async function connect() {
+  const server = createServer({ listings, widgetHtml });
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  await client.connect(clientSide);
+  return client;
+}
+
+test("search_homes returns every fixture Home for any request", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed in Austin under $600k" } });
+
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({ query: "3 bed in Austin under $600k" });
+  const { homes } = result.structuredContent as { homes: unknown[] };
+  expect(homes).toHaveLength(8);
+  expect(homes[0]).toEqual({
+    id: "4217-Berkman-Dr,-Austin,-TX-78723",
+    status: "forSale",
+    price: { dollars: 579000, per: "total" },
+    beds: 3,
+    baths: 2,
+    squareFeet: 1740,
+    address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
+    location: { lat: 30.30561, lng: -97.69873 },
+    photoUrl: null,
+    matchReasons: [],
+  });
+});
+
+test("search_homes is advertised as a read-only tool that shows the home cards widget", async () => {
+  const client = await connect();
+
+  const { tools } = await client.listTools();
+
+  expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
+  expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+  expect(tools[0]?._meta).toMatchObject({ ui: { resourceUri: "ui://widget/home-cards.html" } });
+});
+
+test("the home cards widget is served as an MCP Apps resource", async () => {
+  const client = await connect();
+
+  const { contents } = await client.readResource({ uri: "ui://widget/home-cards.html" });
+
+  expect(contents).toEqual([
+    expect.objectContaining({
+      uri: "ui://widget/home-cards.html",
+      mimeType: "text/html;profile=mcp-app",
+      text: "<!doctype html><div id=root></div>",
+    }),
+  ]);
+});
+
+test.each([
+  ["empty", ""],
+  ["over 500 characters", "a".repeat(501)],
+])("search_homes rejects a request that is %s with an error the model can act on", async (_, query) => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query } });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain("1 to 500 characters");
+});
+
+test("search_homes tells the model these are sample homes with no filters applied", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "anything" } });
+
+  expect(result.content).toEqual([
+    { type: "text", text: "8 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
+  ]);
+});
