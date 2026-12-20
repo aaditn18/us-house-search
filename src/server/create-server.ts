@@ -2,13 +2,13 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { SearchResult } from "../homes/home.ts";
-import { homesFromRentCast } from "../homes/rentcast-listing.ts";
+import { homesFromRentCast, type RentCastListings } from "../homes/rentcast-listing.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
 
 export type ServerInputs = {
-  /** A RentCast listings response, parsed on every call. */
-  listings: unknown;
+  /** RentCast sale and rental listings responses, parsed on every call. */
+  listings: RentCastListings;
   /** The widget's complete HTML document. */
   widgetHtml: string;
 };

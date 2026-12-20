@@ -1,0 +1,75 @@
+[
+  {
+    "id": "2013-Arborside-Dr,-Austin,-TX-78754",
+    "formattedAddress": "2013 Arborside Dr, Austin, TX 78754",
+    "addressLine1": "2013 Arborside Dr",
+    "addressLine2": null,
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78754",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.35127,
+    "longitude": -97.63391,
+    "propertyType": "Single Family",
+    "bedrooms": 3,
+    "bathrooms": 2.5,
+    "squareFootage": 1878,
+    "lotSize": 5401,
+    "yearBuilt": 2008,
+    "status": "Active",
+    "price": 2200,
+    "listingType": "Standard",
+    "listedDate": "2026-12-03T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2026-12-03T00:00:00.000Z",
+    "lastSeenDate": "2026-12-15T00:00:00.000Z",
+    "daysOnMarket": 17,
+    "history": {
+      "2026-12-03": {
+        "event": "Rental Listing",
+        "price": 2200,
+        "listingType": "Standard",
+        "listedDate": "2026-12-03T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 17
+      }
+    }
+  },
+  {
+    "id": "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+    "formattedAddress": "907 W Annie St, Unit 4, Austin, TX 78704",
+    "addressLine1": "907 W Annie St",
+    "addressLine2": "Unit 4",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78704",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.24987,
+    "longitude": -97.76102,
+    "propertyType": "Apartment",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "status": "Active",
+    "price": 1450,
+    "listingType": "Standard",
+    "listedDate": "2026-12-10T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2026-12-10T00:00:00.000Z",
+    "lastSeenDate": "2026-12-15T00:00:00.000Z",
+    "daysOnMarket": 10,
+    "history": {
+      "2026-12-10": {
+        "event": "Rental Listing",
+        "price": 1450,
+        "listingType": "Standard",
+        "listedDate": "2026-12-10T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 10
+      }
+    }
+  }
+]

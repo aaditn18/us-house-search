@@ -1,0 +1,38 @@
+// The Harbor palette (docs/VISION.md, Principles). Each colour is light-dark(light, dark): the host's theme picks one,
+// through the color-scheme that useHostStyles sets. Text, surfaces and fonts come from the host's own variables.
+export const css = `
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#0F6E78, #138290);
+  --tint: light-dark(#DDF0F1, #123437);
+  --text: var(--color-text-primary, light-dark(#0d0d0d, #ececec));
+  --muted: var(--color-text-secondary, light-dark(#5F6B6D, #a3adaf));
+  --surface: var(--color-background-primary, light-dark(#ffffff, #212121));
+  --line: var(--color-border-primary, light-dark(#e3e6e6, #3a4244));
+}
+body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--text); }
+.home-cards { padding: 4px 0; }
+.count { margin: 0 0 8px; font-weight: 600; }
+.carousel {
+  display: flex; gap: 12px; margin: 0; padding: 0 0 8px; list-style: none;
+  overflow-x: auto; scroll-snap-type: x mandatory;
+}
+.card {
+  flex: 0 0 220px; scroll-snap-align: start; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--border-radius-lg, 12px);
+}
+.tile { position: relative; display: grid; place-items: center; height: 112px; background: var(--tint); }
+.tile svg { width: 40px; height: 40px; fill: var(--accent); opacity: 0.6; }
+.tag {
+  position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--border-radius-sm, 6px);
+  font-size: 12px; font-weight: 600; border: 1.5px solid var(--accent);
+}
+.tag.forSale { background: var(--accent); color: #ffffff; }
+.tag.forRent { background: var(--surface); color: var(--accent); }
+.body { padding: 10px 12px 12px; }
+.body p { margin: 0; }
+.price { font-size: 18px; font-weight: 700; }
+.body .facts { margin-top: 2px; font-size: 13px; }
+.body .address { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.reasons { display: flex; gap: 10px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+`;

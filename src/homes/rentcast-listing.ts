@@ -1,8 +1,15 @@
 import { z } from "zod";
-import type { Home } from "./home.ts";
+import type { Home, Status } from "./home.ts";
 
-// The fields we use from one RentCast sale listing record (developers.rentcast.io, property listings schema).
-const saleListing = z.object({
+// A fact RentCast may leave out of a record; we keep it as null so the card can say "unknown".
+const optionalFact = z
+  .number()
+  .nullish()
+  .transform((value) => value ?? null);
+
+// The fields we use from one RentCast listing record. Sale and rental listings share this schema
+// (developers.rentcast.io, property listings schema); `price` is the sale price or the monthly rent.
+const listing = z.object({
   id: z.string().min(1),
   addressLine1: z.string().min(1),
   city: z.string(),
@@ -10,26 +17,33 @@ const saleListing = z.object({
   zipCode: z.string(),
   latitude: z.number(),
   longitude: z.number(),
-  bedrooms: z.number(),
-  bathrooms: z.number(),
-  squareFootage: z.number(),
+  bedrooms: optionalFact,
+  bathrooms: optionalFact,
+  squareFootage: optionalFact,
   price: z.number(),
 });
 
-/** Turns a RentCast sale listings response into Homes. */
-export function homesFromRentCast(listings: unknown): Home[] {
+/** RentCast's sale and long-term rental listings responses, as returned by its two endpoints. */
+export type RentCastListings = { forSale: unknown; forRent: unknown };
+
+/** Turns RentCast's sale and rental listings responses into Homes, sales first. */
+export function homesFromRentCast({ forSale, forRent }: RentCastListings): Home[] {
+  return [...toHomes(forSale, "forSale"), ...toHomes(forRent, "forRent")];
+}
+
+function toHomes(response: unknown, status: Status): Home[] {
   return z
-    .array(saleListing)
-    .parse(listings)
-    .map((listing) => ({
-      id: listing.id,
-      status: "forSale",
-      price: { dollars: listing.price, per: "total" },
-      beds: listing.bedrooms,
-      baths: listing.bathrooms,
-      squareFeet: listing.squareFootage,
-      address: { line: listing.addressLine1, city: listing.city, state: listing.state, zip: listing.zipCode },
-      location: { lat: listing.latitude, lng: listing.longitude },
+    .array(listing)
+    .parse(response)
+    .map((record) => ({
+      id: record.id,
+      status,
+      price: { dollars: record.price, per: status === "forRent" ? "month" : "total" },
+      beds: record.bedrooms,
+      baths: record.bathrooms,
+      squareFeet: record.squareFootage,
+      address: { line: record.addressLine1, city: record.city, state: record.state, zip: record.zipCode },
+      location: { lat: record.latitude, lng: record.longitude },
       photoUrl: null,
       matchReasons: [],
     }));
