@@ -12,6 +12,7 @@ const optionalFact = z
 const listing = z.object({
   id: z.string().min(1),
   addressLine1: z.string().min(1),
+  addressLine2: z.string().nullish(),
   city: z.string(),
   state: z.string(),
   zipCode: z.string(),
@@ -42,7 +43,13 @@ function toHomes(response: unknown, status: Status): Home[] {
       beds: record.bedrooms,
       baths: record.bathrooms,
       squareFeet: record.squareFootage,
-      address: { line: record.addressLine1, city: record.city, state: record.state, zip: record.zipCode },
+      // The unit (addressLine2) keeps two apartments in one building apart.
+      address: {
+        line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
+        city: record.city,
+        state: record.state,
+        zip: record.zipCode,
+      },
       location: { lat: record.latitude, lng: record.longitude },
       photoUrl: null,
       matchReasons: [],

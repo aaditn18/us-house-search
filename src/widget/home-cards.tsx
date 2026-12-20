@@ -16,7 +16,8 @@ export function HomeCards({ result }: { result: SearchResult }) {
       <p className="count">{result.homes.length} sample homes</p>
       <ul className="carousel" aria-label="Homes">
         {result.homes.map((home) => (
-          <HomeCard key={home.id} home={home} />
+          // One property can be listed both for sale and for rent under the same RentCast id.
+          <HomeCard key={`${home.status}:${home.id}`} home={home} />
         ))}
       </ul>
     </section>

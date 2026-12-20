@@ -28,7 +28,8 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   font-size: 12px; font-weight: 600; border: 1.5px solid var(--accent);
 }
 .tag.forSale { background: var(--accent); color: #ffffff; }
-.tag.forRent { background: var(--surface); color: var(--accent); }
+/* Outline in teal; the text takes the host text colour, since teal on a dark surface is below 4.5:1 contrast. */
+.tag.forRent { background: var(--surface); color: var(--text); }
 .body { padding: 10px 12px 12px; }
 .body p { margin: 0; }
 .price { font-size: 18px; font-weight: 700; }

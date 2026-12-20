@@ -51,8 +51,20 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     beds: 1,
     baths: 1,
     squareFeet: null,
-    address: { line: "907 W Annie St", city: "Austin", state: "TX", zip: "78704" },
+    address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
     location: { lat: 30.24987, lng: -97.76102 },
+    photoUrl: null,
+    matchReasons: [],
+  });
+  expect(homes).toContainEqual({
+    id: "2013-Arborside-Dr,-Austin,-TX-78754",
+    status: "forRent",
+    price: { dollars: 2200, per: "month" },
+    beds: 3,
+    baths: 2.5,
+    squareFeet: 1878,
+    address: { line: "2013 Arborside Dr", city: "Austin", state: "TX", zip: "78754" },
+    location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
     matchReasons: [],
   });

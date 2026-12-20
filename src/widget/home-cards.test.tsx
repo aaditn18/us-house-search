@@ -25,7 +25,7 @@ const forRent: Home = {
   beds: 1,
   baths: 1,
   squareFeet: null,
-  address: { line: "907 W Annie St", city: "Austin", state: "TX", zip: "78704" },
+  address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
   location: { lat: 30.24987, lng: -97.76102 },
   photoUrl: null,
   matchReasons: [],
@@ -40,28 +40,28 @@ test("shows how many homes were found and where each one is", () => {
 
   expect(screen.getByText("2 sample homes")).toBeDefined();
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeDefined();
-  expect(screen.getByText("907 W Annie St, Austin, TX 78704")).toBeDefined();
+  expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();
 });
 
 test("shows a sale price in full and a rent per month", () => {
   render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("$579,000")).toBeDefined();
-  expect(card("907 W Annie St, Austin, TX 78704").getByText("$1,450/mo")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("$1,450/mo")).toBeDefined();
 });
 
 test("shows beds, baths and square feet, and says unknown for a missing fact", () => {
   render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("3 bd · 2 ba · 1,740 sq ft")).toBeDefined();
-  expect(card("907 W Annie St, Austin, TX 78704").getByText("1 bd · 1 ba · sq ft unknown")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("1 bd · 1 ba · sq ft unknown")).toBeDefined();
 });
 
 test("tags each Home with its Status", () => {
   render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("For sale")).toBeDefined();
-  expect(card("907 W Annie St, Austin, TX 78704").getByText("For rent")).toBeDefined();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("For rent")).toBeDefined();
 });
 
 test("shows the Match Reasons line only for a Home that has Match Reasons", () => {
@@ -74,5 +74,5 @@ test("shows the Match Reasons line only for a Home that has Match Reasons", () =
       .getAllByRole("listitem")
       .map((item) => item.textContent),
   ).toEqual(["✓ 22 min", "• Gym 1.8 mi"]);
-  expect(card("907 W Annie St, Austin, TX 78704").queryByRole("list", { name: "Why it matched" })).toBeNull();
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").queryByRole("list", { name: "Why it matched" })).toBeNull();
 });
