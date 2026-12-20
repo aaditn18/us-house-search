@@ -6,8 +6,15 @@ import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
 
-async function connect() {
-  const server = createServer({ listings, widgetHtml });
+type LogEntry = Record<string, unknown>;
+
+async function connect(inputs: { listings?: typeof listings; logged?: LogEntry[] } = {}) {
+  const logged = inputs.logged ?? [];
+  const server = createServer({
+    listings: inputs.listings ?? listings,
+    widgetHtml,
+    log: (entry) => logged.push(entry),
+  });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -114,4 +121,51 @@ test("search_homes tells the model these are sample homes with no filters applie
   expect(result.content).toEqual([
     { type: "text", text: "10 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
   ]);
+});
+
+test("search_homes skips each Listing missing its id, address, price or status, counts them, and returns every valid Home", async () => {
+  const logged: LogEntry[] = [];
+  // A real fixture record with exactly one required field removed, so each rule is proved on its own.
+  const without = (field: string) => {
+    const record: Record<string, unknown> = {
+      ...(listings.forSale as Record<string, unknown>[])[0],
+      id: `bad-${field}`,
+    };
+    delete record[field];
+    return record;
+  };
+  const badRecords = ["id", "addressLine1", "price", "status"].map(without);
+  const client = await connect({
+    listings: { ...listings, forSale: [...(listings.forSale as unknown[]), ...badRecords] },
+    logged,
+  });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes in Austin" } });
+
+  expect(result.isError).toBeFalsy();
+  const ids = (result.structuredContent as { homes: { id: string }[] }).homes.map((home) => home.id);
+  expect(ids).toEqual([
+    "4217-Berkman-Dr,-Austin,-TX-78723",
+    "1913-Cedar-Ave,-Austin,-TX-78702",
+    "6611-Shadywood-Dr,-Austin,-TX-78745",
+    "5309-Avenue-F,-Austin,-TX-78751",
+    "2817-Wheless-Ln,-Austin,-TX-78723",
+    "7113-Lancret-Hill-Dr,-Austin,-TX-78745",
+    "1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
+    "3109-Govalle-Ave,-Austin,-TX-78702",
+    "2013-Arborside-Dr,-Austin,-TX-78754",
+    "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+  ]);
+  expect(logged).toEqual([expect.objectContaining({ event: "search_homes", homes: 10, skipped: 4 })]);
+});
+
+test("each search_homes call is logged with counts and timing, never with the request", async () => {
+  const logged: LogEntry[] = [];
+  const client = await connect({ logged });
+  const request = "quiet street near Zilker Park for my family";
+
+  await client.callTool({ name: "search_homes", arguments: { query: request } });
+
+  expect(logged).toEqual([{ event: "search_homes", homes: 10, skipped: 0, durationMs: expect.any(Number) }]);
+  expect(JSON.stringify(logged)).not.toContain("Zilker");
 });

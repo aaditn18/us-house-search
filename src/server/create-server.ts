@@ -11,10 +11,15 @@ export type ServerInputs = {
   listings: RentCastListings;
   /** The widget's complete HTML document. */
   widgetHtml: string;
+  /** Receives one entry per search_homes call. */
+  log: (entry: SearchLog) => void;
 };
 
+/** What each search_homes call logs: counts and timing only, never the request text, so no search is ever tied to a person. */
+export type SearchLog = { event: "search_homes"; homes: number; skipped: number; durationMs: number };
+
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ listings, widgetHtml }: ServerInputs): McpServer {
+export function createServer({ listings, widgetHtml, log }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
 
   registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
@@ -38,7 +43,9 @@ export function createServer({ listings, widgetHtml }: ServerInputs): McpServer 
       }),
     },
     async ({ query }) => {
-      const homes = homesFromRentCast(listings);
+      const started = performance.now();
+      const { homes, skipped } = homesFromRentCast(listings);
+      log({ event: "search_homes", homes: homes.length, skipped, durationMs: Math.round(performance.now() - started) });
       // shortcut: fixture data and no filtering, until roadmap #3 (live listings) and #4 (criteria) replace both.
       const text = `${homes.length} sample homes. No filters are applied yet: these are fixture listings, not real homes.`;
       return { content: [{ type: "text", text }], structuredContent: { query, homes } satisfies SearchResult };
