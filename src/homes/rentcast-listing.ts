@@ -22,7 +22,8 @@ const listing = z.object({
   bathrooms: optionalFact,
   squareFootage: optionalFact,
   price: z.number(),
-  // Read only to require it: a record without a status is skipped. Filtering by it is roadmap #3 (FOLLOWUPS row 2).
+  // RentCast's listing status (such as "Active"), not a Home's Status, which comes from the endpoint.
+  // Read only to require it: a record without one is skipped. Filtering by it is roadmap #3 (FOLLOWUPS row 2).
   status: z.string().min(1),
 });
 
@@ -34,25 +35,23 @@ export type ParsedListings = { homes: Home[]; skipped: number };
 
 /**
  * Turns RentCast's sale and rental listings responses into Homes, sales first.
- * A record missing its id, address, price or status is skipped and counted, so one bad record never hides the rest.
- * A response that is not a list at all still throws.
+ * A record lacking a field a Home needs (its id, address, location, price or listing status) is skipped and counted,
+ * so one bad record never hides the rest. A response that is not a list at all still throws.
  */
 export function homesFromRentCast({ forSale, forRent }: RentCastListings): ParsedListings {
-  const records = [
-    ...z
-      .array(z.unknown())
-      .parse(forSale)
-      .map((record) => ({ record, status: "forSale" as const })),
-    ...z
-      .array(z.unknown())
-      .parse(forRent)
-      .map((record) => ({ record, status: "forRent" as const })),
-  ];
+  const records = [...tagged(forSale, "forSale"), ...tagged(forRent, "forRent")];
   const homes = records.flatMap(({ record, status }) => {
     const parsed = listing.safeParse(record);
     return parsed.success ? [toHome(parsed.data, status)] : [];
   });
   return { homes, skipped: records.length - homes.length };
+}
+
+function tagged(response: unknown, status: Status) {
+  return z
+    .array(z.unknown())
+    .parse(response)
+    .map((record) => ({ record, status }));
 }
 
 function toHome(record: z.infer<typeof listing>, status: Status): Home {
