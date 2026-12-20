@@ -22,36 +22,56 @@ const listing = z.object({
   bathrooms: optionalFact,
   squareFootage: optionalFact,
   price: z.number(),
+  // Read only to require it: a record without a status is skipped. Filtering by it is roadmap #3 (FOLLOWUPS row 2).
+  status: z.string().min(1),
 });
 
 /** RentCast's sale and long-term rental listings responses, as returned by its two endpoints. */
 export type RentCastListings = { forSale: unknown; forRent: unknown };
 
-/** Turns RentCast's sale and rental listings responses into Homes, sales first. */
-export function homesFromRentCast({ forSale, forRent }: RentCastListings): Home[] {
-  return [...toHomes(forSale, "forSale"), ...toHomes(forRent, "forRent")];
+/** The Homes parsed from RentCast, and how many records were skipped for lacking a field a Home needs. */
+export type ParsedListings = { homes: Home[]; skipped: number };
+
+/**
+ * Turns RentCast's sale and rental listings responses into Homes, sales first.
+ * A record missing its id, address, price or status is skipped and counted, so one bad record never hides the rest.
+ * A response that is not a list at all still throws.
+ */
+export function homesFromRentCast({ forSale, forRent }: RentCastListings): ParsedListings {
+  const records = [
+    ...z
+      .array(z.unknown())
+      .parse(forSale)
+      .map((record) => ({ record, status: "forSale" as const })),
+    ...z
+      .array(z.unknown())
+      .parse(forRent)
+      .map((record) => ({ record, status: "forRent" as const })),
+  ];
+  const homes = records.flatMap(({ record, status }) => {
+    const parsed = listing.safeParse(record);
+    return parsed.success ? [toHome(parsed.data, status)] : [];
+  });
+  return { homes, skipped: records.length - homes.length };
 }
 
-function toHomes(response: unknown, status: Status): Home[] {
-  return z
-    .array(listing)
-    .parse(response)
-    .map((record) => ({
-      id: record.id,
-      status,
-      price: { dollars: record.price, per: status === "forRent" ? "month" : "total" },
-      beds: record.bedrooms,
-      baths: record.bathrooms,
-      squareFeet: record.squareFootage,
-      // The unit (addressLine2) keeps two apartments in one building apart.
-      address: {
-        line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
-        city: record.city,
-        state: record.state,
-        zip: record.zipCode,
-      },
-      location: { lat: record.latitude, lng: record.longitude },
-      photoUrl: null,
-      matchReasons: [],
-    }));
+function toHome(record: z.infer<typeof listing>, status: Status): Home {
+  return {
+    id: record.id,
+    status,
+    price: { dollars: record.price, per: status === "forRent" ? "month" : "total" },
+    beds: record.bedrooms,
+    baths: record.bathrooms,
+    squareFeet: record.squareFootage,
+    // The unit (addressLine2) keeps two apartments in one building apart.
+    address: {
+      line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
+      city: record.city,
+      state: record.state,
+      zip: record.zipCode,
+    },
+    location: { lat: record.latitude, lng: record.longitude },
+    photoUrl: null,
+    matchReasons: [],
+  };
 }

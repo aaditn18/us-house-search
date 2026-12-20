@@ -6,8 +6,15 @@ import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
 
-async function connect() {
-  const server = createServer({ listings, widgetHtml });
+type LogEntry = Record<string, unknown>;
+
+async function connect(inputs: { listings?: typeof listings; logged?: LogEntry[] } = {}) {
+  const logged = inputs.logged ?? [];
+  const server = createServer({
+    listings: inputs.listings ?? listings,
+    widgetHtml,
+    log: (entry) => logged.push(entry),
+  });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -114,4 +121,27 @@ test("search_homes tells the model these are sample homes with no filters applie
   expect(result.content).toEqual([
     { type: "text", text: "10 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
   ]);
+});
+
+test("search_homes skips a malformed Listing, counts it, and still returns every valid Home", async () => {
+  const logged: LogEntry[] = [];
+  const withBadRecord = { ...listings, forSale: [...(listings.forSale as unknown[]), { id: "no-address-or-price" }] };
+  const client = await connect({ listings: withBadRecord, logged });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes in Austin" } });
+
+  expect(result.isError).toBeFalsy();
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect(logged).toEqual([expect.objectContaining({ event: "search_homes", homes: 10, skipped: 1 })]);
+});
+
+test("each search_homes call is logged with counts and timing, never with the request", async () => {
+  const logged: LogEntry[] = [];
+  const client = await connect({ logged });
+  const request = "quiet street near Zilker Park for my family";
+
+  await client.callTool({ name: "search_homes", arguments: { query: request } });
+
+  expect(logged).toEqual([{ event: "search_homes", homes: 10, skipped: 0, durationMs: expect.any(Number) }]);
+  expect(JSON.stringify(logged)).not.toContain("Zilker");
 });
