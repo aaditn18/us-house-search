@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { readSettings } from "./settings.ts";
+import { featuresOff, readSettings } from "./settings.ts";
 
 test("with nothing set, live fetching is off and the defaults hold", () => {
   expect(readSettings({})).toEqual({
@@ -21,4 +21,19 @@ test("live fetching is on only when RENTCAST_LIVE is on", () => {
 
   expect(on).toEqual({ port: 9000, rentCast: { apiKey: "key", live: true, cacheDir: "/tmp/cache" } });
   expect(off.rentCast.live).toBe(false);
+});
+
+test.each([
+  [{}, ["Live RentCast data is off: RENTCAST_API_KEY is not set, so only cached Snapshots are served."]],
+  [
+    { RENTCAST_LIVE: "on" },
+    ["Live RentCast data is off: RENTCAST_API_KEY is not set, so only cached Snapshots are served."],
+  ],
+  [
+    { RENTCAST_API_KEY: "key" },
+    ["Live RentCast data is off: RENTCAST_LIVE is off, so only cached Snapshots are served."],
+  ],
+  [{ RENTCAST_API_KEY: "key", RENTCAST_LIVE: "on" }, []],
+])("startup names each feature that is off, and why, with %o", (env, off) => {
+  expect(featuresOff(readSettings(env))).toEqual(off);
 });

@@ -1,8 +1,8 @@
 // Fills one covered city's RentCast Snapshots through the app's own adapter, so the saved files are exactly what the
-// running app reads. Run: npm run fill-snapshots -- "Austin, TX". Each Snapshot not yet cached costs one RentCast
-// request of the month's 50; one already cached costs nothing.
+// running app reads. Run: npm run fill-snapshots -- "Austin, TX". Each Snapshot missing or older than 14 days costs
+// one RentCast request, counted against the app's cap of 45 in 31 days; a fresh one costs nothing.
 import { cityNames, isCoveredCity } from "../homes/covered-cities.ts";
-import { createRentCastProvider, type ListingKind } from "../homes/rentcast-snapshots.ts";
+import { CAP, createRentCastProvider, type ListingKind } from "../homes/rentcast-snapshots.ts";
 import { readSettings } from "./settings.ts";
 
 const city = process.argv[2];
@@ -18,7 +18,14 @@ if (!rentCast.apiKey) {
 
 const provider = createRentCastProvider({ ...rentCast, live: true });
 for (const kind of ["sale", "rental"] satisfies ListingKind[]) {
-  const snapshot = await provider.snapshot(city, kind);
-  const records = Array.isArray(snapshot?.listings) ? snapshot.listings.length : 0;
-  console.log(`${city} ${kind}: ${records} Listings cached${snapshot?.complete ? "" : ", a Sample of the city"}.`);
+  const found = await provider.snapshot(city, kind);
+  if ("missing" in found) {
+    console.error(`${city} ${kind}: not fetched. ${found.error ?? ""}`);
+    continue;
+  }
+  const records = Array.isArray(found.listings) ? found.listings.length : 0;
+  const part = found.complete ? "" : ", only part of the city's";
+  const stale = found.error ? ` Kept the ${found.ageDays}-day-old Snapshot: ${found.error}` : "";
+  console.log(`${city} ${kind}: ${records} Listings (${found.source}${part}).${stale}`);
 }
+console.log(`RentCast requests in the last ${CAP.days} days: ${await provider.requestsUsed()} of ${CAP.requests}.`);
