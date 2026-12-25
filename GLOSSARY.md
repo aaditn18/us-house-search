@@ -21,6 +21,12 @@ The compact view of one **Home** in the results: photo or map, **Status** tag, p
 address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
+**Snapshot**:
+The cached **Listings** from one provider search of one city (such as Austin's rental listings), with when they
+were fetched and whether they hold every **Listing** that search matches. A Snapshot that holds only some of them
+is a **Sample**.
+_Avoid_: cache, cached set, city cache, dump
+
 **Match Reason**:
 A very short line on a **Home Card** that says which of the person's criteria the **Home** met or missed.
 _Avoid_: highlight, badge, explanation

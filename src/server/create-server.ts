@@ -1,14 +1,18 @@
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import type { SearchResult } from "../homes/home.ts";
-import { homesFromRentCast, type RentCastListings } from "../homes/rentcast-listing.ts";
+import { homesFromRentCast } from "../homes/rentcast-listing.ts";
+import type { ListingsProvider } from "../homes/rentcast-snapshots.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
-
+// How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
+const SHOWN = 10;
+const count = new Intl.NumberFormat("en-US");
 export type ServerInputs = {
-  /** RentCast sale and rental listings responses, parsed on every call. */
-  listings: RentCastListings;
+  /** Where search_homes gets each city's Snapshots. */
+  provider: ListingsProvider;
   /** The widget's complete HTML document. */
   widgetHtml: string;
   /** Receives one entry per search_homes call. */
@@ -19,7 +23,7 @@ export type ServerInputs = {
 export type SearchLog = { event: "search_homes"; homes: number; skipped: number; durationMs: number };
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ listings, widgetHtml, log }: ServerInputs): McpServer {
+export function createServer({ provider, widgetHtml, log }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
 
   registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
@@ -31,8 +35,8 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
     "search_homes",
     {
       title: "Search homes",
-      description: "Find US homes matching a request written in plain words.",
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      description: `Find US homes matching a request written in plain words. Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as city, leave city out when they name none, and tell them when they ask for another city that it isn't covered yet.`,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { resourceUri: WIDGET_URI } },
       inputSchema: z.object({
         query: z
@@ -40,15 +44,48 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
           .min(1, "query must be 1 to 500 characters")
           .max(500, "query must be 1 to 500 characters")
           .describe("The person's request in their own words, such as '3 bed in Austin under $600k'."),
+        city: z
+          .string()
+          .max(100, "city must be at most 100 characters")
+          .optional()
+          .describe("The city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
       }),
     },
-    async ({ query }) => {
+    async (args) => {
+      const { query } = args;
+      // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
+      const city = coveredCityIn(args.city ?? "") ?? coveredCityIn(query);
       const started = performance.now();
-      const { homes, skipped } = homesFromRentCast(listings);
-      log({ event: "search_homes", homes: homes.length, skipped, durationMs: Math.round(performance.now() - started) });
-      // shortcut: fixture data and no filtering, until roadmap #3 (live listings) and #4 (criteria) replace both.
-      const text = `${homes.length} sample homes. No filters are applied yet: these are fixture listings, not real homes.`;
-      return { content: [{ type: "text", text }], structuredContent: { query, homes } satisfies SearchResult };
+      const reply = (result: SearchResult, skipped: number, text = result.summary) => {
+        log({
+          event: "search_homes",
+          homes: result.homes.length,
+          skipped,
+          durationMs: Math.round(performance.now() - started),
+        });
+        return { content: [{ type: "text" as const, text }], structuredContent: result };
+      };
+
+      if (!city) {
+        const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
+        return reply({ query, city: null, summary, homes: [] }, 0);
+      }
+      const [sale, rental] = await Promise.all([provider.snapshot(city, "sale"), provider.snapshot(city, "rental")]);
+      if (!sale && !rental) {
+        return reply(
+          { query, city, summary: `${city} isn't cached yet, so there are no Homes to show.`, homes: [] },
+          0,
+        );
+      }
+      const { homes, skipped } = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
+      const shown = homes.slice(0, SHOWN);
+      // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
+      const sample = [sale, rental].some((snapshot) => !snapshot?.complete)
+        ? " (only part of the city's listings)"
+        : "";
+      const summary = `${shown.length} of ${count.format(homes.length)} Homes in ${city}${sample}, newest first.`;
+      // shortcut: no filtering yet, until roadmap #4 turns the query into criteria and matches them in code.
+      return reply({ query, city, summary, homes: shown }, skipped, `${summary} No other filters yet.`);
     },
   );
 

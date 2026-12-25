@@ -13,11 +13,11 @@ function fact(value: number | null, unit: string): string {
 export function HomeCards({ result }: { result: SearchResult }) {
   return (
     <section className="home-cards">
-      <p className="count">{result.homes.length} sample homes</p>
+      <p className="count">{result.summary}</p>
       <ul className="carousel" aria-label="Homes">
         {result.homes.map((home) => (
-          // One property can be listed both for sale and for rent under the same RentCast id.
-          <HomeCard key={`${home.status}:${home.id}`} home={home} />
+          // The server keeps one Home per property, so a RentCast id is unique within a result.
+          <HomeCard key={home.id} home={home} />
         ))}
       </ul>
     </section>

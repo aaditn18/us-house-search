@@ -1,17 +1,20 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test } from "vitest";
-import { listings } from "../../tests/rentcast-fixtures.ts";
+import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
+import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
 
 type LogEntry = Record<string, unknown>;
 
-async function connect(inputs: { listings?: typeof listings; logged?: LogEntry[] } = {}) {
+async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[] } = {}) {
   const logged = inputs.logged ?? [];
   const server = createServer({
-    listings: inputs.listings ?? listings,
+    provider: inputs.provider ?? (await liveProvider()),
     widgetHtml,
     log: (entry) => logged.push(entry),
   });
@@ -22,33 +25,211 @@ async function connect(inputs: { listings?: typeof listings; logged?: LogEntry[]
   return client;
 }
 
-test("search_homes returns every fixture Home for any request", async () => {
-  const client = await connect();
+test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed in Austin under $600k" } });
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed under $600k" } });
 
   expect(result.isError).toBeFalsy();
-  expect(result.structuredContent).toMatchObject({ query: "3 bed in Austin under $600k" });
-  const { homes } = result.structuredContent as { homes: unknown[] };
-  expect(homes).toHaveLength(10);
-  expect(homes[0]).toEqual({
-    id: "4217-Berkman-Dr,-Austin,-TX-78723",
-    status: "forSale",
-    price: { dollars: 579000, per: "total" },
-    beds: 3,
-    baths: 2,
-    squareFeet: 1740,
-    address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
-    location: { lat: 30.30561, lng: -97.69873 },
-    photoUrl: null,
-    matchReasons: [],
+  expect(result.content).toEqual([
+    { type: "text", text: "Which city: Austin, TX or San Francisco, CA? Other cities aren't covered yet." },
+  ]);
+  expect(result.structuredContent).toMatchObject({ query: "3 bed under $600k", city: null, homes: [] });
+  expect(rentCast.requests).toEqual([]);
+});
+
+test("search_homes shows the 10 most recently seen Homes, one per property, and counts every Home it drew from", async () => {
+  const [berkman] = listings.forSale as Record<string, unknown>[];
+  const newest = { ...berkman, id: "100-Newest-St,-Austin,-TX-78701", lastSeenDate: "2026-12-20T00:00:00.000Z" };
+  const undated = { ...berkman, id: "200-Undated-St,-Austin,-TX-78701", lastSeenDate: null };
+  // The same property, also listed for rent and seen more recently there than for sale.
+  const berkmanForRent = { ...berkman, price: 2900, lastSeenDate: "2026-12-18T00:00:00.000Z" };
+  const rentCast = fakeRentCast({
+    sale: { body: [...listings.forSale, newest, undated] },
+    rental: { body: [...listings.forRent, berkmanForRent] },
   });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+
+  const { homes, summary } = result.structuredContent as { homes: { id: string; status: string }[]; summary: string };
+  expect(homes.map(({ id, status }) => `${status} ${id}`)).toEqual([
+    "forSale 100-Newest-St,-Austin,-TX-78701",
+    "forRent 4217-Berkman-Dr,-Austin,-TX-78723",
+    "forRent 2013-Arborside-Dr,-Austin,-TX-78754",
+    "forSale 1913-Cedar-Ave,-Austin,-TX-78702",
+    "forSale 6611-Shadywood-Dr,-Austin,-TX-78745",
+    "forSale 5309-Avenue-F,-Austin,-TX-78751",
+    "forRent 907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+    "forSale 2817-Wheless-Ln,-Austin,-TX-78723",
+    "forSale 7113-Lancret-Hill-Dr,-Austin,-TX-78745",
+    "forSale 1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
+  ]);
+  // 8 + 2 fixtures, the newest and the undated record: Berkman counts once.
+  expect(summary).toBe("10 of 12 Homes in Austin, TX, newest first.");
+});
+
+test.each([
+  ["named only in the request", { query: "Find me homes in Austin." }],
+  ["written without its state", { query: "homes", city: "Austin" }],
+  ["written in lower case with its state", { query: "homes", city: "austin tx" }],
+  ["named in the request while city is empty", { query: "Find me homes in Austin.", city: "" }],
+  ["named in the request while city names only the state", { query: "Find me homes in Austin.", city: "Texas" }],
+])("search_homes finds the covered city when it is %s", async (_, args) => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: args });
+
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    city: "Austin, TX",
+    summary: "10 of 10 Homes in Austin, TX, newest first.",
+  });
+});
+
+test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
+  const complete = await connect();
+  const sampled = await connect({
+    provider: await liveProvider(fakeRentCast({ sale: { body: listings.forSale, total: 1234 } })),
+  });
+  const search = { name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } };
+
+  const fromComplete = await complete.callTool(search);
+  const fromSample = await sampled.callTool(search);
+
+  expect(fromComplete.content).toEqual([
+    { type: "text", text: "10 of 10 Homes in Austin, TX, newest first. No other filters yet." },
+  ]);
+  expect(fromSample.content).toEqual([
+    {
+      type: "text",
+      text: "10 of 10 Homes in Austin, TX (only part of the city's listings), newest first. No other filters yet.",
+    },
+  ]);
+  expect(fromSample.structuredContent).toMatchObject({
+    summary: "10 of 10 Homes in Austin, TX (only part of the city's listings), newest first.",
+  });
+});
+
+test.each([
+  ["live fetching is off", { apiKey: "test-key", live: false }],
+  ["there is no API key", { apiKey: undefined, live: true }],
+])("a city with no Snapshot is reported as not cached yet, and nothing is fetched, when %s", async (_, settings) => {
+  const rentCast = fakeRentCast();
+  const provider = createRentCastProvider({ cacheDir: await emptyCacheDir(), fetch: rentCast.fetch, ...settings });
+  const client = await connect({ provider: provider });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "2 bed near a park", city: "San Francisco, CA" },
+  });
+
+  expect(result.isError).toBeFalsy();
+  expect(result.content).toEqual([
+    { type: "text", text: "San Francisco, CA isn't cached yet, so there are no Homes to show." },
+  ]);
+  expect(result.structuredContent).toMatchObject({ city: "San Francisco, CA", homes: [] });
+  expect(rentCast.requests).toEqual([]);
+});
+
+test("a fetched Snapshot is saved in the repo's API cache format and serves later servers with live fetching off", async () => {
+  const cacheDir = await emptyCacheDir();
+  const filler = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: fakeRentCast({ sale: { body: listings.forSale, total: 1234 } }).fetch,
+    now: () => new Date("2026-12-25T09:30:00.000Z"),
+  });
+  await (await connect({ provider: filler })).callTool({
+    name: "search_homes",
+    arguments: { query: "x", city: "Austin, TX" },
+  });
+  const offline = fakeRentCast();
+  const later = createRentCastProvider({ cacheDir, apiKey: "test-key", live: false, fetch: offline.fetch });
+
+  const result = await (await connect({ provider: later })).callTool({
+    name: "search_homes",
+    arguments: { query: "homes", city: "Austin, TX" },
+  });
+
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect(offline.requests).toEqual([]);
+  // The cache file contract from CLAUDE.md (External APIs), which the fill script and the running app share.
+  const folder = join(cacheDir, "rentcast");
+  const files = await readdir(folder);
+  expect(files).toHaveLength(2);
+  const saved = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(folder, file), "utf8"))));
+  expect(saved).toContainEqual({
+    request: {
+      method: "GET",
+      url: "https://api.rentcast.io/v1/listings/sale?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+    },
+    fetchedAt: "2026-12-25T09:30:00.000Z",
+    total: 1234,
+    body: listings.forSale,
+  });
+  expect(files.every((file) => /^[0-9a-f]{64}\.json$/.test(file))).toBe(true);
+  expect(JSON.stringify(saved)).not.toContain("test-key");
+});
+
+test("a city with only its sale Snapshot cached is shown as only part of the city's listings", async () => {
+  const cacheDir = await emptyCacheDir();
+  const filler = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: fakeRentCast().fetch });
+  await filler.snapshot("Austin, TX", "sale");
+  const client = await connect({ provider: createRentCastProvider({ cacheDir, apiKey: undefined, live: false }) });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+
+  expect(result.structuredContent).toMatchObject({
+    summary: "8 of 8 Homes in Austin, TX (only part of the city's listings), newest first.",
+  });
+});
+
+test.each([
+  ["refuses the request", { body: { message: "Too many requests" }, status: 429 }, "RentCast answered 429"],
+  ["leaves out the total", { body: [], total: null }, "RentCast's answer"],
+  ["answers with something other than a list", { body: { message: "moved" } }, "RentCast's answer"],
+])("a live search where RentCast %s reports it and saves nothing", async (_, served, error) => {
+  const cacheDir = await emptyCacheDir();
+  const rentCast = fakeRentCast({ sale: served, rental: served });
+  const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
+  const client = await connect({ provider: provider });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain(error);
+  const saved = await readdir(join(cacheDir, "rentcast")).catch(() => []);
+  expect(saved).toEqual([]);
+});
+
+test("the first live search fetches one whole-city request per listing kind, and a repeat search fetches nothing", async () => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
+  const search = { name: "search_homes", arguments: { query: "3 bed under $600k with a yard", city: "Austin, TX" } };
+
+  const first = await client.callTool(search);
+  const repeat = await client.callTool(search);
+
+  expect(first.isError).toBeFalsy();
+  expect((first.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect(repeat.structuredContent).toEqual(first.structuredContent);
+  expect(rentCast.requests.map(({ url }) => url.href).sort()).toEqual([
+    "https://api.rentcast.io/v1/listings/rental/long-term?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+    "https://api.rentcast.io/v1/listings/sale?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+  ]);
+  expect(rentCast.requests.map(({ headers }) => headers.get("X-Api-Key"))).toEqual(["test-key", "test-key"]);
 });
 
 test("search_homes returns rentals for rent at a monthly price, with unknown facts as null", async () => {
   const client = await connect();
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "1 bed to rent in Austin" } });
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "1 bed to rent in Austin", city: "Austin, TX" },
+  });
 
   const { homes } = result.structuredContent as { homes: unknown[] };
   expect(homes).toContainEqual({
@@ -77,13 +258,15 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
   });
 });
 
-test("search_homes is advertised as a read-only tool that shows the home cards widget", async () => {
+test("search_homes is advertised as a read-only tool that reaches real listings and shows the home cards widget", async () => {
   const client = await connect();
 
   const { tools } = await client.listTools();
 
   expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
-  expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+  expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+  expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
+  expect(tools[0]?.inputSchema.properties?.city).toMatchObject({ type: "string" });
   expect(tools[0]?._meta).toMatchObject({ ui: { resourceUri: "ui://widget/home-cards.html" } });
 });
 
@@ -107,20 +290,27 @@ test.each([
 ])("search_homes rejects a request that is %s with an error the model can act on", async (_, query) => {
   const client = await connect();
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query } });
+  const result = await client.callTool({ name: "search_homes", arguments: { query, city: "Austin, TX" } });
 
   expect(result.isError).toBe(true);
   expect(JSON.stringify(result.content)).toContain("1 to 500 characters");
 });
 
-test("search_homes tells the model these are sample homes with no filters applied", async () => {
-  const client = await connect();
+test.each([
+  ["a city it does not cover", { query: "homes in Chicago", city: "Chicago, IL" }],
+  ["both covered cities", { query: "homes in Austin or San Francisco" }],
+])("search_homes asks which covered city the person means when they name %s, and fetches nothing", async (_, args) => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "anything" } });
+  const result = await client.callTool({ name: "search_homes", arguments: args });
 
-  expect(result.content).toEqual([
-    { type: "text", text: "10 sample homes. No filters are applied yet: these are fixture listings, not real homes." },
-  ]);
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    city: null,
+    summary: "Which city: Austin, TX or San Francisco, CA? Other cities aren't covered yet.",
+  });
+  expect(rentCast.requests).toEqual([]);
 });
 
 test("search_homes skips each Listing missing its id, address, price or status, counts them, and returns every valid Home", async () => {
@@ -135,27 +325,15 @@ test("search_homes skips each Listing missing its id, address, price or status, 
     return record;
   };
   const badRecords = ["id", "addressLine1", "price", "status"].map(without);
-  const client = await connect({
-    listings: { ...listings, forSale: [...(listings.forSale as unknown[]), ...badRecords] },
-    logged,
-  });
+  const rentCast = fakeRentCast({ sale: { body: [...listings.forSale, ...badRecords] } });
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes in Austin" } });
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
 
   expect(result.isError).toBeFalsy();
-  const ids = (result.structuredContent as { homes: { id: string }[] }).homes.map((home) => home.id);
-  expect(ids).toEqual([
-    "4217-Berkman-Dr,-Austin,-TX-78723",
-    "1913-Cedar-Ave,-Austin,-TX-78702",
-    "6611-Shadywood-Dr,-Austin,-TX-78745",
-    "5309-Avenue-F,-Austin,-TX-78751",
-    "2817-Wheless-Ln,-Austin,-TX-78723",
-    "7113-Lancret-Hill-Dr,-Austin,-TX-78745",
-    "1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
-    "3109-Govalle-Ave,-Austin,-TX-78702",
-    "2013-Arborside-Dr,-Austin,-TX-78754",
-    "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
-  ]);
+  const { homes, summary } = result.structuredContent as { homes: { id: string }[]; summary: string };
+  expect(summary).toBe("10 of 10 Homes in Austin, TX, newest first.");
+  expect(homes.map(({ id }) => id).filter((id) => id.startsWith("bad-"))).toEqual([]);
   expect(logged).toEqual([expect.objectContaining({ event: "search_homes", homes: 10, skipped: 4 })]);
 });
 
@@ -164,7 +342,7 @@ test("each search_homes call is logged with counts and timing, never with the re
   const client = await connect({ logged });
   const request = "quiet street near Zilker Park for my family";
 
-  await client.callTool({ name: "search_homes", arguments: { query: request } });
+  await client.callTool({ name: "search_homes", arguments: { query: request, city: "Austin, TX" } });
 
   expect(logged).toEqual([{ event: "search_homes", homes: 10, skipped: 0, durationMs: expect.any(Number) }]);
   expect(JSON.stringify(logged)).not.toContain("Zilker");
