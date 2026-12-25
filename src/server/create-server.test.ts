@@ -452,14 +452,19 @@ test("a Snapshot younger than 14 days is served from the cache with no request",
   expect(logged[0]).toMatchObject({ outcome: "results", source: "cache", ageDays: 13 });
 });
 
-test("an expired Snapshot is refreshed when live fetching is on", async () => {
+test("an expired Snapshot is refreshed when live fetching is on, and the refresh replaces it in the cache", async () => {
   const cacheDir = await austinFilledOnDay0();
 
   const { requests, summary, logged } = await searchAustin(cacheDir, { day: 15, rentCast: refreshed() });
+  const nextDay = await searchAustin(cacheDir, { day: 16, live: false });
 
   expect(requests).toHaveLength(2);
   expect(summary).toBe("3 of 3 Homes in Austin, TX, newest first.");
   expect(logged[0]).toMatchObject({ outcome: "results", source: "live", ageDays: 0 });
+  // The next day, with live fetching off, the cache holds the refreshed Snapshot, a day old.
+  expect(nextDay.requests).toEqual([]);
+  expect(nextDay.summary).toBe("3 of 3 Homes in Austin, TX, newest first.");
+  expect(nextDay.logged[0]).toMatchObject({ source: "cache", ageDays: 1 });
 });
 
 test("an expired Snapshot is served from the cache with its age when live fetching is off", async () => {
