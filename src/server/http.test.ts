@@ -1,8 +1,14 @@
 import { once } from "node:events";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, expect, test } from "vitest";
-import { liveProvider } from "../../tests/rentcast-fixtures.ts";
+import { fakeGeoapify, mapImage } from "../../tests/geoapify-fixtures.ts";
+import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
+import { cachedHomes } from "../homes/cached-homes.ts";
+import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
+import { createMaps } from "../maps/geoapify-maps.ts";
 import { createHttpServer } from "./http.ts";
 
 const servers: ReturnType<typeof createHttpServer>[] = [];
@@ -11,12 +17,78 @@ afterEach(() => {
 });
 
 // Starts the app on a free port of this machine only; no request leaves localhost.
-async function start() {
-  const server = createHttpServer({ provider: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {} });
+async function listen(server: ReturnType<typeof createHttpServer>) {
   servers.push(server);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function start() {
+  return listen(
+    createHttpServer({ provider: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {}, maps: null }),
+  );
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+const day0 = new Date("2026-12-01T09:00:00.000Z");
+const onDay = (days: number) => () => new Date(day0.getTime() + days * DAY);
+const geoapifyKey = "map-secret-key";
+const [berkman] = listings.forSale as { id: string; latitude: number; longitude: number }[];
+const berkmanMap = `/map/${encodeURIComponent(berkman?.id ?? "")}`;
+
+/** The app with Austin cached on day 0 and maps on, its clock on the given day. */
+async function startWithMaps(
+  options: {
+    geoapify?: ReturnType<typeof fakeGeoapify>;
+    day?: number;
+    rentCast?: ReturnType<typeof fakeRentCast>;
+  } = {},
+) {
+  const cacheDir = await emptyCacheDir();
+  const filler = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: fakeRentCast().fetch,
+    now: onDay(0),
+  });
+  await filler.snapshot("Austin, TX", "sale");
+  await filler.snapshot("Austin, TX", "rental");
+  const now = onDay(options.day ?? 0);
+  const geoapify = options.geoapify ?? fakeGeoapify();
+  const logged: unknown[] = [];
+  const maps = createMaps({
+    publicUrl: "https://homes.example.dev",
+    geoapifyKey,
+    cacheDir,
+    homes: cachedHomes({ cacheDir, now }),
+    fetch: geoapify.fetch,
+    log: (entry) => logged.push(entry),
+  });
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: (options.rentCast ?? fakeRentCast()).fetch,
+    now,
+  });
+  const base = await listen(
+    createHttpServer({ provider, widgetHtml: "<!doctype html>", log: (entry) => logged.push(entry), maps }),
+  );
+  return { base, cacheDir, geoapify, logged };
+}
+
+async function filesUnder(dir: string): Promise<{ path: string; text: string }[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return { path, text: await readFile(path, "latin1") };
+      }),
+  );
 }
 
 test("an MCP client over Streamable HTTP can call search_homes at /mcp", async () => {
@@ -34,10 +106,176 @@ test("an MCP client over Streamable HTTP can call search_homes at /mcp", async (
   expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
 });
 
-test("any path other than /mcp is not found", async () => {
+test("any path other than /mcp and the map route is not found", async () => {
   const base = await start();
 
   const response = await fetch(`${base}/`);
 
   expect(response.status).toBe(404);
+});
+
+test("a cached Home's map is fetched once from Geoapify, centered on the Home, and served as an image", async () => {
+  const { base, geoapify } = await startWithMaps();
+
+  const first = await fetch(`${base}${berkmanMap}`);
+  const second = await fetch(`${base}${berkmanMap}`);
+
+  expect(first.status).toBe(200);
+  expect(first.headers.get("Content-Type")).toBe("image/jpeg");
+  expect(new Uint8Array(await first.arrayBuffer())).toEqual(mapImage);
+  expect(new Uint8Array(await second.arrayBuffer())).toEqual(mapImage);
+  expect(geoapify.requests).toHaveLength(1);
+  const sent = geoapify.requests[0] as URL;
+  expect(`${sent.origin}${sent.pathname}`).toBe("https://maps.geoapify.com/v1/staticmap");
+  expect(Object.fromEntries(sent.searchParams)).toEqual({
+    style: "osm-bright",
+    width: "600",
+    height: "300",
+    scaleFactor: "2",
+    center: `lonlat:${berkman?.longitude},${berkman?.latitude}`,
+    zoom: "15",
+    format: "jpeg",
+    apiKey: geoapifyKey,
+  });
+});
+
+test("a Home that isn't in any cached Snapshot gets a 404 and costs no map", async () => {
+  const { base, geoapify } = await startWithMaps();
+
+  const response = await fetch(`${base}/map/${encodeURIComponent("1-Nowhere-St,-Austin,-TX-78701")}`);
+
+  expect(response.status).toBe(404);
+  expect(geoapify.requests).toEqual([]);
+});
+
+test("a Geoapify failure answers with an error status and saves nothing", async () => {
+  const { base, cacheDir } = await startWithMaps({ geoapify: fakeGeoapify({ status: 401 }) });
+
+  const response = await fetch(`${base}${berkmanMap}`);
+
+  expect(response.status).toBe(502);
+  expect(await readdir(join(cacheDir, "geoapify")).catch(() => [])).toEqual([]);
+});
+
+test("the Geoapify key appears in no saved file, file name or log line, and each map request is logged", async () => {
+  const { base, cacheDir, logged } = await startWithMaps();
+
+  await fetch(`${base}${berkmanMap}`);
+  await fetch(`${base}${berkmanMap}`);
+  await fetch(`${base}/map/unknown`);
+
+  for (const { path, text } of await filesUnder(cacheDir)) {
+    expect(path).not.toContain(geoapifyKey);
+    expect(text).not.toContain(geoapifyKey);
+  }
+  expect(JSON.stringify(logged)).not.toContain(geoapifyKey);
+  expect(logged).toEqual([
+    { event: "map", outcome: "miss", durationMs: expect.any(Number) },
+    { event: "map", outcome: "hit", durationMs: expect.any(Number) },
+    { event: "map", outcome: "unknown", durationMs: expect.any(Number) },
+  ]);
+});
+
+test("a saved map is deleted when a refresh drops its Home", async () => {
+  // On day 15 the Snapshots have expired, and RentCast no longer lists Berkman.
+  const withoutBerkman = fakeRentCast({
+    sale: { body: listings.forSale.slice(1) },
+    rental: { body: listings.forRent },
+  });
+  const { base, cacheDir } = await startWithMaps({ day: 15, rentCast: withoutBerkman });
+  expect((await fetch(`${base}${berkmanMap}`)).status).toBe(200);
+  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(1);
+
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+  await client.close();
+
+  expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
+  expect((await fetch(`${base}${berkmanMap}`)).status).toBe(404);
+});
+
+async function searchAustin(base: string) {
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+  await client.close();
+}
+
+test("a refresh that drops a Home deletes its map even when the other kind's refresh fails", async () => {
+  const rentCast = fakeRentCast({ sale: { body: listings.forSale.slice(1) }, rental: { body: [], status: 500 } });
+  const { base, cacheDir } = await startWithMaps({ day: 15, rentCast });
+  await fetch(`${base}${berkmanMap}`);
+
+  await searchAustin(base);
+
+  expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
+});
+
+test("a map shared by two Homes at one spot is kept while either is still cached", async () => {
+  const [first, ...rest] = listings.forSale as Record<string, unknown>[];
+  const unitB = {
+    ...first,
+    id: "4217-Berkman-Dr,-Unit-B,-Austin,-TX-78723",
+    formattedAddress: "4217 Berkman Dr, Unit B, Austin, TX 78723",
+    addressLine2: "Unit B",
+  };
+  const rentCast = fakeRentCast({ sale: { body: [unitB, ...rest] }, rental: { body: listings.forRent } });
+  const { base, cacheDir } = await startWithMaps({ day: 15, rentCast });
+  await fetch(`${base}${berkmanMap}`);
+
+  await searchAustin(base);
+
+  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(1);
+});
+
+test.each([
+  ["Geoapify can't be reached", fakeGeoapify({ unreachable: true }), "Geoapify couldn't be reached (ENOTFOUND)."],
+  [
+    "Geoapify's answer isn't an image",
+    fakeGeoapify({ contentType: "text/html" }),
+    "Geoapify's answer wasn't an image.",
+  ],
+])("when %s, the map gets a 502, nothing is saved and the failure is logged", async (_, geoapify, error) => {
+  const { base, cacheDir, logged } = await startWithMaps({ geoapify });
+
+  const response = await fetch(`${base}${berkmanMap}`);
+
+  expect(response.status).toBe(502);
+  expect(await readdir(join(cacheDir, "geoapify")).catch(() => [])).toEqual([]);
+  expect(logged).toEqual([{ event: "map", outcome: "failed", error, durationMs: expect.any(Number) }]);
+});
+
+test("after one failed map request, no more go to Geoapify until a restart", async () => {
+  const geoapify = fakeGeoapify({ status: 401 });
+  const { base } = await startWithMaps({ geoapify });
+  const [, second] = listings.forSale as { id: string }[];
+
+  await fetch(`${base}${berkmanMap}`);
+  const again = await fetch(`${base}/map/${encodeURIComponent(second?.id ?? "")}`);
+
+  expect(again.status).toBe(502);
+  expect(geoapify.requests).toHaveLength(1);
+});
+
+test("a malformed map id is not found, like any other unknown id", async () => {
+  const { base, geoapify } = await startWithMaps();
+
+  const response = await fetch(`${base}/map/%E0%A4%A`);
+
+  expect(response.status).toBe(404);
+  expect(geoapify.requests).toEqual([]);
+});
+
+test("a damaged saved map is fetched again and replaced", async () => {
+  const { base, cacheDir, geoapify } = await startWithMaps();
+  await fetch(`${base}${berkmanMap}`);
+  const [saved] = await readdir(join(cacheDir, "geoapify"));
+  await writeFile(join(cacheDir, "geoapify", saved ?? ""), "{ not json");
+
+  const response = await fetch(`${base}${berkmanMap}`);
+
+  expect(response.status).toBe(200);
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+  expect(geoapify.requests).toHaveLength(2);
 });

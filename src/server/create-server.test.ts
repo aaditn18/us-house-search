@@ -5,24 +5,34 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
+import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
 
 type LogEntry = Record<string, unknown>;
 
-async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[] } = {}) {
+async function connect(
+  inputs: { provider?: ListingsProvider; logged?: LogEntry[]; maps?: Maps | null; widgetHtml?: string } = {},
+) {
   const logged = inputs.logged ?? [];
   const server = createServer({
     provider: inputs.provider ?? (await liveProvider()),
-    widgetHtml,
+    widgetHtml: inputs.widgetHtml ?? widgetHtml,
     log: (entry) => logged.push(entry),
+    maps: inputs.maps ?? null,
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await client.connect(clientSide);
   return client;
+}
+
+/** The widget address the tool advertises, which is where the client reads the widget from. */
+async function widgetUri(client: Client): Promise<string> {
+  const { tools } = await client.listTools();
+  return String((tools[0]?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri);
 }
 
 test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
@@ -265,6 +275,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
     location: { lat: 30.24987, lng: -97.76102 },
     photoUrl: null,
+    mapUrl: null,
     matchReasons: [],
   });
   expect(homes).toContainEqual({
@@ -277,6 +288,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     address: { line: "2013 Arborside Dr", city: "Austin", state: "TX", zip: "78754" },
     location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
+    mapUrl: null,
     matchReasons: [],
   });
 });
@@ -290,17 +302,19 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   expect(tools[0]?.inputSchema.properties?.city).toMatchObject({ type: "string" });
-  expect(tools[0]?._meta).toMatchObject({ ui: { resourceUri: "ui://widget/home-cards.html" } });
+  expect(await widgetUri(client)).toMatch(/^ui:\/\/widget\/home-cards-[0-9a-f]{12}\.html$/);
 });
 
 test("the home cards widget is served as an MCP Apps resource", async () => {
   const client = await connect();
 
-  const { contents } = await client.readResource({ uri: "ui://widget/home-cards.html" });
+  const uri = await widgetUri(client);
+
+  const { contents } = await client.readResource({ uri });
 
   expect(contents).toEqual([
     expect.objectContaining({
-      uri: "ui://widget/home-cards.html",
+      uri,
       mimeType: "text/html;profile=mcp-app",
       text: "<!doctype html><div id=root></div>",
     }),
@@ -604,4 +618,78 @@ test("a call that throws is logged as failed, with its duration", async () => {
 
   expect(result.isError).toBe(true);
   expect(logged).toEqual([expect.objectContaining({ outcome: "failed", durationMs: expect.any(Number) })]);
+});
+
+// Maps (ticket #14): the factory the server is started with decides whether Homes carry a map URL.
+const mapsWith = async (settings: { publicUrl?: string; geoapifyKey?: string }) =>
+  createMaps({
+    publicUrl: settings.publicUrl,
+    geoapifyKey: settings.geoapifyKey,
+    cacheDir: await emptyCacheDir(),
+    homes: async () => [],
+    log: () => {},
+  });
+
+test.each([
+  ["both settings are present", { publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" }, true],
+  ["PUBLIC_URL is missing", { geoapifyKey: "map-key" }, false],
+  ["GEOAPIFY_API_KEY is missing", { publicUrl: "https://homes.example.dev" }, false],
+])("each Home carries its map URL only when %s", async (_, settings, mapped) => {
+  const client = await connect({ maps: await mapsWith(settings) });
+
+  const result = await client.callTool(austin);
+
+  const homes = (result.structuredContent as { homes: { id: string; mapUrl: string | null }[] }).homes;
+  expect(homes).toHaveLength(10);
+  expect(homes[0]?.mapUrl).toBe(
+    mapped ? "https://homes.example.dev/map/2013-Arborside-Dr%2C-Austin%2C-TX-78754" : null,
+  );
+  expect(homes.every((home) => (home.mapUrl === null) === !mapped)).toBe(true);
+});
+
+test("the widget resource lets images load only from the server's public origin", async () => {
+  const on = await connect({
+    maps: await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" }),
+  });
+  const off = await connect({ maps: null });
+
+  const [withMaps] = (await on.readResource({ uri: await widgetUri(on) })).contents;
+  const [withoutMaps] = (await off.readResource({ uri: await widgetUri(off) })).contents;
+
+  expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
+  expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
+});
+
+test("a failed map cleanup still returns the search's Homes", async () => {
+  const maps = createMaps({
+    publicUrl: "https://homes.example.dev",
+    geoapifyKey: "map-key",
+    cacheDir: await emptyCacheDir(),
+    homes: async () => {
+      throw new Error("unreadable Snapshot");
+    },
+    log: () => {},
+  });
+  // The default provider fetches live, so the search refreshes and then cleans up saved maps.
+  const client = await connect({ maps });
+
+  const result = await client.callTool(austin);
+
+  expect(result.isError).toBeFalsy();
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+});
+
+test("the widget's address changes whenever its contents or its image origin change, so ChatGPT never shows a cached old widget", async () => {
+  const maps = await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" });
+  const otherMaps = await mapsWith({ publicUrl: "https://other.example.dev", geoapifyKey: "map-key" });
+
+  const first = await widgetUri(await connect({ maps }));
+  const sameAgain = await widgetUri(await connect({ maps }));
+  const newBuild = await widgetUri(
+    await connect({ maps, widgetHtml: "<!doctype html><div id=root></div><!-- v2 -->" }),
+  );
+  const newOrigin = await widgetUri(await connect({ maps: otherMaps }));
+
+  expect(sameAgain).toBe(first);
+  expect(new Set([first, newBuild, newOrigin]).size).toBe(3);
 });

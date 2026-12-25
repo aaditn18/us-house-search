@@ -1,7 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
+import { cacheFile, readJson, writeWhole } from "../cache/api-cache.ts";
 import { type CoveredCity, coveredCities } from "./covered-cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
@@ -123,7 +122,7 @@ export function createRentCastProvider({
         includeTotalCount: "true",
       });
       const request = { method: "GET", url: `https://api.rentcast.io/v1/${endpoints[kind]}?${params}` };
-      const file = join(cacheDir, "rentcast", `${sha256(request.method, request.url, "")}.json`);
+      const file = cacheFile(join(cacheDir, "rentcast"), request);
 
       const cached = await readSaved(file);
       if (cached && ageInDays(cached) < EXPIRES_AFTER_DAYS) return toSnapshot(cached, "cache", ageInDays(cached));
@@ -153,12 +152,8 @@ export function createRentCastProvider({
 function requestLedger(file: string, now: () => Date) {
   let queue: Promise<unknown> = Promise.resolve();
   const inWindow = async () => {
-    const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return "[]";
-      throw error;
-    });
     const since = now().getTime() - CAP.days * DAY_MS;
-    return ledgerEntries.parse(JSON.parse(text)).filter((sent) => Date.parse(sent) > since);
+    return ledgerEntries.parse((await readJson(file)) ?? []).filter((sent) => Date.parse(sent) > since);
   };
   const serially = <T>(work: () => Promise<T>): Promise<T> => {
     const result = queue.then(work);
@@ -178,27 +173,9 @@ function requestLedger(file: string, now: () => Date) {
   };
 }
 
-// Written whole to a temp file of its own, then renamed, so neither an interrupted write nor two writes at once can
-// leave a half file that breaks the city or the count.
-async function writeWhole(file: string, value: unknown): Promise<void> {
-  const temp = `${file}.${randomUUID()}.tmp`;
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(temp, JSON.stringify(value));
-  await rename(temp, file);
-}
-
-function sha256(method: string, url: string, body: string): string {
-  return createHash("sha256")
-    .update(JSON.stringify([method, url, body]))
-    .digest("hex");
-}
-
 async function readSaved(file: string): Promise<SavedResponse | null> {
-  const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-  return text === null ? null : savedResponse.parse(JSON.parse(text));
+  const saved = await readJson(file);
+  return saved === null ? null : savedResponse.parse(saved);
 }
 
 function toSnapshot(saved: SavedResponse, source: Source, ageDays: number): Snapshot {

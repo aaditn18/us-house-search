@@ -21,8 +21,15 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   flex: 0 0 220px; scroll-snap-align: start; overflow: hidden;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--border-radius-lg, 12px);
 }
-.tile { position: relative; display: grid; place-items: center; height: 112px; background: var(--tint); }
-.tile svg { width: 40px; height: 40px; fill: var(--accent); opacity: 0.6; }
+.tile {
+  position: relative; display: grid; place-items: center; height: 112px; overflow: hidden; background: var(--tint);
+}
+.tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pin {
+  position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--accent); border: 3px solid #ffffff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.street { padding: 0 16px; text-align: center; font-weight: 600; color: var(--text); }
 .tag {
   position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--border-radius-sm, 6px);
   font-size: 12px; font-weight: 600; border: 1.5px solid var(--accent);

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -5,8 +6,8 @@ import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import type { SearchResult } from "../homes/home.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
+import type { Maps } from "../maps/geoapify-maps.ts";
 
-const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
@@ -17,6 +18,8 @@ export type ServerInputs = {
   widgetHtml: string;
   /** Receives one entry per search_homes call. */
   log: (entry: SearchLog) => void;
+  /** Map images for the cards, or null when maps are off. */
+  maps: Maps | null;
 };
 
 /** How a search_homes call ended. */
@@ -46,11 +49,27 @@ const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missi
 const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ provider, widgetHtml, log }: ServerInputs): McpServer {
+export function createServer({ provider, widgetHtml, log, maps }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
+  // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
+  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
+  // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([widgetHtml, csp]))
+    .digest("hex")
+    .slice(0, 12);
+  const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
 
-  registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{ uri: WIDGET_URI, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml }],
+  registerAppResource(server, "Home cards", widgetUri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+    contents: [
+      {
+        uri: widgetUri,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: widgetHtml,
+        _meta: { ui: { csp } },
+      },
+    ],
   }));
 
   registerAppTool(
@@ -60,7 +79,7 @@ export function createServer({ provider, widgetHtml, log }: ServerInputs): McpSe
       title: "Search homes",
       description: `Find US homes matching a request written in plain words. Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as city, leave city out when they name none, and tell them when they ask for another city that it isn't covered yet.`,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-      _meta: { ui: { resourceUri: WIDGET_URI } },
+      _meta: { ui: { resourceUri: widgetUri } },
       inputSchema: z.object({
         query: z
           .string()
@@ -121,7 +140,12 @@ export function createServer({ provider, widgetHtml, log }: ServerInputs): McpSe
             ? "live"
             : "cache";
         Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
-        const shown = parsed.homes.slice(0, SHOWN);
+        // A refresh of either kind may have dropped Homes, so their saved maps go too. A failed cleanup only leaves
+        // files behind, so it never fails the search.
+        if (served.some((one) => one.source === "live")) {
+          await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+        }
+        const shown = parsed.homes.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
         // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
         const sample = [sale, rental].some((one) => !one?.complete);
         const staleDays = source === "stale" ? ageDays : null;
