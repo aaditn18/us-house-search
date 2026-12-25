@@ -19,7 +19,7 @@ const widgetHtml = `<!doctype html><html><head><meta charset="utf-8"></head><bod
 
 // One JSON line per call, so the log can be parsed later without a logging library.
 createHttpServer({
-  listings: createRentCastProvider(rentCast),
+  provider: createRentCastProvider(rentCast),
   widgetHtml,
   log: (entry) => console.log(JSON.stringify(entry)),
 }).listen(port, () => console.log(`US House Search MCP server on http://localhost:${port}/mcp`));

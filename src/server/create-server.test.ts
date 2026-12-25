@@ -11,10 +11,10 @@ const widgetHtml = "<!doctype html><div id=root></div>";
 
 type LogEntry = Record<string, unknown>;
 
-async function connect(inputs: { listings?: ListingsProvider; logged?: LogEntry[] } = {}) {
+async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[] } = {}) {
   const logged = inputs.logged ?? [];
   const server = createServer({
-    listings: inputs.listings ?? (await liveProvider()),
+    provider: inputs.provider ?? (await liveProvider()),
     widgetHtml,
     log: (entry) => logged.push(entry),
   });
@@ -27,7 +27,7 @@ async function connect(inputs: { listings?: ListingsProvider; logged?: LogEntry[
 
 test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
   const rentCast = fakeRentCast();
-  const client = await connect({ listings: await liveProvider(rentCast) });
+  const client = await connect({ provider: await liveProvider(rentCast) });
 
   const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed under $600k" } });
 
@@ -49,7 +49,7 @@ test("search_homes shows the 10 most recently seen Homes, one per property, and 
     sale: { body: [...listings.forSale, newest, undated] },
     rental: { body: [...listings.forRent, berkmanForRent] },
   });
-  const client = await connect({ listings: await liveProvider(rentCast) });
+  const client = await connect({ provider: await liveProvider(rentCast) });
 
   const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
 
@@ -74,6 +74,8 @@ test.each([
   ["named only in the request", { query: "Find me homes in Austin." }],
   ["written without its state", { query: "homes", city: "Austin" }],
   ["written in lower case with its state", { query: "homes", city: "austin tx" }],
+  ["named in the request while city is empty", { query: "Find me homes in Austin.", city: "" }],
+  ["named in the request while city names only the state", { query: "Find me homes in Austin.", city: "Texas" }],
 ])("search_homes finds the covered city when it is %s", async (_, args) => {
   const client = await connect();
 
@@ -89,7 +91,7 @@ test.each([
 test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
   const complete = await connect();
   const sampled = await connect({
-    listings: await liveProvider(fakeRentCast({ sale: { body: listings.forSale, total: 1234 } })),
+    provider: await liveProvider(fakeRentCast({ sale: { body: listings.forSale, total: 1234 } })),
   });
   const search = { name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } };
 
@@ -116,7 +118,7 @@ test.each([
 ])("a city with no Snapshot is reported as not cached yet, and nothing is fetched, when %s", async (_, settings) => {
   const rentCast = fakeRentCast();
   const provider = createRentCastProvider({ cacheDir: await emptyCacheDir(), fetch: rentCast.fetch, ...settings });
-  const client = await connect({ listings: provider });
+  const client = await connect({ provider: provider });
 
   const result = await client.callTool({
     name: "search_homes",
@@ -140,14 +142,14 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
     fetch: fakeRentCast({ sale: { body: listings.forSale, total: 1234 } }).fetch,
     now: () => new Date("2026-12-25T09:30:00.000Z"),
   });
-  await (await connect({ listings: filler })).callTool({
+  await (await connect({ provider: filler })).callTool({
     name: "search_homes",
     arguments: { query: "x", city: "Austin, TX" },
   });
   const offline = fakeRentCast();
   const later = createRentCastProvider({ cacheDir, apiKey: "test-key", live: false, fetch: offline.fetch });
 
-  const result = await (await connect({ listings: later })).callTool({
+  const result = await (await connect({ provider: later })).callTool({
     name: "search_homes",
     arguments: { query: "homes", city: "Austin, TX" },
   });
@@ -172,9 +174,40 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
   expect(JSON.stringify(saved)).not.toContain("test-key");
 });
 
+test("a city with only its sale Snapshot cached is shown as only part of the city's listings", async () => {
+  const cacheDir = await emptyCacheDir();
+  const filler = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: fakeRentCast().fetch });
+  await filler.snapshot("Austin, TX", "sale");
+  const client = await connect({ provider: createRentCastProvider({ cacheDir, apiKey: undefined, live: false }) });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+
+  expect(result.structuredContent).toMatchObject({
+    summary: "8 of 8 Homes in Austin, TX (only part of the city's listings), newest first.",
+  });
+});
+
+test.each([
+  ["refuses the request", { body: { message: "Too many requests" }, status: 429 }, "RentCast answered 429"],
+  ["leaves out the total", { body: [], total: null }, "RentCast's answer"],
+  ["answers with something other than a list", { body: { message: "moved" } }, "RentCast's answer"],
+])("a live search where RentCast %s reports it and saves nothing", async (_, served, error) => {
+  const cacheDir = await emptyCacheDir();
+  const rentCast = fakeRentCast({ sale: served, rental: served });
+  const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
+  const client = await connect({ provider: provider });
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain(error);
+  const saved = await readdir(join(cacheDir, "rentcast")).catch(() => []);
+  expect(saved).toEqual([]);
+});
+
 test("the first live search fetches one whole-city request per listing kind, and a repeat search fetches nothing", async () => {
   const rentCast = fakeRentCast();
-  const client = await connect({ listings: await liveProvider(rentCast) });
+  const client = await connect({ provider: await liveProvider(rentCast) });
   const search = { name: "search_homes", arguments: { query: "3 bed under $600k with a yard", city: "Austin, TX" } };
 
   const first = await client.callTool(search);
@@ -208,6 +241,18 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     squareFeet: null,
     address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
     location: { lat: 30.24987, lng: -97.76102 },
+    photoUrl: null,
+    matchReasons: [],
+  });
+  expect(homes).toContainEqual({
+    id: "2013-Arborside-Dr,-Austin,-TX-78754",
+    status: "forRent",
+    price: { dollars: 2200, per: "month" },
+    beds: 3,
+    baths: 2.5,
+    squareFeet: 1878,
+    address: { line: "2013 Arborside Dr", city: "Austin", state: "TX", zip: "78754" },
+    location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
     matchReasons: [],
   });
@@ -252,11 +297,11 @@ test.each([
 });
 
 test.each([
-  ["a city it does not cover", { query: "homes in Austin", city: "Chicago, IL" }],
+  ["a city it does not cover", { query: "homes in Chicago", city: "Chicago, IL" }],
   ["both covered cities", { query: "homes in Austin or San Francisco" }],
 ])("search_homes asks which covered city the person means when they name %s, and fetches nothing", async (_, args) => {
   const rentCast = fakeRentCast();
-  const client = await connect({ listings: await liveProvider(rentCast) });
+  const client = await connect({ provider: await liveProvider(rentCast) });
 
   const result = await client.callTool({ name: "search_homes", arguments: args });
 
@@ -281,12 +326,14 @@ test("search_homes skips each Listing missing its id, address, price or status, 
   };
   const badRecords = ["id", "addressLine1", "price", "status"].map(without);
   const rentCast = fakeRentCast({ sale: { body: [...listings.forSale, ...badRecords] } });
-  const client = await connect({ listings: await liveProvider(rentCast), logged });
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
 
   const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
 
   expect(result.isError).toBeFalsy();
-  expect((result.structuredContent as { summary: string }).summary).toBe("10 of 10 Homes in Austin, TX, newest first.");
+  const { homes, summary } = result.structuredContent as { homes: { id: string }[]; summary: string };
+  expect(summary).toBe("10 of 10 Homes in Austin, TX, newest first.");
+  expect(homes.map(({ id }) => id).filter((id) => id.startsWith("bad-"))).toEqual([]);
   expect(logged).toEqual([expect.objectContaining({ event: "search_homes", homes: 10, skipped: 4 })]);
 });
 

@@ -12,7 +12,7 @@ afterEach(() => {
 
 // Starts the app on a free port of this machine only; no request leaves localhost.
 async function start() {
-  const server = createHttpServer({ listings: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {} });
+  const server = createHttpServer({ provider: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {} });
   servers.push(server);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

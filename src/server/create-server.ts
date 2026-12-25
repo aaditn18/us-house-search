@@ -1,27 +1,18 @@
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import type { SearchResult } from "../homes/home.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
-import { type CoveredCity, coveredCities, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
+import type { ListingsProvider } from "../homes/rentcast-snapshots.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
-const cityNames = Object.keys(coveredCities) as CoveredCity[];
-// Each covered city's name as a whole word, in any case, so "Austin", "austin tx" and "Austin, TX" all name Austin, TX.
-const cityPatterns = cityNames.map((name) => ({ name, pattern: new RegExp(`\\b${coveredCities[name].city}\\b`, "i") }));
-
-/** The one covered city the text names, or undefined when it names none or several. */
-function coveredCityIn(text: string): CoveredCity | undefined {
-  const named = cityPatterns.filter(({ pattern }) => pattern.test(text));
-  return named.length === 1 ? named[0]?.name : undefined;
-}
-
 export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
-  listings: ListingsProvider;
+  provider: ListingsProvider;
   /** The widget's complete HTML document. */
   widgetHtml: string;
   /** Receives one entry per search_homes call. */
@@ -32,7 +23,7 @@ export type ServerInputs = {
 export type SearchLog = { event: "search_homes"; homes: number; skipped: number; durationMs: number };
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ listings, widgetHtml, log }: ServerInputs): McpServer {
+export function createServer({ provider, widgetHtml, log }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
 
   registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
@@ -62,8 +53,8 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
     },
     async (args) => {
       const { query } = args;
-      // ChatGPT often leaves city out even when the request names one, so the request text is the fallback.
-      const city = coveredCityIn(args.city ?? query);
+      // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
+      const city = coveredCityIn(args.city ?? "") ?? coveredCityIn(query);
       const started = performance.now();
       const reply = (result: SearchResult, skipped: number, text = result.summary) => {
         log({
@@ -79,7 +70,7 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
         const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
         return reply({ query, city: null, summary, homes: [] }, 0);
       }
-      const [sale, rental] = await Promise.all([listings.snapshot(city, "sale"), listings.snapshot(city, "rental")]);
+      const [sale, rental] = await Promise.all([provider.snapshot(city, "sale"), provider.snapshot(city, "rental")]);
       if (!sale && !rental) {
         return reply(
           { query, city, summary: `${city} isn't cached yet, so there are no Homes to show.`, homes: [] },
@@ -88,7 +79,8 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
       }
       const { homes, skipped } = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
       const shown = homes.slice(0, SHOWN);
-      const sample = [sale, rental].some((snapshot) => snapshot && !snapshot.complete)
+      // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
+      const sample = [sale, rental].some((snapshot) => !snapshot?.complete)
         ? " (only part of the city's listings)"
         : "";
       const summary = `${shown.length} of ${count.format(homes.length)} Homes in ${city}${sample}, newest first.`;

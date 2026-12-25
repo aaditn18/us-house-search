@@ -27,6 +27,29 @@ npm run check
 
 The app is an MCP server. ChatGPT reaches it over a public HTTPS URL, so locally you expose it with a tunnel.
 
+### Settings
+
+The server reads its settings from the environment, or from a `.env` file in the repo root. Copy `.env.example` to
+`.env` and fill it in. `.env` is git-ignored: never commit it.
+
+| Setting | What it does | Default |
+|---|---|---|
+| `RENTCAST_API_KEY` | Your RentCast key, from the API dashboard at [app.rentcast.io](https://app.rentcast.io) after signing up for the free plan (50 requests a month, billed past that). | unset: no live requests |
+| `RENTCAST_LIVE` | `on` lets a search fetch a city that isn't cached yet, at one request per listing kind. `off` serves cached cities only. | `off` |
+| `CACHE_DIR` | Where RentCast responses are cached, in a `rentcast` folder. | `.cache/api` |
+| `PORT` | The server's port. | `8000` |
+
+Fill a city's cache once, then keep `RENTCAST_LIVE=off`, so searches cost nothing:
+
+```bash
+npm run fill-snapshots -- "Austin, TX"   # 2 RentCast requests (sale and rental); 0 when already cached
+```
+
+It prints how many Listings it cached, and whether that is only part of the city (RentCast returns at most 500 per
+request). The covered cities are Austin, TX and San Francisco, CA.
+
+### Steps
+
 1. Start the server, which builds the widget first and restarts when server code changes:
 
    ```bash
@@ -47,4 +70,5 @@ The app is an MCP server. ChatGPT reaches it over a public HTTPS URL, so locally
 4. Ask ChatGPT for homes, for example "Find me a 3 bed in Austin under $600k". The answer shows the app's cards.
 5. After changing the tool's name, description or inputs, refresh the server in ChatGPT's settings so it re-reads them.
 
-The homes are fixture data in RentCast's response shape, and no filters are applied yet.
+The Homes are real RentCast listings from the cache: the 10 most recently seen in the city you name. No other
+filters are applied yet.

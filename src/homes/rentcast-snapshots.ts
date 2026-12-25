@@ -1,15 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-
-/** The cities search_homes covers, as RentCast spells them. */
-export const coveredCities = {
-  "Austin, TX": { city: "Austin", state: "TX" },
-  "San Francisco, CA": { city: "San Francisco", state: "CA" },
-} as const;
-
-export type CoveredCity = keyof typeof coveredCities;
+import { type CoveredCity, coveredCities } from "./covered-cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
 export type ListingKind = "sale" | "rental";
@@ -43,6 +36,12 @@ const savedResponse = z.object({
 });
 type SavedResponse = z.infer<typeof savedResponse>;
 
+// What a usable RentCast answer holds: a list of records and, since includeTotalCount=true, the match count.
+const rentCastAnswer = z.object({
+  total: z.string().regex(/^\d+$/).transform(Number),
+  body: z.array(z.unknown()),
+});
+
 /** RentCast behind the Listings provider port, cache first (ADR 0002). */
 export function createRentCastProvider({
   cacheDir,
@@ -66,16 +65,25 @@ export function createRentCastProvider({
       if (cached) return toSnapshot(cached);
       if (!live || !apiKey) return null;
 
+      // shortcut: no in-flight dedupe, so two concurrent first searches of a city each fetch; keep a Map of pending
+      // requests if live fetching ever serves more than one person at a time.
+
       const response = await fetch(request.url, { headers: { "X-Api-Key": apiKey, Accept: "application/json" } });
       if (!response.ok) throw new Error(`RentCast answered ${response.status} for ${city}'s ${kind} listings.`);
-      const saved: SavedResponse = {
-        request,
-        fetchedAt: now().toISOString(),
-        total: Number(response.headers.get("X-Total-Count")),
-        body: await response.json(),
-      };
+      const answer = rentCastAnswer.safeParse({
+        total: response.headers.get("X-Total-Count") ?? undefined,
+        body: await response.json().catch(() => undefined),
+      });
+      if (!answer.success) {
+        throw new Error(
+          `RentCast's answer for ${city}'s ${kind} listings lacks a list or its total, so it wasn't saved.`,
+        );
+      }
+      const saved: SavedResponse = { request, fetchedAt: now().toISOString(), ...answer.data };
+      // Written whole then renamed, so an interrupted write never leaves a half file that breaks the city.
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, JSON.stringify(saved));
+      await writeFile(`${file}.tmp`, JSON.stringify(saved));
+      await rename(`${file}.tmp`, file);
       return toSnapshot(saved);
     },
   };
