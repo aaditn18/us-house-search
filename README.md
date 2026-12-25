@@ -46,7 +46,9 @@ npm run fill-snapshots -- "Austin, TX"   # 2 RentCast requests (sale and rental)
 ```
 
 A cached Snapshot is fresh for 14 days. After that, a search with `RENTCAST_LIVE=on` refreshes it; with `off`, or when
-a refresh fails, the old one is served with its age ("Prices from 15 days ago: live data is unavailable."). The app
+a refresh fails, the old one is served with its age ("Prices from 15 days ago: live data is unavailable."). After a
+failed RentCast request the server sends no more until it restarts, so check the error in its log, fix the cause
+(such as the key), then restart `npm run dev`. The app
 counts its own RentCast requests in `CACHE_DIR/ledger/rentcast.json` and sends none once 45 were sent in the last 31
 days, which keeps it under RentCast's overage billing past 50 a month. Keep that file: deleting `CACHE_DIR` (for
 example to force fresh data) resets the count, and requests sent outside the app aren't in it.

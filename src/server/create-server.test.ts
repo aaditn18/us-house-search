@@ -563,6 +563,32 @@ test.each([
   });
 });
 
+test("after a failed request the server sends no more until it restarts, and keeps serving the old Snapshot", async () => {
+  const cacheDir = await austinFilledOnDay0();
+  const rentCast = fakeRentCast({ sale: down, rental: down });
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: rentCast.fetch,
+    now: onDay(20),
+  });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, logged });
+
+  await client.callTool(austin);
+  const later = await client.callTool(austin);
+
+  expect(rentCast.requests).toHaveLength(2); // one per kind, from the first search only
+  expect((later.structuredContent as { summary: string }).summary).toBe(
+    "10 of 10 Homes in Austin, TX, newest first. Prices from 20 days ago: live data is unavailable.",
+  );
+  expect(logged[1]).toMatchObject({
+    source: "stale",
+    errors: [expect.stringContaining("restart"), expect.stringContaining("restart")],
+  });
+});
+
 test("a call that throws is logged as failed, with its duration", async () => {
   const cacheDir = await austinFilledOnDay0();
   for (const name of await readdir(join(cacheDir, "rentcast"))) {

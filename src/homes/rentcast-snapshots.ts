@@ -74,8 +74,23 @@ export function createRentCastProvider({
   const ledger = requestLedger(join(cacheDir, "ledger", "rentcast.json"), now);
   const ageInDays = (saved: SavedResponse) => Math.floor((now().getTime() - Date.parse(saved.fetchedAt)) / DAY_MS);
 
+  // The first failed request, after which none is sent until a restart: an outage or a bad key would otherwise make
+  // every later search of an expired city send it again, and spend the month's requests on calls that can't succeed.
+  let failed: string | null = null;
+
   // One request for a whole city and kind, or why there is none. Never retried: a failure is reported, not repeated.
   async function send(request: SavedResponse["request"], key: string): Promise<SavedResponse | { error: string }> {
+    const fetched = await attempt(request, key);
+    if ("error" in fetched && fetched.failed) failed = fetched.error;
+    return fetched;
+  }
+
+  async function attempt(
+    request: SavedResponse["request"],
+    key: string,
+  ): Promise<SavedResponse | { error: string; failed?: true }> {
+    if (failed)
+      return { error: `RentCast failed earlier (${failed}), so no request is sent until the server restarts.` };
     if (!(await ledger.take())) {
       return { error: `The app's cap of ${CAP.requests} RentCast requests in ${CAP.days} days is reached.` };
     }
@@ -86,14 +101,16 @@ export function createRentCastProvider({
     const response = await fetch(request.url, { headers }).catch((reason: unknown) => ({ unreachable: reason }));
     if ("unreachable" in response) {
       const why = response.unreachable instanceof Error ? response.unreachable.message : String(response.unreachable);
-      return { error: `RentCast couldn't be reached: ${why}` };
+      return { error: `RentCast couldn't be reached: ${why}`, failed: true };
     }
-    if (!response.ok) return { error: `RentCast answered ${response.status}.` };
+    if (!response.ok) return { error: `RentCast answered ${response.status}.`, failed: true };
     const answer = rentCastAnswer.safeParse({
       total: response.headers.get("X-Total-Count") ?? undefined,
       body: await response.json().catch(() => undefined),
     });
-    if (!answer.success) return { error: "RentCast's answer lacks a list or its total, so it wasn't saved." };
+    if (!answer.success) {
+      return { error: "RentCast's answer lacks a list or its total, so it wasn't saved.", failed: true };
+    }
     return { request, fetchedAt: now().toISOString(), ...answer.data };
   }
 
