@@ -106,8 +106,9 @@ export function applyPrompt(state, prompt, now = new Date().toISOString()) {
       fenced = !fenced;
       continue;
     }
-    // Only a line typed flush left counts: never one inside a code block, indented or quoted, as pasted text often is.
-    const allow = fenced ? null : line.toLowerCase().match(/^allow\s+(.+?)(?:\s+api)?\s+(once|\d+)$/);
+    // Never a line inside a code block, indented as code (a tab or 4 spaces, as markdown has it) or quoted, as pasted
+    // text often is; up to 3 typed spaces before it still count.
+    const allow = fenced ? null : line.toLowerCase().match(/^ {0,3}allow\s+(.+?)(?:\s+api)?\s+(once|\d+)$/);
     if (!allow) continue;
     const named = (allow[1] ?? "").replace(/\s+/g, " ");
     const provider = Object.keys(PROVIDERS).find((p) => PROVIDERS[p]?.spoken.test(named));
