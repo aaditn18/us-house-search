@@ -3,7 +3,7 @@
 // I/O lives here; the rules live in workflow.mjs (pure, unit tested).
 import { execSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   applyPrompt,
@@ -13,8 +13,10 @@ import {
   checkFileWrite,
   classifyPath,
   initialState,
+  migrateState,
   relativePath,
   sessionContext,
+  spend,
   statusLine,
 } from "./workflow.mjs";
 
@@ -24,9 +26,47 @@ const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 const statePath = join(projectDir, ".claude/state/workflow.json");
 const checkStampPath = join(projectDir, ".claude/state/last-green-check");
 
+const lockPath = join(projectDir, ".claude/state/workflow.lock");
+
 function loadState() {
   if (!existsSync(statePath)) return initialState();
-  return { ...initialState(), ...JSON.parse(readFileSync(statePath, "utf8")) };
+  return migrateState(JSON.parse(readFileSync(statePath, "utf8")));
+}
+
+/**
+ * Run `fn` holding the state lock, so two hooks running in parallel cannot both spend the last API permission.
+ * A lock older than 10 seconds is left over from a crash and is taken over.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function withStateLock(fn) {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    try {
+      closeSync(openSync(lockPath, "wx"));
+      break;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      if (lockAge() > 10_000) rmSync(lockPath, { force: true });
+      else if (Date.now() > deadline) deny("Blocked: another hook holds the workflow state lock. Try again.");
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lockPath, { force: true });
+  }
+}
+
+function lockAge() {
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs;
+  } catch {
+    return 0;
+  }
 }
 
 /** @param {import("./workflow.mjs").WorkflowState} state */
@@ -109,12 +149,14 @@ switch (event) {
       const reason = checkFileRead(relativePath(ti.file_path, projectDir));
       if (reason) deny(reason);
     } else if (tool === "Bash") {
-      const verdict = checkBash(state, ti.command ?? "", currentBranch());
+      // Read, check and spend under one lock; deny only after it is released, since deny() exits the process.
+      const verdict = withStateLock(() => {
+        const current = loadState();
+        const result = checkBash(current, ti.command ?? "", currentBranch());
+        if (result.spend) saveState(spend(current, result.spend.provider, result.spend.count));
+        return result;
+      });
       if (verdict.deny) deny(verdict.deny);
-      for (const provider of verdict.usesApi ?? []) {
-        state.apiAllowances[provider] = (state.apiAllowances[provider] ?? 1) - 1;
-      }
-      if (verdict.usesApi) saveState(state);
       if (verdict.needsChecks) {
         const failure = runCheck("check");
         if (failure) deny(`Blocked: \`npm run check\` fails, so nothing is pushed or opened as a PR.\n${failure}`);

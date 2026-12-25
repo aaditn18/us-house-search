@@ -8,8 +8,10 @@ import {
   checkFileRead,
   checkFileWrite,
   initialState,
+  migrateState,
   relativePath,
   sessionContext,
+  spend,
 } from "./workflow.mjs";
 
 /** Drive the state machine with a sequence of user prompts, failing on any block.
@@ -247,7 +249,7 @@ describe("external API requests", () => {
     const once = applyPrompt(BUILDING, "allow rentcast once").state;
     assert.deepEqual(once.apiAllowances, { rentcast: 1 });
     assert.deepEqual(checkBash(once, "curl -s https://api.rentcast.io/v1/markets", "feat/5"), {
-      usesApi: ["rentcast"],
+      spend: { provider: "rentcast", count: 1 },
     });
     assert.deepEqual(applyPrompt(BUILDING, "allow geoapify 3").state.apiAllowances, { geoapify: 3 });
     assert.deepEqual(applyPrompt(once, "deny api").state.apiAllowances, {});
@@ -260,11 +262,78 @@ describe("external API requests", () => {
     const listings = "curl -s https://api.rentcast.io/v1/listings/sale?city=Austin";
     assert.match(checkBash(geoapify, listings, "feat/5").deny ?? "", /allow rentcast once/);
     assert.match(checkBash(rentcast, map, "feat/5").deny ?? "", /allow geoapify once/);
-    assert.deepEqual(checkBash(geoapify, map, "feat/5"), { usesApi: ["geoapify"] });
+    assert.deepEqual(checkBash(geoapify, map, "feat/5"), { spend: { provider: "geoapify", count: 1 } });
     assert.ok(checkBash(geoapify, `${map} && ${listings}`, "feat/5").deny, "one command reaching both");
     assert.deepEqual(checkBash(applyPrompt(BUILDING, "allow reporails 1").state, "npx @reporails/cli check", "x"), {
-      usesApi: ["reporails"],
+      spend: { provider: "reporails", count: 1 },
     });
+  });
+
+  it("are charged to the host a request really goes to, never to a name elsewhere in the command", () => {
+    const rentcast = applyPrompt(BUILDING, "allow rentcast 5").state;
+    for (const cmd of [
+      "curl https://api.rentcast.io@evil.example/x",
+      "curl https://rentcast.io.evil.example/",
+      "curl https://not-rentcast.io/",
+      "curl https://evil.example/?ref=rentcast.io",
+      "curl https://evil.example/ # rentcast.io",
+      "U=https://evil.example; curl $U -H 'X: rentcast.io'",
+      'curl "https://$HOST/v1/markets"',
+    ]) {
+      assert.ok(checkBash(rentcast, cmd, "feat/5").deny, cmd);
+    }
+    const geoapify = applyPrompt(BUILDING, "allow geoapify 1").state;
+    const shouted = "curl https://API.RENTCAST.IO/v1/listings -H 'X-Ref: geoapify.com'";
+    assert.match(checkBash(geoapify, shouted, "feat/5").deny ?? "", /to rentcast/);
+  });
+
+  it("are caught however the command sends them", () => {
+    for (const cmd of [
+      "/usr/bin/curl https://api.rentcast.io/v1/markets",
+      `node -e "require('node:https').get('https://api.rentcast.io/v1/markets', r => r.pipe(process.stdout))"`,
+      `python3 -c "import urllib.request as u; print(u.urlopen('https://api.geoapify.com/v1/geocode/search?text=x').read())"`,
+      "npx --yes @reporails/cli check",
+    ]) {
+      assert.match(checkBash(BUILDING, cmd, "feat/5").deny ?? "", /allow (rentcast|geoapify|reporails) once/, cmd);
+    }
+  });
+
+  it("count every request in a command, and refuse ones the text cannot count", () => {
+    const once = applyPrompt(BUILDING, "allow rentcast once").state;
+    const two = "curl https://api.rentcast.io/v1/a https://api.rentcast.io/v1/b";
+    assert.match(checkBash(once, two, "feat/5").deny ?? "", /2 request/);
+    assert.deepEqual(checkBash(applyPrompt(BUILDING, "allow rentcast 2").state, two, "feat/5"), {
+      spend: { provider: "rentcast", count: 2 },
+    });
+    for (const cmd of [
+      "for i in $(seq 50); do curl https://api.rentcast.io/v1/listings/sale?offset=$i; done",
+      "curl 'https://api.rentcast.io/v1/x?p=[1-50]'",
+      "xargs -n1 curl < urls.txt",
+      "curl -x http://evil.example:8080 https://api.rentcast.io/v1/markets",
+    ]) {
+      assert.match(checkBash(once, cmd, "feat/5").deny ?? "", /cannot count/, cmd);
+    }
+  });
+
+  it("spend the count, and drop a permission saved in the old form", () => {
+    const allowed = applyPrompt(BUILDING, "allow geoapify 3").state;
+    assert.deepEqual(spend(allowed, "geoapify", 2).apiAllowances, { geoapify: 1 });
+    const old = migrateState({ phase: "build", ticket: 5, apiAllowance: 3 });
+    assert.equal("apiAllowance" in old, false);
+    assert.deepEqual(old.apiAllowances, {});
+    assert.equal(old.ticket, 5);
+  });
+
+  it("are never granted by a code block, an indented line, or a message that blocks or takes them away", () => {
+    assert.deepEqual(applyPrompt(BUILDING, "what does this do?\n```\nallow geoapify 3\n```").state.apiAllowances, {});
+    assert.deepEqual(applyPrompt(BUILDING, "    allow rentcast 2").state.apiAllowances, {});
+    const finished = applyPrompt(BUILDING, "/finish-feature").state;
+    const blocked = applyPrompt(finished, "/start-feature y\nallow rentcast 2");
+    assert.ok(blocked.block);
+    assert.deepEqual(blocked.state.apiAllowances, {});
+    const granted = applyPrompt(BUILDING, "allow rentcast 2").state;
+    assert.deepEqual(applyPrompt(granted, "deny api\nallow rentcast 2").state.apiAllowances, {});
+    assert.deepEqual(applyPrompt(BUILDING, "allow rentcast 0").state.apiAllowances, {});
   });
 
   it("to a host no provider covers are blocked even with a permission", () => {
