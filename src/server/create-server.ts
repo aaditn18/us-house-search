@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -7,7 +8,6 @@ import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 
-const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
@@ -51,15 +51,23 @@ const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : nu
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
 export function createServer({ provider, widgetHtml, log, maps }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
+  // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
+  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
+  // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([widgetHtml, csp]))
+    .digest("hex")
+    .slice(0, 12);
+  const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
 
-  registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+  registerAppResource(server, "Home cards", widgetUri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
     contents: [
       {
-        uri: WIDGET_URI,
+        uri: widgetUri,
         mimeType: RESOURCE_MIME_TYPE,
         text: widgetHtml,
-        // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
-        _meta: { ui: { csp: { resourceDomains: maps ? [maps.origin] : [] } } },
+        _meta: { ui: { csp } },
       },
     ],
   }));
@@ -71,7 +79,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
       title: "Search homes",
       description: `Find US homes matching a request written in plain words. Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as city, leave city out when they name none, and tell them when they ask for another city that it isn't covered yet.`,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-      _meta: { ui: { resourceUri: WIDGET_URI } },
+      _meta: { ui: { resourceUri: widgetUri } },
       inputSchema: z.object({
         query: z
           .string()

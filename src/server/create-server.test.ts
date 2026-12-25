@@ -12,11 +12,13 @@ const widgetHtml = "<!doctype html><div id=root></div>";
 
 type LogEntry = Record<string, unknown>;
 
-async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[]; maps?: Maps | null } = {}) {
+async function connect(
+  inputs: { provider?: ListingsProvider; logged?: LogEntry[]; maps?: Maps | null; widgetHtml?: string } = {},
+) {
   const logged = inputs.logged ?? [];
   const server = createServer({
     provider: inputs.provider ?? (await liveProvider()),
-    widgetHtml,
+    widgetHtml: inputs.widgetHtml ?? widgetHtml,
     log: (entry) => logged.push(entry),
     maps: inputs.maps ?? null,
   });
@@ -25,6 +27,12 @@ async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[
   await server.connect(serverSide);
   await client.connect(clientSide);
   return client;
+}
+
+/** The widget address the tool advertises, which is where the client reads the widget from. */
+async function widgetUri(client: Client): Promise<string> {
+  const { tools } = await client.listTools();
+  return String((tools[0]?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri);
 }
 
 test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
@@ -294,17 +302,19 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   expect(tools[0]?.inputSchema.properties?.city).toMatchObject({ type: "string" });
-  expect(tools[0]?._meta).toMatchObject({ ui: { resourceUri: "ui://widget/home-cards.html" } });
+  expect(await widgetUri(client)).toMatch(/^ui:\/\/widget\/home-cards-[0-9a-f]{12}\.html$/);
 });
 
 test("the home cards widget is served as an MCP Apps resource", async () => {
   const client = await connect();
 
-  const { contents } = await client.readResource({ uri: "ui://widget/home-cards.html" });
+  const uri = await widgetUri(client);
+
+  const { contents } = await client.readResource({ uri });
 
   expect(contents).toEqual([
     expect.objectContaining({
-      uri: "ui://widget/home-cards.html",
+      uri,
       mimeType: "text/html;profile=mcp-app",
       text: "<!doctype html><div id=root></div>",
     }),
@@ -643,8 +653,8 @@ test("the widget resource lets images load only from the server's public origin"
   });
   const off = await connect({ maps: null });
 
-  const [withMaps] = (await on.readResource({ uri: "ui://widget/home-cards.html" })).contents;
-  const [withoutMaps] = (await off.readResource({ uri: "ui://widget/home-cards.html" })).contents;
+  const [withMaps] = (await on.readResource({ uri: await widgetUri(on) })).contents;
+  const [withoutMaps] = (await off.readResource({ uri: await widgetUri(off) })).contents;
 
   expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
   expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
@@ -667,4 +677,19 @@ test("a failed map cleanup still returns the search's Homes", async () => {
 
   expect(result.isError).toBeFalsy();
   expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+});
+
+test("the widget's address changes whenever its contents or its image origin change, so ChatGPT never shows a cached old widget", async () => {
+  const maps = await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" });
+  const otherMaps = await mapsWith({ publicUrl: "https://other.example.dev", geoapifyKey: "map-key" });
+
+  const first = await widgetUri(await connect({ maps }));
+  const sameAgain = await widgetUri(await connect({ maps }));
+  const newBuild = await widgetUri(
+    await connect({ maps, widgetHtml: "<!doctype html><div id=root></div><!-- v2 -->" }),
+  );
+  const newOrigin = await widgetUri(await connect({ maps: otherMaps }));
+
+  expect(sameAgain).toBe(first);
+  expect(new Set([first, newBuild, newOrigin]).size).toBe(3);
 });
