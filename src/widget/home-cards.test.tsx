@@ -40,9 +40,18 @@ function card(addressText: string) {
 }
 
 test("shows what the search covered, as the model was told, and where each Home is", () => {
-  render(<HomeCards result={result([forSale, forRent], "2 of 987 Homes in Austin, TX (a sample), newest first.")} />);
+  render(
+    <HomeCards
+      result={result(
+        [forSale, forRent],
+        "2 of 987 Homes in Austin, TX (only part of the city's listings), newest first.",
+      )}
+    />,
+  );
 
-  expect(screen.getByText("2 of 987 Homes in Austin, TX (a sample), newest first.")).toBeDefined();
+  expect(
+    screen.getByText("2 of 987 Homes in Austin, TX (only part of the city's listings), newest first."),
+  ).toBeDefined();
   expect(screen.queryByText(/sample homes/)).toBeNull();
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeDefined();
   expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();

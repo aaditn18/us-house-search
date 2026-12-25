@@ -88,7 +88,9 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
       }
       const { homes, skipped } = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
       const shown = homes.slice(0, SHOWN);
-      const sample = [sale, rental].some((snapshot) => snapshot && !snapshot.complete) ? " (a sample)" : "";
+      const sample = [sale, rental].some((snapshot) => snapshot && !snapshot.complete)
+        ? " (only part of the city's listings)"
+        : "";
       const summary = `${shown.length} of ${count.format(homes.length)} Homes in ${city}${sample}, newest first.`;
       // shortcut: no filtering yet, until roadmap #4 turns the query into criteria and matches them in code.
       return reply({ query, city, summary, homes: shown }, skipped, `${summary} No other filters yet.`);

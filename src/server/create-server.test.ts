@@ -100,10 +100,13 @@ test("search_homes tells the model what it applied, and says so when a Snapshot 
     { type: "text", text: "10 of 10 Homes in Austin, TX, newest first. No other filters yet." },
   ]);
   expect(fromSample.content).toEqual([
-    { type: "text", text: "10 of 10 Homes in Austin, TX (a sample), newest first. No other filters yet." },
+    {
+      type: "text",
+      text: "10 of 10 Homes in Austin, TX (only part of the city's listings), newest first. No other filters yet.",
+    },
   ]);
   expect(fromSample.structuredContent).toMatchObject({
-    summary: "10 of 10 Homes in Austin, TX (a sample), newest first.",
+    summary: "10 of 10 Homes in Austin, TX (only part of the city's listings), newest first.",
   });
 });
 
