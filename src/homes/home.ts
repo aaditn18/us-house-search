@@ -16,5 +16,8 @@ export type Home = {
   matchReasons: string[];
 };
 
-/** What search_homes returns as structured content, and what the widget renders. */
-export type SearchResult = { query: string; homes: Home[] };
+/**
+ * What search_homes returns as structured content, and what the widget renders. The summary is the line the model
+ * also gets, such as "10 of 987 Homes in Austin, TX, newest first", so the widget and the chat say the same thing.
+ */
+export type SearchResult = { query: string; city: string | null; summary: string; homes: Home[] };

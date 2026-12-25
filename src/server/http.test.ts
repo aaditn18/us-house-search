@@ -2,7 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, expect, test } from "vitest";
-import { listings } from "../../tests/rentcast-fixtures.ts";
+import { liveProvider } from "../../tests/rentcast-fixtures.ts";
 import { createHttpServer } from "./http.ts";
 
 const servers: ReturnType<typeof createHttpServer>[] = [];
@@ -12,7 +12,7 @@ afterEach(() => {
 
 // Starts the app on a free port of this machine only; no request leaves localhost.
 async function start() {
-  const server = createHttpServer({ listings, widgetHtml: "<!doctype html>", log: () => {} });
+  const server = createHttpServer({ listings: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {} });
   servers.push(server);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -24,7 +24,10 @@ test("an MCP client over Streamable HTTP can call search_homes at /mcp", async (
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes in Austin" } });
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in Austin", city: "Austin, TX" },
+  });
   await client.close();
 
   expect(result.isError).toBeFalsy();

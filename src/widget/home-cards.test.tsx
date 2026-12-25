@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import type { Home } from "../homes/home.ts";
+import type { Home, SearchResult } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
 
 afterEach(cleanup);
@@ -31,34 +31,39 @@ const forRent: Home = {
   matchReasons: [],
 };
 
+function result(homes: Home[], summary = "2 of 2 Homes in Austin, TX, newest first."): SearchResult {
+  return { query: "homes in Austin", city: "Austin, TX", summary, homes };
+}
+
 function card(addressText: string) {
   return within(screen.getByText(addressText).closest("li") as HTMLElement);
 }
 
-test("shows how many homes were found and where each one is", () => {
-  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+test("shows what the search covered, as the model was told, and where each Home is", () => {
+  render(<HomeCards result={result([forSale, forRent], "2 of 987 Homes in Austin, TX (a sample), newest first.")} />);
 
-  expect(screen.getByText("2 sample homes")).toBeDefined();
+  expect(screen.getByText("2 of 987 Homes in Austin, TX (a sample), newest first.")).toBeDefined();
+  expect(screen.queryByText(/sample homes/)).toBeNull();
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeDefined();
   expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();
 });
 
 test("shows a sale price in full and a rent per month", () => {
-  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+  render(<HomeCards result={result([forSale, forRent])} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("$579,000")).toBeDefined();
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("$1,450/mo")).toBeDefined();
 });
 
 test("shows beds, baths and square feet, and says unknown for a missing fact", () => {
-  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+  render(<HomeCards result={result([forSale, forRent])} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("3 bd · 2 ba · 1,740 sq ft")).toBeDefined();
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("1 bd · 1 ba · sq ft unknown")).toBeDefined();
 });
 
 test("tags each Home with its Status", () => {
-  render(<HomeCards result={{ query: "homes in Austin", homes: [forSale, forRent] }} />);
+  render(<HomeCards result={result([forSale, forRent])} />);
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("For sale")).toBeDefined();
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("For rent")).toBeDefined();
@@ -66,7 +71,7 @@ test("tags each Home with its Status", () => {
 
 test("shows the Match Reasons line only for a Home that has Match Reasons", () => {
   const matched: Home = { ...forSale, matchReasons: ["✓ 22 min", "• Gym 1.8 mi"] };
-  render(<HomeCards result={{ query: "homes in Austin", homes: [matched, forRent] }} />);
+  render(<HomeCards result={result([matched, forRent])} />);
 
   const reasons = card("4217 Berkman Dr, Austin, TX 78723").getByRole("list", { name: "Why it matched" });
   expect(

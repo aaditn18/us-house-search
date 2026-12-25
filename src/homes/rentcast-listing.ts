@@ -23,8 +23,15 @@ const listing = z.object({
   squareFootage: optionalFact,
   price: z.number(),
   // RentCast's listing status (such as "Active"), not a Home's Status, which comes from the endpoint.
-  // Read only to require it: a record without one is skipped. Filtering by it is roadmap #3 (FOLLOWUPS row 2).
+  // Read only to require it: a record without one is skipped. The request asks for Active ones only (ADR 0002).
   status: z.string().min(1),
+  // When RentCast last saw the Listing active. A record without a readable date sorts last instead of being skipped.
+  lastSeenDate: z.iso
+    .datetime()
+    .nullish()
+    .catch(null)
+    // 0 (1970), not -Infinity, so two undated records compare as equal rather than NaN.
+    .transform((date) => (date ? Date.parse(date) : 0)),
 });
 
 /** RentCast's sale and long-term rental listings responses, as returned by its two endpoints. */
@@ -34,17 +41,23 @@ export type RentCastListings = { forSale: unknown; forRent: unknown };
 export type ParsedListings = { homes: Home[]; skipped: number };
 
 /**
- * Turns RentCast's sale and rental listings responses into Homes, sales first.
- * A record lacking a field a Home needs (its id, address, location, price or listing status) is skipped and counted,
- * so one bad record never hides the rest. A response that is not a list at all still throws.
+ * Turns RentCast's sale and rental listings responses into Homes, the most recently seen first.
+ * One Home per property: a property listed both for sale and for rent shares one RentCast id, and the Listing seen
+ * more recently wins (a tie keeps the sale). A record lacking a field a Home needs (its id, address, location, price
+ * or listing status) is skipped and counted, so one bad record never hides the rest. A response that is not a list
+ * at all still throws.
  */
 export function homesFromRentCast({ forSale, forRent }: RentCastListings): ParsedListings {
   const records = [...tagged(forSale, "forSale"), ...tagged(forRent, "forRent")];
-  const homes = records.flatMap(({ record, status }) => {
-    const parsed = listing.safeParse(record);
-    return parsed.success ? [toHome(parsed.data, status)] : [];
+  const parsed = records.flatMap(({ record, status }) => {
+    const result = listing.safeParse(record);
+    return result.success ? [{ seen: result.data.lastSeenDate, home: toHome(result.data, status) }] : [];
   });
-  return { homes, skipped: records.length - homes.length };
+  // A stable sort keeps sales before rentals on a tie, so the first Listing kept per id is the one that wins.
+  parsed.sort((a, b) => b.seen - a.seen);
+  const byId = new Map<string, Home>();
+  for (const { home } of parsed) if (!byId.has(home.id)) byId.set(home.id, home);
+  return { homes: [...byId.values()], skipped: records.length - parsed.length };
 }
 
 function tagged(response: unknown, status: Status) {
