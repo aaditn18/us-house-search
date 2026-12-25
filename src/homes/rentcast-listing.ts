@@ -37,8 +37,11 @@ const listing = z.object({
 /** RentCast's sale and long-term rental listings responses, as returned by its two endpoints. */
 export type RentCastListings = { forSale: unknown; forRent: unknown };
 
-/** The Homes parsed from RentCast, and how many records were skipped for lacking a field a Home needs. */
-export type ParsedListings = { homes: Home[]; skipped: number };
+/**
+ * The Homes parsed from RentCast, how many records were skipped for lacking a field a Home needs, and the distinct
+ * field paths that made them skip (never the values, so a log line holds no address).
+ */
+export type ParsedListings = { homes: Home[]; skipped: number; skippedFields: string[] };
 
 /**
  * Turns RentCast's sale and rental listings responses into Homes, the most recently seen first.
@@ -49,15 +52,22 @@ export type ParsedListings = { homes: Home[]; skipped: number };
  */
 export function homesFromRentCast({ forSale, forRent }: RentCastListings): ParsedListings {
   const records = [...tagged(forSale, "forSale"), ...tagged(forRent, "forRent")];
+  const skippedFields = new Set<string>();
   const parsed = records.flatMap(({ record, status }) => {
     const result = listing.safeParse(record);
-    return result.success ? [{ seen: result.data.lastSeenDate, home: toHome(result.data, status) }] : [];
+    if (result.success) return [{ seen: result.data.lastSeenDate, home: toHome(result.data, status) }];
+    for (const issue of result.error.issues) skippedFields.add(issue.path.join(".") || "(record)");
+    return [];
   });
   // A stable sort keeps sales before rentals on a tie, so the first Listing kept per id is the one that wins.
   parsed.sort((a, b) => b.seen - a.seen);
   const byId = new Map<string, Home>();
   for (const { home } of parsed) if (!byId.has(home.id)) byId.set(home.id, home);
-  return { homes: [...byId.values()], skipped: records.length - parsed.length };
+  return {
+    homes: [...byId.values()],
+    skipped: records.length - parsed.length,
+    skippedFields: [...skippedFields].sort(),
+  };
 }
 
 function tagged(response: unknown, status: Status) {

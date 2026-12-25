@@ -32,7 +32,7 @@ const forRent: Home = {
 };
 
 function result(homes: Home[], summary = "2 of 2 Homes in Austin, TX, newest first."): SearchResult {
-  return { query: "homes in Austin", city: "Austin, TX", summary, homes };
+  return { query: "homes in Austin", city: "Austin, TX", summary, homes, drawnFrom: 2, sample: false, staleDays: null };
 }
 
 function card(addressText: string) {
@@ -55,6 +55,14 @@ test("shows what the search covered, as the model was told, and where each Home 
   expect(screen.queryByText(/sample homes/)).toBeNull();
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeDefined();
   expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();
+});
+
+test("shows how old the prices are when they were served past their expiry", () => {
+  const stale = "2 of 2 Homes in Austin, TX, newest first. Prices from 15 days ago: live data is unavailable.";
+
+  render(<HomeCards result={{ ...result([forSale, forRent], stale), staleDays: 15 }} />);
+
+  expect(screen.getByText(stale)).toBeDefined();
 });
 
 test("shows a sale price in full and a rent per month", () => {

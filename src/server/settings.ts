@@ -30,3 +30,12 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   const { PORT, RENTCAST_API_KEY, RENTCAST_LIVE, CACHE_DIR } = parsed.data;
   return { port: PORT, rentCast: { apiKey: RENTCAST_API_KEY, live: RENTCAST_LIVE === "on", cacheDir: CACHE_DIR } };
 }
+
+/** Each feature the settings turn off, and why, for the server to say at startup. */
+export function featuresOff({ rentCast }: Settings): string[] {
+  if (!rentCast.apiKey) {
+    return ["Live RentCast data is off: RENTCAST_API_KEY is not set, so only cached Snapshots are served."];
+  }
+  if (!rentCast.live) return ["Live RentCast data is off: RENTCAST_LIVE is off, so only cached Snapshots are served."];
+  return [];
+}

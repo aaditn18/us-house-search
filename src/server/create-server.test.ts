@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -191,19 +191,36 @@ test.each([
   ["refuses the request", { body: { message: "Too many requests" }, status: 429 }, "RentCast answered 429"],
   ["leaves out the total", { body: [], total: null }, "RentCast's answer"],
   ["answers with something other than a list", { body: { message: "moved" } }, "RentCast's answer"],
-])("a live search where RentCast %s reports it and saves nothing", async (_, served, error) => {
-  const cacheDir = await emptyCacheDir();
-  const rentCast = fakeRentCast({ sale: served, rental: served });
-  const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
-  const client = await connect({ provider: provider });
+])(
+  "a live search where RentCast %s says the city is unavailable, logs why, and saves nothing",
+  async (_, served, error) => {
+    const cacheDir = await emptyCacheDir();
+    const rentCast = fakeRentCast({ sale: served, rental: served });
+    const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
+    const logged: LogEntry[] = [];
+    const client = await connect({ provider, logged });
+    const search = { name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } };
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+    const result = await client.callTool(search);
+    const again = await client.callTool(search);
 
-  expect(result.isError).toBe(true);
-  expect(JSON.stringify(result.content)).toContain(error);
-  const saved = await readdir(join(cacheDir, "rentcast")).catch(() => []);
-  expect(saved).toEqual([]);
-});
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toEqual([
+      {
+        type: "text",
+        text: "Austin, TX is unavailable right now: live data can't be fetched, so there are no Homes to show.",
+      },
+    ]);
+    expect(logged[0]).toMatchObject({
+      outcome: "unavailable",
+      errors: [expect.stringContaining(error), expect.stringContaining(error)],
+      durationMs: expect.any(Number),
+    });
+    expect(again.isError).toBeFalsy();
+    const saved = await readdir(join(cacheDir, "rentcast")).catch(() => []);
+    expect(saved).toEqual([]);
+  },
+);
 
 test("the first live search fetches one whole-city request per listing kind, and a repeat search fetches nothing", async () => {
   const rentCast = fakeRentCast();
@@ -334,7 +351,14 @@ test("search_homes skips each Listing missing its id, address, price or status, 
   const { homes, summary } = result.structuredContent as { homes: { id: string }[]; summary: string };
   expect(summary).toBe("10 of 10 Homes in Austin, TX, newest first.");
   expect(homes.map(({ id }) => id).filter((id) => id.startsWith("bad-"))).toEqual([]);
-  expect(logged).toEqual([expect.objectContaining({ event: "search_homes", homes: 10, skipped: 4 })]);
+  expect(logged).toEqual([
+    expect.objectContaining({
+      event: "search_homes",
+      homes: 10,
+      skipped: 4,
+      skippedFields: ["addressLine1", "id", "price", "status"],
+    }),
+  ]);
 });
 
 test("each search_homes call is logged with counts and timing, never with the request", async () => {
@@ -344,6 +368,179 @@ test("each search_homes call is logged with counts and timing, never with the re
 
   await client.callTool({ name: "search_homes", arguments: { query: request, city: "Austin, TX" } });
 
-  expect(logged).toEqual([{ event: "search_homes", homes: 10, skipped: 0, durationMs: expect.any(Number) }]);
+  expect(logged).toEqual([
+    {
+      event: "search_homes",
+      outcome: "results",
+      source: "live",
+      ageDays: 0,
+      requestsUsed: 2,
+      homes: 10,
+      skipped: 0,
+      skippedFields: [],
+      durationMs: expect.any(Number),
+    },
+  ]);
   expect(JSON.stringify(logged)).not.toContain("Zilker");
+});
+
+// Freshness, the request cap and failures (ticket #13). Austin is filled on day 0; each test moves its own clock.
+const DAY = 24 * 60 * 60 * 1000;
+const day0 = new Date("2026-12-01T09:00:00.000Z");
+const onDay = (days: number) => () => new Date(day0.getTime() + days * DAY);
+const down = { body: { message: "Service unavailable" }, status: 503 };
+const austin = { name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } };
+
+async function austinFilledOnDay0() {
+  const cacheDir = await emptyCacheDir();
+  const filler = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: fakeRentCast().fetch,
+    now: onDay(0),
+  });
+  await filler.snapshot("Austin, TX", "sale");
+  await filler.snapshot("Austin, TX", "rental");
+  return cacheDir;
+}
+
+async function searchAustin(
+  cacheDir: string,
+  settings: { day: number; live?: boolean; rentCast?: ReturnType<typeof fakeRentCast> },
+) {
+  const rentCast = settings.rentCast ?? fakeRentCast();
+  const logged: LogEntry[] = [];
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: settings.live ?? true,
+    fetch: rentCast.fetch,
+    now: onDay(settings.day),
+  });
+  const result = await (await connect({ provider, logged })).callTool(austin);
+  return {
+    result,
+    logged,
+    requests: rentCast.requests,
+    summary: (result.structuredContent as { summary?: string } | undefined)?.summary,
+  };
+}
+
+async function cacheFiles(cacheDir: string) {
+  const dir = join(cacheDir, "rentcast");
+  const names = (await readdir(dir)).sort();
+  return Promise.all(names.map(async (name) => [name, await readFile(join(dir, name), "utf8")]));
+}
+
+// A refresh that RentCast answers with fewer Listings, so a test can tell refreshed Homes from cached ones.
+const refreshed = () => fakeRentCast({ sale: { body: listings.forSale.slice(0, 3) }, rental: { body: [] } });
+
+test("a Snapshot younger than 14 days is served from the cache with no request", async () => {
+  const cacheDir = await austinFilledOnDay0();
+
+  const { requests, summary, logged } = await searchAustin(cacheDir, { day: 13, rentCast: refreshed() });
+
+  expect(requests).toEqual([]);
+  expect(summary).toBe("10 of 10 Homes in Austin, TX, newest first.");
+  expect(logged[0]).toMatchObject({ outcome: "results", source: "cache", ageDays: 13 });
+});
+
+test("an expired Snapshot is refreshed when live fetching is on", async () => {
+  const cacheDir = await austinFilledOnDay0();
+
+  const { requests, summary, logged } = await searchAustin(cacheDir, { day: 15, rentCast: refreshed() });
+
+  expect(requests).toHaveLength(2);
+  expect(summary).toBe("3 of 3 Homes in Austin, TX, newest first.");
+  expect(logged[0]).toMatchObject({ outcome: "results", source: "live", ageDays: 0 });
+});
+
+test("an expired Snapshot is served from the cache with its age when live fetching is off", async () => {
+  const cacheDir = await austinFilledOnDay0();
+
+  const { requests, result, logged } = await searchAustin(cacheDir, { day: 15, live: false, rentCast: refreshed() });
+
+  expect(requests).toEqual([]);
+  expect(result.content).toEqual([
+    {
+      type: "text",
+      text: "10 of 10 Homes in Austin, TX, newest first. Prices from 15 days ago: live data is unavailable. No other filters yet.",
+    },
+  ]);
+  expect(result.structuredContent).toMatchObject({ staleDays: 15 });
+  expect(logged[0]).toMatchObject({ outcome: "results", source: "stale", ageDays: 15 });
+});
+
+test("a failed refresh keeps the old Snapshot, serves it with its age, sends one request per kind and leaves the cache unchanged", async () => {
+  const cacheDir = await austinFilledOnDay0();
+  const before = await cacheFiles(cacheDir);
+
+  const { requests, summary, logged } = await searchAustin(cacheDir, {
+    day: 20,
+    rentCast: fakeRentCast({ sale: down, rental: down }),
+  });
+
+  expect(requests.map(({ url }) => url.pathname).sort()).toEqual([
+    "/v1/listings/rental/long-term",
+    "/v1/listings/sale",
+  ]);
+  expect(summary).toBe(
+    "10 of 10 Homes in Austin, TX, newest first. Prices from 20 days ago: live data is unavailable.",
+  );
+  expect(logged[0]).toMatchObject({
+    source: "stale",
+    ageDays: 20,
+    errors: [expect.stringContaining("503"), expect.stringContaining("503")],
+  });
+  expect(await cacheFiles(cacheDir)).toEqual(before);
+});
+
+test("with no Snapshot and a failed request, the city is unavailable right now", async () => {
+  const { result, logged } = await searchAustin(await emptyCacheDir(), {
+    day: 0,
+    rentCast: fakeRentCast({ sale: down, rental: down }),
+  });
+
+  expect(result.structuredContent).toMatchObject({
+    homes: [],
+    summary: "Austin, TX is unavailable right now: live data can't be fetched, so there are no Homes to show.",
+  });
+  expect(logged[0]).toMatchObject({ outcome: "unavailable", source: null, ageDays: null, requestsUsed: 2 });
+});
+
+test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot is served, until the oldest age out", async () => {
+  const cacheDir = await austinFilledOnDay0(); // 2 requests on day 0
+  const failing = () => fakeRentCast({ sale: down, rental: down });
+  for (let search = 0; search < 21; search++) await searchAustin(cacheDir, { day: 15, rentCast: failing() }); // 42 more
+
+  const lastAllowed = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
+  const capped = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
+  const agedOut = await searchAustin(cacheDir, { day: 47, rentCast: refreshed() });
+
+  expect(lastAllowed.requests).toHaveLength(1);
+  expect(lastAllowed.logged[0]).toMatchObject({ requestsUsed: 45 });
+  expect(capped.requests).toEqual([]);
+  expect(capped.summary).toBe(
+    "10 of 10 Homes in Austin, TX, newest first. Prices from 15 days ago: live data is unavailable.",
+  );
+  expect(capped.logged[0]).toMatchObject({
+    source: "stale",
+    errors: [expect.stringContaining("45"), expect.stringContaining("45")],
+  });
+  // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
+  expect(agedOut.requests).toHaveLength(2);
+  expect(agedOut.summary).toBe("3 of 3 Homes in Austin, TX, newest first.");
+});
+
+test("a call that throws is logged as failed, with its duration", async () => {
+  const cacheDir = await austinFilledOnDay0();
+  for (const name of await readdir(join(cacheDir, "rentcast"))) {
+    await writeFile(join(cacheDir, "rentcast", name), "{ not json");
+  }
+
+  const { result, logged } = await searchAustin(cacheDir, { day: 1 });
+
+  expect(result.isError).toBe(true);
+  expect(logged).toEqual([expect.objectContaining({ outcome: "failed", durationMs: expect.any(Number) })]);
 });

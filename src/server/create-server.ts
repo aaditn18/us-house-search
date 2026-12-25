@@ -4,7 +4,7 @@ import { z } from "zod";
 import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import type { SearchResult } from "../homes/home.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
-import type { ListingsProvider } from "../homes/rentcast-snapshots.ts";
+import type { ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
@@ -19,8 +19,31 @@ export type ServerInputs = {
   log: (entry: SearchLog) => void;
 };
 
-/** What each search_homes call logs: counts and timing only, never the request text, so no search is ever tied to a person. */
-export type SearchLog = { event: "search_homes"; homes: number; skipped: number; durationMs: number };
+/** How a search_homes call ended. */
+export type Outcome = "results" | "askedForCity" | "notCached" | "unavailable" | "failed";
+
+/**
+ * What each search_homes call logs, even when it fails: what happened, where the Homes came from, and counts. Never
+ * the request text, so no search is ever tied to a person.
+ */
+export type SearchLog = {
+  event: "search_homes";
+  outcome: Outcome;
+  source: Source | null;
+  /** The oldest served Snapshot's age, in whole days. */
+  ageDays: number | null;
+  /** RentCast requests the app sent in the cap's 31-day window. */
+  requestsUsed: number | null;
+  homes: number;
+  skipped: number;
+  skippedFields: string[];
+  /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
+  errors?: string[];
+  durationMs: number;
+};
+
+const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missing" in found);
+const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
 export function createServer({ provider, widgetHtml, log }: ServerInputs): McpServer {
@@ -52,40 +75,69 @@ export function createServer({ provider, widgetHtml, log }: ServerInputs): McpSe
       }),
     },
     async (args) => {
-      const { query } = args;
-      // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
-      const city = coveredCityIn(args.city ?? "") ?? coveredCityIn(query);
       const started = performance.now();
-      const reply = (result: SearchResult, skipped: number, text = result.summary) => {
-        log({
-          event: "search_homes",
-          homes: result.homes.length,
-          skipped,
-          durationMs: Math.round(performance.now() - started),
-        });
-        return { content: [{ type: "text" as const, text }], structuredContent: result };
+      const entry: Omit<SearchLog, "durationMs"> = {
+        event: "search_homes",
+        outcome: "failed",
+        source: null,
+        ageDays: null,
+        requestsUsed: null,
+        homes: 0,
+        skipped: 0,
+        skippedFields: [],
       };
+      try {
+        const { query } = args;
+        // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
+        const city = coveredCityIn(args.city ?? "") ?? coveredCityIn(query);
+        const reply = (outcome: Outcome, result: Omit<SearchResult, "query">, text = result.summary) => {
+          Object.assign(entry, { outcome, homes: result.homes.length });
+          return { content: [{ type: "text" as const, text }], structuredContent: { query, ...result } };
+        };
+        const nothing = { homes: [], drawnFrom: 0, sample: false, staleDays: null };
 
-      if (!city) {
-        const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
-        return reply({ query, city: null, summary, homes: [] }, 0);
+        if (!city) {
+          const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
+          return reply("askedForCity", { city: null, summary, ...nothing });
+        }
+        const found = await Promise.all([provider.snapshot(city, "sale"), provider.snapshot(city, "rental")]);
+        const errors = found.flatMap((one) => (one.error ? [one.error] : []));
+        if (errors.length > 0) entry.errors = errors;
+        const [sale, rental] = [orNull(found[0]), orNull(found[1])];
+        const served = [sale, rental].filter((one): one is Snapshot => one !== null);
+        if (served.length === 0) {
+          const unavailable = found.some((one) => !isSnapshot(one) && one.missing === "unavailable");
+          const summary = unavailable
+            ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
+            : `${city} isn't cached yet, so there are no Homes to show.`;
+          return reply(unavailable ? "unavailable" : "notCached", { city, summary, ...nothing });
+        }
+
+        const parsed = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
+        const ageDays = Math.max(...served.map((one) => one.ageDays));
+        const source: Source = served.some((one) => one.source === "stale")
+          ? "stale"
+          : served.some((one) => one.source === "live")
+            ? "live"
+            : "cache";
+        Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
+        const shown = parsed.homes.slice(0, SHOWN);
+        // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
+        const sample = [sale, rental].some((one) => !one?.complete);
+        const staleDays = source === "stale" ? ageDays : null;
+        const summary = [
+          `${shown.length} of ${count.format(parsed.homes.length)} Homes in ${city}`,
+          sample ? " (only part of the city's listings)" : "",
+          ", newest first.",
+          staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`,
+        ].join("");
+        const result = { city, summary, homes: shown, drawnFrom: parsed.homes.length, sample, staleDays };
+        // shortcut: no filtering yet, until roadmap #4 turns the query into criteria and matches them in code.
+        return reply("results", result, `${summary} No other filters yet.`);
+      } finally {
+        const requestsUsed = await provider.requestsUsed().catch(() => null);
+        log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
       }
-      const [sale, rental] = await Promise.all([provider.snapshot(city, "sale"), provider.snapshot(city, "rental")]);
-      if (!sale && !rental) {
-        return reply(
-          { query, city, summary: `${city} isn't cached yet, so there are no Homes to show.`, homes: [] },
-          0,
-        );
-      }
-      const { homes, skipped } = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
-      const shown = homes.slice(0, SHOWN);
-      // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
-      const sample = [sale, rental].some((snapshot) => !snapshot?.complete)
-        ? " (only part of the city's listings)"
-        : "";
-      const summary = `${shown.length} of ${count.format(homes.length)} Homes in ${city}${sample}, newest first.`;
-      // shortcut: no filtering yet, until roadmap #4 turns the query into criteria and matches them in code.
-      return reply({ query, city, summary, homes: shown }, skipped, `${summary} No other filters yet.`);
     },
   );
 

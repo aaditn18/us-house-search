@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createHttpServer } from "./http.ts";
-import { readSettings } from "./settings.ts";
+import { featuresOff, readSettings } from "./settings.ts";
 
-const { port, rentCast } = readSettings();
+const settings = readSettings();
+const { port, rentCast } = settings;
 const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 
 const widgetJs = await readFile(widgetBundle, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -22,4 +23,7 @@ createHttpServer({
   provider: createRentCastProvider(rentCast),
   widgetHtml,
   log: (entry) => console.log(JSON.stringify(entry)),
-}).listen(port, () => console.log(`US House Search MCP server on http://localhost:${port}/mcp`));
+}).listen(port, () => {
+  console.log(`US House Search MCP server on http://localhost:${port}/mcp`);
+  for (const off of featuresOff(settings)) console.log(JSON.stringify({ event: "startup", off }));
+});
