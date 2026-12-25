@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -193,4 +193,89 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
 
   expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
   expect((await fetch(`${base}${berkmanMap}`)).status).toBe(404);
+});
+
+async function searchAustin(base: string) {
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+  await client.close();
+}
+
+test("a refresh that drops a Home deletes its map even when the other kind's refresh fails", async () => {
+  const rentCast = fakeRentCast({ sale: { body: listings.forSale.slice(1) }, rental: { body: [], status: 500 } });
+  const { base, cacheDir } = await startWithMaps({ day: 15, rentCast });
+  await fetch(`${base}${berkmanMap}`);
+
+  await searchAustin(base);
+
+  expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
+});
+
+test("a map shared by two Homes at one spot is kept while either is still cached", async () => {
+  const [first, ...rest] = listings.forSale as Record<string, unknown>[];
+  const unitB = {
+    ...first,
+    id: "4217-Berkman-Dr,-Unit-B,-Austin,-TX-78723",
+    formattedAddress: "4217 Berkman Dr, Unit B, Austin, TX 78723",
+    addressLine2: "Unit B",
+  };
+  const rentCast = fakeRentCast({ sale: { body: [unitB, ...rest] }, rental: { body: listings.forRent } });
+  const { base, cacheDir } = await startWithMaps({ day: 15, rentCast });
+  await fetch(`${base}${berkmanMap}`);
+
+  await searchAustin(base);
+
+  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(1);
+});
+
+test.each([
+  ["Geoapify can't be reached", fakeGeoapify({ unreachable: true }), "Geoapify couldn't be reached (ENOTFOUND)."],
+  [
+    "Geoapify's answer isn't an image",
+    fakeGeoapify({ contentType: "text/html" }),
+    "Geoapify's answer wasn't an image.",
+  ],
+])("when %s, the map gets a 502, nothing is saved and the failure is logged", async (_, geoapify, error) => {
+  const { base, cacheDir, logged } = await startWithMaps({ geoapify });
+
+  const response = await fetch(`${base}${berkmanMap}`);
+
+  expect(response.status).toBe(502);
+  expect(await readdir(join(cacheDir, "geoapify")).catch(() => [])).toEqual([]);
+  expect(logged).toEqual([{ event: "map", outcome: "failed", error, durationMs: expect.any(Number) }]);
+});
+
+test("after one failed map request, no more go to Geoapify until a restart", async () => {
+  const geoapify = fakeGeoapify({ status: 401 });
+  const { base } = await startWithMaps({ geoapify });
+  const [, second] = listings.forSale as { id: string }[];
+
+  await fetch(`${base}${berkmanMap}`);
+  const again = await fetch(`${base}/map/${encodeURIComponent(second?.id ?? "")}`);
+
+  expect(again.status).toBe(502);
+  expect(geoapify.requests).toHaveLength(1);
+});
+
+test("a malformed map id is not found, like any other unknown id", async () => {
+  const { base, geoapify } = await startWithMaps();
+
+  const response = await fetch(`${base}/map/%E0%A4%A`);
+
+  expect(response.status).toBe(404);
+  expect(geoapify.requests).toEqual([]);
+});
+
+test("a damaged saved map is fetched again and replaced", async () => {
+  const { base, cacheDir, geoapify } = await startWithMaps();
+  await fetch(`${base}${berkmanMap}`);
+  const [saved] = await readdir(join(cacheDir, "geoapify"));
+  await writeFile(join(cacheDir, "geoapify", saved ?? ""), "{ not json");
+
+  const response = await fetch(`${base}${berkmanMap}`);
+
+  expect(response.status).toBe(200);
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+  expect(geoapify.requests).toHaveLength(2);
 });

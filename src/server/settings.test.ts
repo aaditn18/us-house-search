@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { featuresOff, readSettings } from "./settings.ts";
 
 const allOn = {
@@ -66,4 +66,16 @@ test.each([
   [allOn, []],
 ])("startup names each feature that is off, and why, with %o", (env, off) => {
   expect(featuresOff(readSettings(env))).toEqual(off);
+});
+
+test("PUBLIC_URL must be HTTPS, because ChatGPT won't load map images from anywhere else", () => {
+  const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exited");
+  });
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  expect(() => readSettings({ PUBLIC_URL: "http://localhost:8000" })).toThrow("exited");
+  expect(error.mock.calls.flat().join(" ")).toContain("PUBLIC_URL");
+  exit.mockRestore();
+  error.mockRestore();
 });

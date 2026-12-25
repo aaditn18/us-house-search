@@ -111,6 +111,7 @@ test("shows the Home's map on the tile, with a pin at its center", () => {
 
   const tile = tileOf("4217 Berkman Dr, Austin, TX 78723");
   expect(within(tile).getByRole("img", { name: "Map of 4217 Berkman Dr" }).getAttribute("src")).toBe(berkmanMap);
+  // The pin is centred by CSS (left and top at 50%), which happy-dom doesn't lay out, so only its presence is checked.
   expect(tile.querySelector(".pin")).not.toBeNull();
 });
 

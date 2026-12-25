@@ -649,3 +649,22 @@ test("the widget resource lets images load only from the server's public origin"
   expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
   expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
 });
+
+test("a failed map cleanup still returns the search's Homes", async () => {
+  const maps = createMaps({
+    publicUrl: "https://homes.example.dev",
+    geoapifyKey: "map-key",
+    cacheDir: await emptyCacheDir(),
+    homes: async () => {
+      throw new Error("unreadable Snapshot");
+    },
+    log: () => {},
+  });
+  // The default provider fetches live, so the search refreshes and then cleans up saved maps.
+  const client = await connect({ maps });
+
+  const result = await client.callTool(austin);
+
+  expect(result.isError).toBeFalsy();
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+});

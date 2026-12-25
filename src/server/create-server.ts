@@ -132,8 +132,11 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
             ? "live"
             : "cache";
         Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
-        // A refresh may have dropped Homes, so their saved maps go too.
-        if (source === "live") await maps?.prune();
+        // A refresh of either kind may have dropped Homes, so their saved maps go too. A failed cleanup only leaves
+        // files behind, so it never fails the search.
+        if (served.some((one) => one.source === "live")) {
+          await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+        }
         const shown = parsed.homes.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
         // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
         const sample = [sale, rental].some((one) => !one?.complete);

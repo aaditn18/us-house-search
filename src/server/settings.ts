@@ -17,7 +17,7 @@ const environment = z.object({
   PUBLIC_URL: z.preprocess(
     unsetIfEmpty,
     z
-      .url()
+      .url({ protocol: /^https$/, error: "must be an https:// address, which ChatGPT loads map images from" })
       .transform((url) => new URL(url).origin)
       .optional(),
   ),

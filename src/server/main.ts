@@ -21,16 +21,16 @@ const widgetJs = await readFile(widgetBundle, "utf8").catch((error: NodeJS.Errno
 const widgetHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${widgetJs.replaceAll("</script", "<\\/script")}</script></body></html>`;
 
 // One JSON line per call, so the log can be parsed later without a logging library.
+const log = (entry: object) => console.log(JSON.stringify(entry));
+const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(rentCast), log });
+// A refill by fill-snapshots while the server was down may have dropped Homes: their saved maps go now.
+await mapImages?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+
 createHttpServer({
   provider: createRentCastProvider(rentCast),
-  maps: createMaps({
-    ...maps,
-    cacheDir: rentCast.cacheDir,
-    homes: cachedHomes({ cacheDir: rentCast.cacheDir }),
-    log: (entry) => console.log(JSON.stringify(entry)),
-  }),
+  maps: mapImages,
   widgetHtml,
-  log: (entry) => console.log(JSON.stringify(entry)),
+  log,
 }).listen(port, () => {
   console.log(`US House Search MCP server on http://localhost:${port}/mcp`);
   for (const off of featuresOff(settings)) console.log(JSON.stringify({ event: "startup", off }));

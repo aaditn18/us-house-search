@@ -69,6 +69,35 @@ export function createMaps({
     return { method: "GET", url: `https://maps.geoapify.com/v1/staticmap?${params}` };
   };
 
+  // After any failed Geoapify request no more are sent until a restart, as with RentCast: a bad key or an outage
+  // would otherwise cost one doomed request per card.
+  let failed: string | null = null;
+
+  async function fetchMap(request: SavedMap["request"]): Promise<SavedMap | { error: string }> {
+    if (failed) return { error: `No map requests since an earlier one failed: ${failed}` };
+    const withKey = new URL(request.url);
+    withKey.searchParams.set("apiKey", geoapifyKey as string);
+    // Only the cause's code is kept: the error's own message can quote the URL, and with it the key.
+    const response = await fetch(withKey).catch((reason: unknown) => ({
+      unreachable: (reason as { cause?: { code?: unknown } }).cause?.code ?? "no code",
+    }));
+    const contentType = "unreachable" in response ? null : response.headers.get("Content-Type");
+    const error =
+      "unreachable" in response
+        ? `Geoapify couldn't be reached (${String(response.unreachable)}).`
+        : !response.ok
+          ? `Geoapify answered ${response.status}.`
+          : !contentType?.startsWith("image/")
+            ? "Geoapify's answer wasn't an image."
+            : null;
+    if (error || "unreachable" in response || !contentType) {
+      failed = error ?? "unknown";
+      return { error: failed };
+    }
+    const body = Buffer.from(await response.arrayBuffer()).toString("base64");
+    return { request, fetchedAt: new Date().toISOString(), contentType, body };
+  }
+
   return {
     origin: publicUrl,
     urlFor: (homeId) => `${publicUrl}/map/${encodeURIComponent(homeId)}`,
@@ -84,36 +113,26 @@ export function createMaps({
         });
         return response;
       };
-      const home = (await homes()).find(({ id }) => id === homeId);
-      if (!home) return done("unknown", new Response("No cached Home has this id.", { status: 404 }));
+      const unavailable = () => new Response("The map couldn't be fetched.", { status: 502 });
+      try {
+        const home = (await homes()).find(({ id }) => id === homeId);
+        if (!home) return done("unknown", new Response("No cached Home has this id.", { status: 404 }));
 
-      const request = mapRequest(home);
-      const file = cacheFile(dir, request);
-      const saved = await readJson(file);
-      if (saved !== null) return done("hit", image(savedMap.parse(saved)));
+        const request = mapRequest(home);
+        const file = cacheFile(dir, request);
+        // A damaged saved map counts as none, so it is fetched again and replaced.
+        const saved = savedMap.safeParse(await readJson(file).catch(() => null));
+        if (saved.success) return done("hit", image(saved.data));
 
-      const withKey = new URL(request.url);
-      withKey.searchParams.set("apiKey", geoapifyKey);
-      const response = await fetch(withKey).catch((reason: unknown) => String(reason));
-      const failure =
-        typeof response === "string"
-          ? "Geoapify couldn't be reached."
-          : !response.ok
-            ? `Geoapify answered ${response.status}.`
-            : !response.headers.get("Content-Type")?.startsWith("image/")
-              ? "Geoapify's answer wasn't an image."
-              : null;
-      if (typeof response === "string" || failure) {
-        return done("failed", new Response("The map couldn't be fetched.", { status: 502 }), failure ?? undefined);
+        // shortcut: two first requests for one map at once both fetch it, fine for 10 different cards a search;
+        // share the in-flight request per file if one map is ever requested by many cards at once.
+        const fetched = await fetchMap(request);
+        if ("error" in fetched) return done("failed", unavailable(), fetched.error);
+        await writeWhole(file, fetched);
+        return done("miss", image(fetched));
+      } catch (error) {
+        return done("failed", unavailable(), `The map couldn't be read or saved: ${String(error)}`);
       }
-      const fetched: SavedMap = {
-        request,
-        fetchedAt: new Date().toISOString(),
-        contentType: response.headers.get("Content-Type") ?? "image/jpeg",
-        body: Buffer.from(await response.arrayBuffer()).toString("base64"),
-      };
-      await writeWhole(file, fetched);
-      return done("miss", image(fetched));
     },
 
     async prune() {
@@ -130,7 +149,5 @@ export function createMaps({
 }
 
 function image(map: SavedMap): Response {
-  return new Response(Buffer.from(map.body, "base64"), {
-    headers: { "Content-Type": map.contentType, "Cache-Control": "public, max-age=86400" },
-  });
+  return new Response(Buffer.from(map.body, "base64"), { headers: { "Content-Type": map.contentType } });
 }

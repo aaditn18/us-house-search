@@ -24,7 +24,8 @@ export function createHttpServer(inputs: ServerInputs): Server {
     res.on("close", () => clientGone.abort());
     try {
       if (url.pathname.startsWith(MAP_ROUTE) && req.method === "GET") {
-        const homeId = decodeURIComponent(url.pathname.slice(MAP_ROUTE.length));
+        // A malformed id becomes the empty id, which no cached Home has, so it gets the same 404.
+        const homeId = safeDecode(url.pathname.slice(MAP_ROUTE.length));
         await send(res, inputs.maps ? await inputs.maps.serve(homeId) : new Response("Maps are off.", { status: 404 }));
         return;
       }
@@ -55,4 +56,12 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
   res.writeHead(response.status, Object.fromEntries(response.headers));
   if (response.body) await pipeline(Readable.fromWeb(response.body as ReadableStream), res);
   else res.end();
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return "";
+  }
 }
