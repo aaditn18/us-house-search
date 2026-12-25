@@ -327,6 +327,13 @@ describe("external API requests", () => {
   it("are never granted by a code block, an indented line, or a message that blocks or takes them away", () => {
     assert.deepEqual(applyPrompt(BUILDING, "what does this do?\n```\nallow geoapify 3\n```").state.apiAllowances, {});
     assert.deepEqual(applyPrompt(BUILDING, "    allow rentcast 2").state.apiAllowances, {});
+    assert.deepEqual(applyPrompt(BUILDING, "\tallow rentcast 2").state.apiAllowances, {});
+    assert.deepEqual(
+      applyPrompt(BUILDING, " allow reporails once").state.apiAllowances,
+      { reporails: 1 },
+      "a typed space",
+    );
+    assert.deepEqual(applyPrompt(BUILDING, "note\n   allow geoapify 2").state.apiAllowances, { geoapify: 2 });
     const finished = applyPrompt(BUILDING, "/finish-feature").state;
     const blocked = applyPrompt(finished, "/start-feature y\nallow rentcast 2");
     assert.ok(blocked.block);
