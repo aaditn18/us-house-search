@@ -11,9 +11,23 @@
  * @property {number | null} ticket
  * @property {boolean} needsClear    a feature finished in this context; /clear before the next one
  * @property {boolean} harnessUnlocked  user allowed edits to hooks, settings, CLAUDE.md, rules
- * @property {number} apiAllowance  outbound API requests the user has allowed and the agent has not used yet
+ * @property {Record<string, number>} apiAllowances  per provider, requests the user allowed and the agent has not used
  * @property {string[]} log
  */
+
+/**
+ * Every external API the user can allow requests to: how the user names it in a message, and how a shell command
+ * reaches it. A request to any other host is blocked, so a new API needs a row here (and `unlock harness`).
+ * @type {Record<string, { spoken: RegExp, reaches: RegExp }>}
+ */
+const PROVIDERS = {
+  rentcast: { spoken: /^rent ?cast$/, reaches: /\brentcast\.io\b/ },
+  geoapify: { spoken: /^geo ?apify$/, reaches: /\bgeoapify\.com\b/ },
+  reporails: { spoken: /^reporails$/, reaches: /\b(npx|uvx)\s+(-y\s+)?@?reporails/ },
+};
+const PROVIDER_LIST = Object.keys(PROVIDERS).join(", ");
+const ALLOW_PHRASE = `\`allow <provider> once\` or \`allow <provider> <n>\`, for one of: ${PROVIDER_LIST}`;
+const MAX_ALLOWED = 50;
 
 /** @returns {WorkflowState} */
 export function initialState() {
@@ -24,7 +38,7 @@ export function initialState() {
     ticket: null,
     needsClear: false,
     harnessUnlocked: false,
-    apiAllowance: 0,
+    apiAllowances: {},
     log: [],
   };
 }
@@ -49,7 +63,8 @@ export function statusLine(state) {
   if (state.specIssue) parts.push(`spec=#${state.specIssue}`);
   if (state.ticket) parts.push(`ticket=#${state.ticket}`);
   if (state.harnessUnlocked) parts.push("harness=UNLOCKED");
-  if (state.apiAllowance > 0) parts.push(`api_requests_allowed=${state.apiAllowance}`);
+  const allowed = Object.entries(state.apiAllowances).filter(([, n]) => n > 0);
+  if (allowed.length) parts.push(`api_requests_allowed=${allowed.map(([p, n]) => `${p}:${n}`).join(",")}`);
   return `[workflow] ${parts.join(" ")}. ${NEXT_STEP[state.phase]} Questions to the user: tag [Current feature] or [Follow-up].`;
 }
 
@@ -65,17 +80,53 @@ export function sessionContext(state) {
     "Code edits are blocked outside the build phase. Never merge, never push to main, never skip hooks (--no-verify).",
     "Claim nothing is done or passing without fresh command output in the same message.",
     "Tag every decision you ask the user for as [Current feature] (update the spec and tickets) or [Follow-up] (append to docs/FOLLOWUPS.md, do not build).",
-    "Never send an external API request without the user's permission. Reuse a cached response in .cache/api/ or a test fixture first; if none fits, ask, naming the endpoint and the number of requests. The user allows it by typing `allow api once` or `allow api <n>`.",
+    `Never send an external API request without the user's permission. Reuse a cached response in .cache/api/ or a test fixture first; if none fits, ask, naming the endpoint and the number of requests. The user allows it by typing ${ALLOW_PHRASE}.`,
   ].join("\n");
 }
 
 /**
- * Read a user prompt and decide what it does to the workflow.
+ * Read a user prompt and decide what it does to the workflow: a gate command on its first line, and an API
+ * permission on any line of its own, such as `allow geoapify 1` below quoted text.
  * @param {WorkflowState} state
  * @param {string} prompt
  * @returns {{ state: WorkflowState, block?: string, note?: string }}
  */
 export function applyPrompt(state, prompt, now = new Date().toISOString()) {
+  const res = applyGate(state, prompt, now);
+  if (res.block) return res;
+  const notes = [];
+  const next = { ...res.state, apiAllowances: { ...res.state.apiAllowances }, log: [...res.state.log] };
+  for (const raw of prompt.split("\n")) {
+    const allow = raw
+      .trim()
+      .toLowerCase()
+      .match(/^allow\s+(.+?)(?:\s+api)?\s+(once|\d+)$/);
+    if (!allow) continue;
+    const named = (allow[1] ?? "").replace(/\s+/g, " ");
+    const provider = Object.keys(PROVIDERS).find((p) => PROVIDERS[p]?.spoken.test(named));
+    if (!provider) {
+      notes.push(
+        `"${raw.trim()}" allows nothing: the user must name the provider, as \`allow rentcast 1\` or \`allow geoapify 1\` (one of: ${PROVIDER_LIST}). Tell the user.`,
+      );
+      continue;
+    }
+    const count = allow[2] === "once" ? 1 : Math.min(Number(allow[2]), MAX_ALLOWED);
+    next.apiAllowances[provider] = count;
+    next.log.push(`${now} api requests allowed: ${provider} ${count}`);
+    notes.push(`The agent may send ${count} request(s) to ${provider}, after checking the cache.`);
+  }
+  if (!notes.length) return res;
+  return { state: next, note: [res.note, ...notes].filter(Boolean).join("\n") };
+}
+
+/**
+ * The gate command on the first line of a prompt, if any.
+ * @param {WorkflowState} state
+ * @param {string} prompt
+ * @param {string} now
+ * @returns {{ state: WorkflowState, block?: string, note?: string }}
+ */
+function applyGate(state, prompt, now) {
   const text = prompt.trim();
   const line = (text.split("\n")[0] ?? "").trim();
   const lower = line.toLowerCase();
@@ -94,17 +145,8 @@ export function applyPrompt(state, prompt, now = new Date().toISOString()) {
       note: "Harness unlocked: hooks, settings, CLAUDE.md and rules may be edited until `lock harness`.",
     };
   }
-  const allow = lower.match(/^allow api (once|\d+)$/);
-  if (allow) {
-    next.apiAllowance = allow[1] === "once" ? 1 : Math.min(Number(allow[1]), 50);
-    record(`api requests allowed: ${next.apiAllowance}`);
-    return {
-      state: next,
-      note: `The agent may send ${next.apiAllowance} outbound API request(s), after checking the cache.`,
-    };
-  }
   if (lower === "deny api") {
-    next.apiAllowance = 0;
+    next.apiAllowances = {};
     record("api requests denied");
     return { state: next, note: "Outbound API requests are blocked again." };
   }
@@ -320,17 +362,27 @@ const API_REQUEST =
  * @param {WorkflowState} state
  * @param {string} command
  * @param {string} branch
- * @returns {{ deny?: string, needsChecks?: boolean, usesApi?: boolean }}
+ * @returns {{ deny?: string, needsChecks?: boolean, usesApi?: string[] }}
  */
 export function checkBash(state, command, branch) {
   if (!API_REQUEST.test(command)) return checkBashRules(state, command, branch);
-  if (state.apiAllowance < 1) {
+  const reached = Object.keys(PROVIDERS).filter((p) => PROVIDERS[p]?.reaches.test(command));
+  const provider = reached[0];
+  if (!provider) {
     return {
-      deny: "Blocked: this sends an external API request. Reuse a cached response in .cache/api/ or a fixture first. If none fits, ask the user, naming the endpoint and how many requests; they allow it by typing `allow api once`.",
+      deny: `Blocked: this sends an external API request to a host no provider covers. Reuse a cached response in .cache/api/ or a fixture. A new API needs a row in PROVIDERS in .claude/hooks/workflow.mjs (after \`unlock harness\`), and then the user allows it with ${ALLOW_PHRASE}.`,
+    };
+  }
+  if (reached.length > 1) {
+    return { deny: `Blocked: one command reaches ${reached.join(" and ")}. Send one provider's requests per command.` };
+  }
+  if ((state.apiAllowances[provider] ?? 0) < 1) {
+    return {
+      deny: `Blocked: this sends a request to ${provider}. Reuse a cached response in .cache/api/ or a fixture first. If none fits, ask the user, naming the endpoint and how many requests; they allow it by typing \`allow ${provider} once\` or \`allow ${provider} <n>\` (the form is \`allow <provider> once\`).`,
     };
   }
   const verdict = checkBashRules(state, command, branch);
-  return verdict.deny ? verdict : { ...verdict, usesApi: true };
+  return verdict.deny ? verdict : { ...verdict, usesApi: [provider] };
 }
 
 /**

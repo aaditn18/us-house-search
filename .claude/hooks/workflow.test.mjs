@@ -234,7 +234,7 @@ describe("external API requests", () => {
       "node -e \"fetch('https://api.rentcast.io/v1/markets')\"",
       "npx -y @reporails/cli check",
     ]) {
-      assert.match(checkBash(BUILDING, cmd, "feat/5").deny ?? "", /allow api once/, cmd);
+      assert.match(checkBash(BUILDING, cmd, "feat/5").deny ?? "", /allow <provider> once/, cmd);
     }
   });
 
@@ -243,21 +243,70 @@ describe("external API requests", () => {
     assert.equal(checkBash(BUILDING, "git fetch origin", "feat/5").deny, undefined);
   });
 
-  it("go through only as many times as the user allowed", () => {
-    const once = applyPrompt(BUILDING, "allow api once").state;
-    assert.equal(once.apiAllowance, 1);
-    assert.deepEqual(checkBash(once, "curl -s https://api.rentcast.io/v1/markets", "feat/5"), { usesApi: true });
-    assert.equal(applyPrompt(BUILDING, "allow api 3").state.apiAllowance, 3);
-    assert.equal(applyPrompt(once, "deny api").state.apiAllowance, 0);
+  it("go through only to the provider the user named, as many times as allowed", () => {
+    const once = applyPrompt(BUILDING, "allow rentcast once").state;
+    assert.deepEqual(once.apiAllowances, { rentcast: 1 });
+    assert.deepEqual(checkBash(once, "curl -s https://api.rentcast.io/v1/markets", "feat/5"), {
+      usesApi: ["rentcast"],
+    });
+    assert.deepEqual(applyPrompt(BUILDING, "allow geoapify 3").state.apiAllowances, { geoapify: 3 });
+    assert.deepEqual(applyPrompt(once, "deny api").state.apiAllowances, {});
+  });
+
+  it("are not covered by another provider's permission", () => {
+    const geoapify = applyPrompt(BUILDING, "allow geoapify 2").state;
+    const rentcast = applyPrompt(BUILDING, "allow rentcast 2").state;
+    const map = "curl -s 'https://maps.geoapify.com/v1/staticmap?center=lonlat:-97.7,30.1'";
+    const listings = "curl -s https://api.rentcast.io/v1/listings/sale?city=Austin";
+    assert.match(checkBash(geoapify, listings, "feat/5").deny ?? "", /allow rentcast once/);
+    assert.match(checkBash(rentcast, map, "feat/5").deny ?? "", /allow geoapify once/);
+    assert.deepEqual(checkBash(geoapify, map, "feat/5"), { usesApi: ["geoapify"] });
+    assert.ok(checkBash(geoapify, `${map} && ${listings}`, "feat/5").deny, "one command reaching both");
+    assert.deepEqual(checkBash(applyPrompt(BUILDING, "allow reporails 1").state, "npx @reporails/cli check", "x"), {
+      usesApi: ["reporails"],
+    });
+  });
+
+  it("to a host no provider covers are blocked even with a permission", () => {
+    const allowed = applyPrompt(BUILDING, "allow rentcast 5").state;
+    assert.match(checkBash(allowed, "curl -s https://example.com/data.json", "feat/5").deny ?? "", /no provider/);
+  });
+
+  it("are allowed from any line of a message, in the user's own words for the name", () => {
+    const quoted = "> Should be done at the end of this issue.\n\nallow geoapify 1\nGo ahead with the sample map.";
+    assert.deepEqual(applyPrompt(BUILDING, quoted).state.apiAllowances, { geoapify: 1 });
+    assert.deepEqual(applyPrompt(BUILDING, "Allow Geo Apify once").state.apiAllowances, { geoapify: 1 });
+    assert.deepEqual(applyPrompt(BUILDING, "allow rent cast api 2").state.apiAllowances, { rentcast: 2 });
+    const both = applyPrompt(BUILDING, "allow rentcast 2\nallow geoapify 1").state;
+    assert.deepEqual(both.apiAllowances, { rentcast: 2, geoapify: 1 });
+    assert.deepEqual(applyPrompt(BUILDING, "> allow geoapify 1").state.apiAllowances, {}, "a quoted line");
+    assert.deepEqual(applyPrompt(BUILDING, "please allow geoapify 1 later").state.apiAllowances, {}, "mid-sentence");
+  });
+
+  it("still let a gate command on the first line work beside a permission", () => {
+    const tickets = walk("/start-feature x", "approve design", "approve spec #4", "approve tickets");
+    const res = applyPrompt(tickets, "/build-ticket #6\nallow rentcast 2");
+    assert.equal(res.state.ticket, 6);
+    assert.deepEqual(res.state.apiAllowances, { rentcast: 2 });
+  });
+
+  it("no longer take the bare phrase, and say how to name the provider", () => {
+    const res = applyPrompt(BUILDING, "allow api once");
+    assert.deepEqual(res.state.apiAllowances, {});
+    assert.match(res.note ?? "", /allow rentcast 1/);
   });
 
   it("still obey the other shell rules when allowed", () => {
-    const allowed = applyPrompt(walk("/start-feature x"), "allow api once").state;
-    assert.match(checkBash(allowed, "curl -s https://x.dev/a > src/a.json", "main").deny ?? "", /read-only/);
+    const allowed = applyPrompt(walk("/start-feature x"), "allow rentcast once").state;
+    assert.match(
+      checkBash(allowed, "curl -s https://api.rentcast.io/v1/markets > src/a.json", "main").deny ?? "",
+      /read-only/,
+    );
   });
 
   it("are part of the context every session starts with", () => {
-    assert.match(sessionContext(initialState()), /allow api once/);
+    assert.match(sessionContext(initialState()), /allow <provider> once/);
+    assert.match(sessionContext(initialState()), /rentcast, geoapify, reporails/);
     assert.match(sessionContext(initialState()), /\.cache\/api/);
   });
 });

@@ -24,7 +24,7 @@ Hooks in `.claude/hooks/` enforce them, so follow a hook's block message instead
    - Tell the user when a `[Current feature]` change no longer fits the approved spec, because they may want to re-approve it.
    - Append a `[Follow-up]` decision as a row in `docs/FOLLOWUPS.md`, and build it only after the user promotes it into `docs/ROADMAP.md`.
 8. Ask the user to type `unlock harness` before you edit hooks, settings, rules, skills, agents, CI or this file.
-9. Ask the user before sending any external API request, naming the endpoint and the number of requests; they allow it by typing `allow api once` or `allow api <n>`.
+9. Ask the user before sending any external API request, naming the endpoint and the number of requests; they allow it by typing `allow <provider> once` or `allow <provider> <n>` on a line of its own, where the provider is `rentcast`, `geoapify` or `reporails`.
    - Look for a cached response in `.cache/api/` or a fixture in `tests/fixtures/` before asking, as the `External APIs` section describes.
 
 - *Never type or simulate a gate command such as `approve design` yourself.*
@@ -97,7 +97,7 @@ The data sources have small quotas (RentCast's free plan allows 50 requests a mo
 - Serve repeat searches from that cache in app code, and show the cached results with their age when a live call fails.
 - Run every test against a recorded response in `tests/fixtures/`, never a live endpoint.
 - Batch a request to return as many homes as the provider allows per call, such as RentCast's `limit=500`.
-- The hooks block `curl`, `wget`, `fetch(` and `npx @reporails/cli` until the user types `allow api once`; `git`, `gh` and `npm install` count as tooling.
+- The hooks block `curl`, `wget`, `fetch(` and `npx @reporails/cli` until the user allows that command's provider, as `allow geoapify 1`; one provider's permission never covers another, a host with no provider is always blocked, and `git`, `gh` and `npm install` count as tooling.
 - *Never retry a failed API request in a loop: report the failure and ask the user.*
 
 ## MCP
@@ -141,4 +141,4 @@ docs/
 ## Health checks
 
 - Suggest `/ponytail-audit` and `/improve-codebase-architecture` after every third shipped feature.
-- Ask the user to type `allow api once` for `npx @reporails/cli check` after this file, `.claude/rules/`, skills or agents change, because it sends them to Reporails' service and is limited to 5 checks an hour.
+- Ask the user to type `allow reporails once` for `npx @reporails/cli check` after this file, `.claude/rules/`, skills or agents change, because it sends them to Reporails' service and is limited to 5 checks an hour.
