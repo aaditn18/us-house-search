@@ -27,7 +27,8 @@ async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[
 
 test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
   const rentCast = fakeRentCast();
-  const client = await connect({ provider: await liveProvider(rentCast) });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
 
   const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed under $600k" } });
 
@@ -37,6 +38,8 @@ test("search_homes asks which covered city the person means when none is given, 
   ]);
   expect(result.structuredContent).toMatchObject({ query: "3 bed under $600k", city: null, homes: [] });
   expect(rentCast.requests).toEqual([]);
+  expect(logged).toEqual([expect.objectContaining({ outcome: "askedForCity", source: null, homes: 0 })]);
+  expect(JSON.stringify(logged)).not.toContain("600k");
 });
 
 test("search_homes shows the 10 most recently seen Homes, one per property, and counts every Home it drew from", async () => {
@@ -118,7 +121,8 @@ test.each([
 ])("a city with no Snapshot is reported as not cached yet, and nothing is fetched, when %s", async (_, settings) => {
   const rentCast = fakeRentCast();
   const provider = createRentCastProvider({ cacheDir: await emptyCacheDir(), fetch: rentCast.fetch, ...settings });
-  const client = await connect({ provider: provider });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, logged });
 
   const result = await client.callTool({
     name: "search_homes",
@@ -131,6 +135,8 @@ test.each([
   ]);
   expect(result.structuredContent).toMatchObject({ city: "San Francisco, CA", homes: [] });
   expect(rentCast.requests).toEqual([]);
+  expect(logged).toEqual([expect.objectContaining({ outcome: "notCached", source: null, homes: 0 })]);
+  expect(JSON.stringify(logged)).not.toContain("park");
 });
 
 test("a fetched Snapshot is saved in the repo's API cache format and serves later servers with live fetching off", async () => {
@@ -407,7 +413,7 @@ async function austinFilledOnDay0() {
 
 async function searchAustin(
   cacheDir: string,
-  settings: { day: number; live?: boolean; rentCast?: ReturnType<typeof fakeRentCast> },
+  settings: { day: number; live?: boolean; rentCast?: Pick<ReturnType<typeof fakeRentCast>, "fetch" | "requests"> },
 ) {
   const rentCast = settings.rentCast ?? fakeRentCast();
   const logged: LogEntry[] = [];
@@ -531,6 +537,30 @@ test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot
   // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
   expect(agedOut.requests).toHaveLength(2);
   expect(agedOut.summary).toBe("3 of 3 Homes in Austin, TX, newest first.");
+});
+
+test.each([
+  ["a network error", new TypeError("fetch failed")],
+  ["a rejection that isn't an Error", "aborted"],
+])("a refresh that fails with %s serves the old Snapshot with its age, and counts the request", async (_, reason) => {
+  const cacheDir = await austinFilledOnDay0();
+  const unreachable = {
+    requests: [],
+    fetch: async () => {
+      throw reason;
+    },
+  };
+
+  const { summary, logged } = await searchAustin(cacheDir, { day: 20, rentCast: unreachable });
+
+  expect(summary).toBe(
+    "10 of 10 Homes in Austin, TX, newest first. Prices from 20 days ago: live data is unavailable.",
+  );
+  expect(logged[0]).toMatchObject({
+    source: "stale",
+    requestsUsed: 4,
+    errors: [expect.stringContaining("couldn't be reached"), expect.stringContaining("couldn't be reached")],
+  });
 });
 
 test("a call that throws is logged as failed, with its duration", async () => {

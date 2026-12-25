@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -42,7 +42,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRES_AFTER_DAYS = 14;
 // RentCast bills past 50 requests a month and has no hard cap, so the app stops itself at 45 in any 31 days: that
 // covers every billing month, whatever day it starts, and leaves room for a few manual requests.
-const CAP = { requests: 45, days: 31 };
+export const CAP = { requests: 45, days: 31 };
 const endpoints: Record<ListingKind, string> = { sale: "listings/sale", rental: "listings/rental/long-term" };
 
 // One saved response, in the repo's API cache format (CLAUDE.md, External APIs).
@@ -82,8 +82,12 @@ export function createRentCastProvider({
     // shortcut: no in-flight dedupe, so two concurrent first searches of a city each fetch; keep a Map of pending
     // requests if live fetching ever serves more than one person at a time.
     const headers = { "X-Api-Key": key, Accept: "application/json" };
-    const response = await fetch(request.url, { headers }).catch((error: Error) => error);
-    if (response instanceof Error) return { error: `RentCast couldn't be reached: ${response.message}` };
+    // A rejection may be any value, such as an abort reason, so it is wrapped rather than trusted to be an Error.
+    const response = await fetch(request.url, { headers }).catch((reason: unknown) => ({ unreachable: reason }));
+    if ("unreachable" in response) {
+      const why = response.unreachable instanceof Error ? response.unreachable.message : String(response.unreachable);
+      return { error: `RentCast couldn't be reached: ${why}` };
+    }
     if (!response.ok) return { error: `RentCast answered ${response.status}.` };
     const answer = rentCastAnswer.safeParse({
       total: response.headers.get("X-Total-Count") ?? undefined,
@@ -116,10 +120,7 @@ export function createRentCastProvider({
           ? { ...toSnapshot(cached, "stale", ageInDays(cached)), error }
           : { missing: "unavailable", error };
       }
-      // Written whole then renamed, so an interrupted write never leaves a half file that breaks the city.
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(`${file}.tmp`, JSON.stringify(fetched));
-      await rename(`${file}.tmp`, file);
+      await writeWhole(file, fetched);
       return toSnapshot(fetched, "live", 0);
     },
     requestsUsed: () => ledger.used(),
@@ -130,6 +131,8 @@ export function createRentCastProvider({
  * The app's own count of RentCast requests, kept on disk so a restart doesn't reset it. Calls run one at a time, so
  * a city's sale and rental Snapshots, fetched together, can't both take the last request left.
  */
+// shortcut: one process only, since two (the fill script beside a live server) could each write back their own list
+// and drop a request; add a lock file if both ever run live together.
 function requestLedger(file: string, now: () => Date) {
   let queue: Promise<unknown> = Promise.resolve();
   const inWindow = async () => {
@@ -152,12 +155,19 @@ function requestLedger(file: string, now: () => Date) {
       serially(async () => {
         const sent = await inWindow();
         if (sent.length >= CAP.requests) return false;
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(`${file}.tmp`, JSON.stringify([...sent, now().toISOString()]));
-        await rename(`${file}.tmp`, file);
+        await writeWhole(file, [...sent, now().toISOString()]);
         return true;
       }),
   };
+}
+
+// Written whole to a temp file of its own, then renamed, so neither an interrupted write nor two writes at once can
+// leave a half file that breaks the city or the count.
+async function writeWhole(file: string, value: unknown): Promise<void> {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(temp, JSON.stringify(value));
+  await rename(temp, file);
 }
 
 function sha256(method: string, url: string, body: string): string {

@@ -48,7 +48,8 @@ npm run fill-snapshots -- "Austin, TX"   # 2 RentCast requests (sale and rental)
 A cached Snapshot is fresh for 14 days. After that, a search with `RENTCAST_LIVE=on` refreshes it; with `off`, or when
 a refresh fails, the old one is served with its age ("Prices from 15 days ago: live data is unavailable."). The app
 counts its own RentCast requests in `CACHE_DIR/ledger/rentcast.json` and sends none once 45 were sent in the last 31
-days, so it can never run into RentCast's overage billing past 50 a month.
+days, which keeps it under RentCast's overage billing past 50 a month. Keep that file: deleting `CACHE_DIR` (for
+example to force fresh data) resets the count, and requests sent outside the app aren't in it.
 
 It prints how many Listings it cached, and whether that is only part of the city (RentCast returns at most 500 per
 request). The covered cities are Austin, TX and San Francisco, CA.

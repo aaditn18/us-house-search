@@ -2,7 +2,7 @@
 // running app reads. Run: npm run fill-snapshots -- "Austin, TX". Each Snapshot missing or older than 14 days costs
 // one RentCast request, counted against the app's cap of 45 in 31 days; a fresh one costs nothing.
 import { cityNames, isCoveredCity } from "../homes/covered-cities.ts";
-import { createRentCastProvider, type ListingKind } from "../homes/rentcast-snapshots.ts";
+import { CAP, createRentCastProvider, type ListingKind } from "../homes/rentcast-snapshots.ts";
 import { readSettings } from "./settings.ts";
 
 const city = process.argv[2];
@@ -28,4 +28,4 @@ for (const kind of ["sale", "rental"] satisfies ListingKind[]) {
   const stale = found.error ? ` Kept the ${found.ageDays}-day-old Snapshot: ${found.error}` : "";
   console.log(`${city} ${kind}: ${records} Listings (${found.source}${part}).${stale}`);
 }
-console.log(`RentCast requests in the last 31 days: ${await provider.requestsUsed()} of 45.`);
+console.log(`RentCast requests in the last ${CAP.days} days: ${await provider.requestsUsed()} of ${CAP.requests}.`);

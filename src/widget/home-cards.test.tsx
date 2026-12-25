@@ -57,7 +57,8 @@ test("shows what the search covered, as the model was told, and where each Home 
   expect(screen.getByText("907 W Annie St, Unit 4, Austin, TX 78704")).toBeDefined();
 });
 
-test("shows how old the prices are when they were served past their expiry", () => {
+// The server writes the age into the summary (proved at the MCP seam); the widget shows it as the count label.
+test("shows the summary's age of prices served past their expiry", () => {
   const stale = "2 of 2 Homes in Austin, TX, newest first. Prices from 15 days ago: live data is unavailable.";
 
   render(<HomeCards result={{ ...result([forSale, forRent], stale), staleDays: 15 }} />);
