@@ -5,18 +5,20 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
+import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
 
 type LogEntry = Record<string, unknown>;
 
-async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[] } = {}) {
+async function connect(inputs: { provider?: ListingsProvider; logged?: LogEntry[]; maps?: Maps | null } = {}) {
   const logged = inputs.logged ?? [];
   const server = createServer({
     provider: inputs.provider ?? (await liveProvider()),
     widgetHtml,
     log: (entry) => logged.push(entry),
+    maps: inputs.maps ?? null,
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -265,6 +267,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
     location: { lat: 30.24987, lng: -97.76102 },
     photoUrl: null,
+    mapUrl: null,
     matchReasons: [],
   });
   expect(homes).toContainEqual({
@@ -277,6 +280,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     address: { line: "2013 Arborside Dr", city: "Austin", state: "TX", zip: "78754" },
     location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
+    mapUrl: null,
     matchReasons: [],
   });
 });
@@ -604,4 +608,44 @@ test("a call that throws is logged as failed, with its duration", async () => {
 
   expect(result.isError).toBe(true);
   expect(logged).toEqual([expect.objectContaining({ outcome: "failed", durationMs: expect.any(Number) })]);
+});
+
+// Maps (ticket #14): the factory the server is started with decides whether Homes carry a map URL.
+const mapsWith = async (settings: { publicUrl?: string; geoapifyKey?: string }) =>
+  createMaps({
+    publicUrl: settings.publicUrl,
+    geoapifyKey: settings.geoapifyKey,
+    cacheDir: await emptyCacheDir(),
+    homes: async () => [],
+    log: () => {},
+  });
+
+test.each([
+  ["both settings are present", { publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" }, true],
+  ["PUBLIC_URL is missing", { geoapifyKey: "map-key" }, false],
+  ["GEOAPIFY_API_KEY is missing", { publicUrl: "https://homes.example.dev" }, false],
+])("each Home carries its map URL only when %s", async (_, settings, mapped) => {
+  const client = await connect({ maps: await mapsWith(settings) });
+
+  const result = await client.callTool(austin);
+
+  const homes = (result.structuredContent as { homes: { id: string; mapUrl: string | null }[] }).homes;
+  expect(homes).toHaveLength(10);
+  expect(homes[0]?.mapUrl).toBe(
+    mapped ? "https://homes.example.dev/map/2013-Arborside-Dr%2C-Austin%2C-TX-78754" : null,
+  );
+  expect(homes.every((home) => (home.mapUrl === null) === !mapped)).toBe(true);
+});
+
+test("the widget resource lets images load only from the server's public origin", async () => {
+  const on = await connect({
+    maps: await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" }),
+  });
+  const off = await connect({ maps: null });
+
+  const [withMaps] = (await on.readResource({ uri: "ui://widget/home-cards.html" })).contents;
+  const [withoutMaps] = (await off.readResource({ uri: "ui://widget/home-cards.html" })).contents;
+
+  expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
+  expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
 });

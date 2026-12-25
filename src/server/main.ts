@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { cachedHomes } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
+import { createMaps } from "../maps/geoapify-maps.ts";
 import { createHttpServer } from "./http.ts";
 import { featuresOff, readSettings } from "./settings.ts";
 
 const settings = readSettings();
-const { port, rentCast } = settings;
+const { port, rentCast, maps } = settings;
 const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 
 const widgetJs = await readFile(widgetBundle, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -21,6 +23,12 @@ const widgetHtml = `<!doctype html><html><head><meta charset="utf-8"></head><bod
 // One JSON line per call, so the log can be parsed later without a logging library.
 createHttpServer({
   provider: createRentCastProvider(rentCast),
+  maps: createMaps({
+    ...maps,
+    cacheDir: rentCast.cacheDir,
+    homes: cachedHomes({ cacheDir: rentCast.cacheDir }),
+    log: (entry) => console.log(JSON.stringify(entry)),
+  }),
   widgetHtml,
   log: (entry) => console.log(JSON.stringify(entry)),
 }).listen(port, () => {

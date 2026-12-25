@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import type { Home, SearchResult } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
@@ -16,6 +16,7 @@ const forSale: Home = {
   address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
   location: { lat: 30.30561, lng: -97.69873 },
   photoUrl: null,
+  mapUrl: null,
   matchReasons: [],
 };
 const forRent: Home = {
@@ -28,6 +29,7 @@ const forRent: Home = {
   address: { line: "907 W Annie St, Unit 4", city: "Austin", state: "TX", zip: "78704" },
   location: { lat: 30.24987, lng: -97.76102 },
   photoUrl: null,
+  mapUrl: null,
   matchReasons: [],
 };
 
@@ -98,4 +100,42 @@ test("shows the Match Reasons line only for a Home that has Match Reasons", () =
       .map((item) => item.textContent),
   ).toEqual(["✓ 22 min", "• Gym 1.8 mi"]);
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").queryByRole("list", { name: "Why it matched" })).toBeNull();
+});
+
+const berkmanMap = "https://homes.example.dev/map/4217-Berkman-Dr%2C-Austin%2C-TX-78723";
+const tileOf = (addressText: string) =>
+  screen.getByText(addressText).closest("li")?.querySelector(".tile") as HTMLElement;
+
+test("shows the Home's map on the tile, with a pin at its center", () => {
+  render(<HomeCards result={result([{ ...forSale, mapUrl: berkmanMap }])} />);
+
+  const tile = tileOf("4217 Berkman Dr, Austin, TX 78723");
+  expect(within(tile).getByRole("img", { name: "Map of 4217 Berkman Dr" }).getAttribute("src")).toBe(berkmanMap);
+  expect(tile.querySelector(".pin")).not.toBeNull();
+});
+
+test("with no map URL, the tile shows the street address instead", () => {
+  render(<HomeCards result={result([forRent])} />);
+
+  const tile = tileOf("907 W Annie St, Unit 4, Austin, TX 78704");
+  expect(within(tile).getByText("907 W Annie St, Unit 4")).toBeDefined();
+  expect(within(tile).queryByRole("img")).toBeNull();
+});
+
+test("a map that fails to load falls back to the street address", () => {
+  render(<HomeCards result={result([{ ...forSale, mapUrl: berkmanMap }])} />);
+  const tile = tileOf("4217 Berkman Dr, Austin, TX 78723");
+
+  fireEvent.error(within(tile).getByRole("img"));
+
+  expect(within(tile).queryByRole("img")).toBeNull();
+  expect(within(tile).getByText("4217 Berkman Dr")).toBeDefined();
+});
+
+test("the status tag stays on the tile, and the house icon is gone", () => {
+  render(<HomeCards result={result([{ ...forSale, mapUrl: berkmanMap }, forRent])} />);
+
+  expect(within(tileOf("4217 Berkman Dr, Austin, TX 78723")).getByText("For sale")).toBeDefined();
+  expect(within(tileOf("907 W Annie St, Unit 4, Austin, TX 78704")).getByText("For rent")).toBeDefined();
+  expect(document.querySelector("svg")).toBeNull();
 });

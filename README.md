@@ -37,6 +37,8 @@ The server reads its settings from the environment, or from a `.env` file in the
 | `RENTCAST_API_KEY` | Your RentCast key, from the API dashboard at [app.rentcast.io](https://app.rentcast.io) after signing up for the free plan (50 requests a month, billed past that). | unset: no live requests |
 | `RENTCAST_LIVE` | `on` lets a search fetch a city that isn't cached yet, at one request per listing kind. `off` serves cached cities only. | `off` |
 | `CACHE_DIR` | Where RentCast responses are cached, in a `rentcast` folder. | `.cache/api` |
+| `GEOAPIFY_API_KEY` | Your Geoapify key, from a project at [myprojects.geoapify.com](https://myprojects.geoapify.com) on the free plan (3,000 map credits a day). The server keeps it: the widget never sees it. | unset: no maps |
+| `PUBLIC_URL` | The server's public HTTPS address, your ngrok static domain such as `https://<your-static-domain>`, so the cards can load their maps from it. | unset: no maps |
 | `PORT` | The server's port. | `8000` |
 
 Fill a city's cache once, then keep `RENTCAST_LIVE=off`, so searches cost nothing:
@@ -77,6 +79,9 @@ request). The covered cities are Austin, TX and San Francisco, CA.
    (with the `/mcp` path and no trailing slash).
 4. Ask ChatGPT for homes, for example "Find me a 3 bed in Austin under $600k". The answer shows the app's cards.
 5. After changing the tool's name, description or inputs, refresh the server in ChatGPT's settings so it re-reads them.
+
+With both map settings, each card shows a map of the Home's location, fetched once from Geoapify and kept in
+`CACHE_DIR/geoapify`; without them, or when a map fails to load, the card shows the street address.
 
 The Homes are real RentCast listings from the cache: the 10 most recently seen in the city you name. No other
 filters are applied yet.

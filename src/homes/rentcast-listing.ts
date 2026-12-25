@@ -94,6 +94,7 @@ function toHome(record: z.infer<typeof listing>, status: Status): Home {
     },
     location: { lat: record.latitude, lng: record.longitude },
     photoUrl: null,
+    mapUrl: null,
     matchReasons: [],
   };
 }

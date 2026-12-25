@@ -1,27 +1,37 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createServer as createMcpServer, type ServerInputs } from "./create-server.ts";
 
-/** The app's HTTP server: the MCP endpoint at /mcp, a fresh stateless MCP server per request. */
+const MAP_ROUTE = "/map/";
+
+/**
+ * The app's HTTP server: the MCP endpoint at /mcp, a fresh stateless MCP server per request, and each Home's map
+ * image at /map/<Home id> when maps are on.
+ */
 export function createHttpServer(inputs: ServerInputs): Server {
   const mcp = createMcpHandler(() => createMcpServer(inputs), {
     onerror: (error) => console.error("MCP error:", error),
   });
 
-  // node:http speaks IncomingMessage, the MCP handler speaks web Request and Response: bridge the two.
+  // node:http speaks IncomingMessage, the MCP handler and the map route speak web Request and Response: bridge them.
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-    if (url.pathname !== "/mcp") {
-      res.writeHead(404).end("Not found. The MCP endpoint is /mcp.");
-      return;
-    }
-    // Lets the MCP handler drop its work and streams when the client goes away.
+    // Lets the handlers drop their work and streams when the client goes away.
     const clientGone = new AbortController();
     res.on("close", () => clientGone.abort());
     try {
+      if (url.pathname.startsWith(MAP_ROUTE) && req.method === "GET") {
+        const homeId = decodeURIComponent(url.pathname.slice(MAP_ROUTE.length));
+        await send(res, inputs.maps ? await inputs.maps.serve(homeId) : new Response("Maps are off.", { status: 404 }));
+        return;
+      }
+      if (url.pathname !== "/mcp") {
+        res.writeHead(404).end("Not found. The MCP endpoint is /mcp.");
+        return;
+      }
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       const request = new Request(url, {
         method: req.method ?? "GET",
@@ -31,15 +41,18 @@ export function createHttpServer(inputs: ServerInputs): Server {
         signal: clientGone.signal,
         ...(hasBody ? { body: Readable.toWeb(req) as globalThis.ReadableStream, duplex: "half" } : {}),
       });
-      const response = await mcp.fetch(request);
-      res.writeHead(response.status, Object.fromEntries(response.headers));
-      if (response.body) await pipeline(Readable.fromWeb(response.body as ReadableStream), res);
-      else res.end();
+      await send(res, await mcp.fetch(request));
     } catch (error) {
       if (clientGone.signal.aborted) return;
-      console.error("MCP request failed:", error);
+      console.error("Request failed:", error);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }
   });
+}
+
+async function send(res: ServerResponse, response: Response): Promise<void> {
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  if (response.body) await pipeline(Readable.fromWeb(response.body as ReadableStream), res);
+  else res.end();
 }

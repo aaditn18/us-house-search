@@ -13,6 +13,8 @@ export type Home = {
   address: { line: string; city: string; state: string; zip: string };
   location: { lat: number; lng: number };
   photoUrl: null;
+  /** Where the card loads a map of the Home's location, or null when maps are off. */
+  mapUrl: string | null;
   matchReasons: string[];
 };
 

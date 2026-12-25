@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Home, SearchResult, Status } from "../homes/home.ts";
 
 const statusLabel: Record<Status, string> = { forSale: "For sale", forRent: "For rent" };
@@ -24,15 +25,23 @@ export function HomeCards({ result }: { result: SearchResult }) {
   );
 }
 
-function HomeCard({ home: { status, price, beds, baths, squareFeet, address, matchReasons } }: { home: Home }) {
+function HomeCard({ home: { status, price, beds, baths, squareFeet, address, mapUrl, matchReasons } }: { home: Home }) {
+  // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
+  const [mapFailed, setMapFailed] = useState(false);
+  const showMap = mapUrl !== null && !mapFailed;
   return (
     <li className="card">
-      {/* shortcut: a house icon stands in for the photo, until roadmap #3 shows a map of the Home's location. */}
       <div className="tile">
+        {showMap ? (
+          <>
+            <img src={mapUrl} alt={`Map of ${address.line}`} onError={() => setMapFailed(true)} />
+            {/* The map is centered on the Home, so the pin sits at its center. */}
+            <span className="pin" aria-hidden="true" />
+          </>
+        ) : (
+          <span className="street">{address.line}</span>
+        )}
         <span className={`tag ${status}`}>{statusLabel[status]}</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" />
-        </svg>
       </div>
       <div className="body">
         <p className="price">

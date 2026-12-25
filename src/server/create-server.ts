@@ -5,6 +5,7 @@ import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import type { SearchResult } from "../homes/home.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
+import type { Maps } from "../maps/geoapify-maps.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
@@ -17,6 +18,8 @@ export type ServerInputs = {
   widgetHtml: string;
   /** Receives one entry per search_homes call. */
   log: (entry: SearchLog) => void;
+  /** Map images for the cards, or null when maps are off. */
+  maps: Maps | null;
 };
 
 /** How a search_homes call ended. */
@@ -46,11 +49,19 @@ const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missi
 const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ provider, widgetHtml, log }: ServerInputs): McpServer {
+export function createServer({ provider, widgetHtml, log, maps }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
 
   registerAppResource(server, "Home cards", WIDGET_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{ uri: WIDGET_URI, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml }],
+    contents: [
+      {
+        uri: WIDGET_URI,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: widgetHtml,
+        // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
+        _meta: { ui: { csp: { resourceDomains: maps ? [maps.origin] : [] } } },
+      },
+    ],
   }));
 
   registerAppTool(
@@ -121,7 +132,9 @@ export function createServer({ provider, widgetHtml, log }: ServerInputs): McpSe
             ? "live"
             : "cache";
         Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
-        const shown = parsed.homes.slice(0, SHOWN);
+        // A refresh may have dropped Homes, so their saved maps go too.
+        if (source === "live") await maps?.prune();
+        const shown = parsed.homes.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
         // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
         const sample = [sale, rental].some((one) => !one?.complete);
         const staleDays = source === "stale" ? ageDays : null;
