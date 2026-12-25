@@ -70,6 +70,22 @@ test("search_homes shows the 10 most recently seen Homes, one per property, and 
   expect(summary).toBe("10 of 12 Homes in Austin, TX, newest first.");
 });
 
+test.each([
+  ["named only in the request", { query: "Find me homes in Austin." }],
+  ["written without its state", { query: "homes", city: "Austin" }],
+  ["written in lower case with its state", { query: "homes", city: "austin tx" }],
+])("search_homes finds the covered city when it is %s", async (_, args) => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: args });
+
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    city: "Austin, TX",
+    summary: "10 of 10 Homes in Austin, TX, newest first.",
+  });
+});
+
 test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
   const complete = await connect();
   const sampled = await connect({
@@ -201,7 +217,8 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
 
   expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
-  expect(tools[0]?.inputSchema.properties?.city).toMatchObject({ enum: ["Austin, TX", "San Francisco, CA"] });
+  expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
+  expect(tools[0]?.inputSchema.properties?.city).toMatchObject({ type: "string" });
   expect(tools[0]?._meta).toMatchObject({ ui: { resourceUri: "ui://widget/home-cards.html" } });
 });
 
@@ -231,13 +248,20 @@ test.each([
   expect(JSON.stringify(result.content)).toContain("1 to 500 characters");
 });
 
-test("search_homes rejects a city it does not cover", async () => {
+test.each([
+  ["a city it does not cover", { query: "homes in Austin", city: "Chicago, IL" }],
+  ["both covered cities", { query: "homes in Austin or San Francisco" }],
+])("search_homes asks which covered city the person means when they name %s, and fetches nothing", async (_, args) => {
   const rentCast = fakeRentCast();
   const client = await connect({ listings: await liveProvider(rentCast) });
 
-  const result = await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Chicago, IL" } });
+  const result = await client.callTool({ name: "search_homes", arguments: args });
 
-  expect(result.isError).toBe(true);
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    city: null,
+    summary: "Which city: Austin, TX or San Francisco, CA? Other cities aren't covered yet.",
+  });
   expect(rentCast.requests).toEqual([]);
 });
 

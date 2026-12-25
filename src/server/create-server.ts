@@ -3,13 +3,21 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { SearchResult } from "../homes/home.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
-import { coveredCities, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
+import { type CoveredCity, coveredCities, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 
 const WIDGET_URI = "ui://widget/home-cards.html";
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
-const cityNames = Object.keys(coveredCities) as [keyof typeof coveredCities, ...(keyof typeof coveredCities)[]];
+const cityNames = Object.keys(coveredCities) as CoveredCity[];
+// Each covered city's name as a whole word, in any case, so "Austin", "austin tx" and "Austin, TX" all name Austin, TX.
+const cityPatterns = cityNames.map((name) => ({ name, pattern: new RegExp(`\\b${coveredCities[name].city}\\b`, "i") }));
+
+/** The one covered city the text names, or undefined when it names none or several. */
+function coveredCityIn(text: string): CoveredCity | undefined {
+  const named = cityPatterns.filter(({ pattern }) => pattern.test(text));
+  return named.length === 1 ? named[0]?.name : undefined;
+}
 
 export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
@@ -46,12 +54,16 @@ export function createServer({ listings, widgetHtml, log }: ServerInputs): McpSe
           .max(500, "query must be 1 to 500 characters")
           .describe("The person's request in their own words, such as '3 bed in Austin under $600k'."),
         city: z
-          .enum(cityNames)
+          .string()
+          .max(100, "city must be at most 100 characters")
           .optional()
-          .describe("The covered city the person asked for. Leave out when they named none."),
+          .describe("The city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
       }),
     },
-    async ({ query, city }) => {
+    async (args) => {
+      const { query } = args;
+      // ChatGPT often leaves city out even when the request names one, so the request text is the fallback.
+      const city = coveredCityIn(args.city ?? query);
       const started = performance.now();
       const reply = (result: SearchResult, skipped: number, text = result.summary) => {
         log({
