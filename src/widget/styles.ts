@@ -39,13 +39,16 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   border-radius: 50%; background: var(--accent); border: 3px solid #ffffff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
 }
 .street { padding: 0 16px; text-align: center; font-weight: 600; color: var(--text); }
+.tags { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; }
 .tag {
-  position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--border-radius-sm, 6px);
+  padding: 2px 8px; border-radius: var(--border-radius-sm, 6px);
   font-size: 12px; font-weight: 600; border: 1.5px solid var(--accent);
 }
 .tag.forSale { background: var(--accent); color: #ffffff; }
 /* Outline in teal; the text takes the host text colour, since teal on a dark surface is below 4.5:1 contrast. */
 .tag.forRent { background: var(--surface); color: var(--text); }
+/* Small and gray, so it reads as a note on the card rather than a second Status. */
+.tag.similar { background: var(--surface); color: var(--muted); border-color: var(--muted); font-weight: 500; }
 .body { padding: 10px 12px 12px; }
 .body p { margin: 0; }
 .price { font-size: 18px; font-weight: 700; }

@@ -21,13 +21,12 @@ import {
   type SquareFeet,
   type WidgetHomes,
 } from "../homes/home.ts";
-import { matchHomes } from "../homes/match-homes.ts";
+import { matchHomes, PLACES } from "../homes/match-homes.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
-const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
 
 // Told to the model with every result, so its reply stays short and never contradicts the cards (FOLLOWUPS row 13).
@@ -206,9 +205,9 @@ function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): C
 }
 
 function toRef(home: Home, index: number): HomeRef {
-  const { status, id, address, price, beds, baths, squareFeet, matchReasons } = home;
+  const { status, id, address, price, beds, baths, squareFeet, matchReasons, similar } = home;
   const line = `${address.line}, ${address.city}, ${address.state} ${address.zip}`;
-  return { position: index + 1, status, id, address: line, price, beds, baths, squareFeet, matchReasons };
+  return { position: index + 1, status, id, address: line, price, beds, baths, squareFeet, matchReasons, similar };
 }
 
 // ChatGPT's anonymized ids, as OpenAI's Apps SDK reference names them; feature 4's per-chat memory will key on both.
@@ -220,15 +219,31 @@ function idsSent(meta: Record<string, unknown> | undefined): SearchLog["ids"] {
 type Coverage = { checked: number; listings: number; allLoaded: boolean; complete: boolean };
 
 /** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
-function countLine(place: string, matches: number, coverage: Coverage, staleDays: number | null): string {
-  const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"} in ${place}`;
+function countLine(
+  city: string,
+  place: string,
+  { matches, similar }: { matches: number; similar: number },
+  coverage: Coverage,
+  staleDays: number | null,
+): string {
   const checked = count.format(coverage.checked);
+  const stale = staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
+  const fill = (where: string) =>
+    similar === 0 ? "" : ` ${count.format(similar)} similar ${similar === 1 ? "home" : "homes"}${where}:`;
+  // The checked Homes are the city's, so a line that counts them names the city even when ZIPs narrow the place.
+  if (matches === 0 && coverage.complete) return `No homes meet all your criteria.${fill(` in ${place}`)}${stale}`;
+  if (matches === 0)
+    return `None of the ${checked} ${city} homes we checked meet all your criteria.${fill("")}${stale}`;
+  if (matches < PLACES) {
+    const meet = matches === 1 ? "meets" : "meet";
+    return `${count.format(matches)} of the ${checked} ${city} homes we checked ${meet} all your criteria.${fill("")}${stale}`;
+  }
+  const found = `${count.format(matches)} matches in ${place}`;
   const from = coverage.complete
     ? `from all ${checked} of the city's listings`
     : coverage.allLoaded
       ? `from ${checked} of the city's ${count.format(coverage.listings)} listings`
       : `from ${checked} of the city's listings (only part of them is loaded)`;
-  const stale = staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
   return `${found}, ${from}.${stale}`;
 }
 
@@ -262,6 +277,8 @@ export type SearchLog = {
   homes: number;
   /** Every Match, shown or not. */
   matches: number;
+  /** Similar Homes shown. */
+  similar: number;
   /** Whether ChatGPT sent its anonymized user and conversation ids with the call: never their values. */
   ids: { user: boolean; conversation: boolean };
   /** The names of the request's _meta keys, never their values, so the ids' absence can be told from a renaming. */
@@ -365,6 +382,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         requestsUsed: null,
         homes: 0,
         matches: 0,
+        similar: 0,
         ids: idsSent(ctx.mcpReq._meta),
         metaKeys: Object.keys(ctx.mcpReq._meta ?? {}).sort(),
         skipped: 0,
@@ -383,7 +401,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           text = result.summary,
           homes: Home[] = [],
         ) => {
-          Object.assign(entry, { outcome, homes: homes.length, matches: result.matches });
+          Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
           const widget: WidgetHomes = { homes };
           return {
             content: [{ type: "text" as const, text }],
@@ -391,7 +409,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
             _meta: widget,
           };
         };
-        const nothing = { chips: [], matches: 0, checked: 0, sample: false, staleDays: null };
+        const nothing = { chips: [], matches: 0, similar: 0, checked: 0, sample: false, staleDays: null };
 
         if (named && !city) {
           entry.outcome = "uncoveredCity";
@@ -433,8 +451,11 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         if (served.some((one) => one.source === "live")) {
           await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
         }
-        const { matches } = matchHomes(parsed.homes, criteria);
-        const shown = matches.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
+        const { matches, similar } = matchHomes(parsed.homes, criteria);
+        const shown = [...matches.slice(0, PLACES), ...similar].map((home) => ({
+          ...home,
+          mapUrl: maps?.urlFor(home.id) ?? null,
+        }));
         const staleDays = source === "stale" ? ageDays : null;
         const coverage = {
           checked: parsed.homes.length,
@@ -445,13 +466,14 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         };
         // ZIPs narrow the place, so the line names them instead of the city.
         const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;
-        const summary = countLine(place, matches.length, coverage, staleDays);
+        const counts = { matches: matches.length, similar: similar.length };
+        const summary = countLine(city, place, counts, coverage, staleDays);
         const result = {
           city,
           criteria,
           chips: chipsFor(criteria, uncheckedRequests),
           summary,
-          matches: matches.length,
+          ...counts,
           checked: coverage.checked,
           sample: !coverage.complete,
           staleDays,

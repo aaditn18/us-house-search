@@ -1,39 +1,119 @@
-import { type Criteria, type Criterion, criteriaOf, statusLabels } from "./criteria.ts";
+import { type Criteria, type Criterion, criteriaOf, type Miss, similarLimits, statusLabels } from "./criteria.ts";
 import type { Home } from "./home.ts";
 
 // Vision end-state 4: at most two "why it matched" bullets per Home Card.
 const MATCH_REASONS = 2;
 
-/** What matching found: every Match (GLOSSARY.md), most nice-to-haves met first, then newest listed. */
-export type Matched = { matches: Home[] };
+/** How many Homes a search shows: Matches first, then Similar Homes to fill the rest. */
+export const PLACES = 10;
 
-/** Matches Homes against a search's Criteria. Pure: the caller decides how many to show. */
-export function matchHomes(homes: Home[], criteria: Criteria): Matched {
+/**
+ * What matching found: every Match (GLOSSARY.md), most nice-to-haves met first, then newest listed; and the Similar
+ * Homes that fill the places the Matches leave.
+ */
+export type Matched = { matches: Home[]; similar: Home[] };
+
+/** Matches Homes against a search's Criteria, and finds Similar Homes for the places left. Pure. */
+export function matchHomes(homes: Home[], criteria: Criteria, places = PLACES): Matched {
   const list = criteriaOf(criteria);
   const landAsked = criteria.propertyTypes?.types.includes("land") ?? false;
+  const considered = homes.filter((home) => landAsked || !isLandLike(home));
   const musts = list.filter(({ priority }) => priority === "must");
   // A wish is a nice-to-have on its need's fact, so it ranks like any other.
   const wishes = list.flatMap(({ wish }) => (wish ? [wish] : []));
   const nices = [...list.filter(({ priority }) => priority === "nice"), ...wishes];
   // Nice-to-haves never exclude a Home; they only rank the Matches.
-  const matches = homes.filter((home) => (landAsked || !isLandLike(home)) && musts.every(({ meets }) => meets(home)));
+  const isMatch = (home: Home) => musts.every(({ meets }) => meets(home));
+  const matches = considered.filter(isMatch);
   const niceMet = new Map(matches.map((home) => [home.id, nices.filter(({ meets }) => meets(home)).length]));
   const ranked = matches.sort(
     (a, b) => (niceMet.get(b.id) ?? 0) - (niceMet.get(a.id) ?? 0) || listedTime(b) - listedTime(a),
   );
-  return { matches: ranked.map((home) => ({ ...home, matchReasons: matchReasons(home, list, criteria) })) };
+  const similar = similarHomes(
+    considered.filter((home) => !isMatch(home)),
+    musts,
+    criteria,
+    places - ranked.length,
+  );
+  return {
+    matches: ranked.map((home) => ({ ...home, matchReasons: matchReasons(home, list, criteria) })),
+    similar: similar.map(({ home, misses }) => ({
+      ...home,
+      similar: true,
+      matchReasons: similarReasons(home, list, misses, criteria),
+    })),
+  };
+}
+
+/** A Home that misses some must-haves, with each miss and the Criterion it misses, in Criteria order. */
+type Candidate = { home: Home; misses: (Miss & { of: Criterion })[] };
+
+// Homes near the search (spec #22): city, must-have ZIPs and Status always met, at least half the other must-haves met,
+// never far over the maximum price. Step 1 takes near misses of one must-have, in turns across the must-haves missed;
+// step 2 the rest, fewest and smallest misses first. Unknown-only misses come after known ones of the same rank.
+function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, places: number): Candidate[] {
+  if (places <= 0) return [];
+  const fixed = musts.filter(({ miss }) => miss === undefined);
+  const missable = musts.flatMap((criterion) => (criterion.miss ? [{ criterion, miss: criterion.miss }] : []));
+  const leastMet = Math.floor(missable.length * similarLimits.metShare);
+  const { price } = criteria;
+  const cap = price?.priority === "must" && price.max !== undefined ? price.max * (1 + similarLimits.priceCap) : null;
+  const candidates = rest
+    .filter((home) => fixed.every(({ meets }) => meets(home)) && (cap === null || home.price.dollars <= cap))
+    .map(
+      (home): Candidate => ({
+        home,
+        misses: missable.flatMap(({ criterion, miss }) => {
+          const missed = miss(home);
+          return missed ? [{ ...missed, of: criterion }] : [];
+        }),
+      }),
+    )
+    .filter(({ misses }) => misses.length > 0 && missable.length - misses.length >= leastMet);
+
+  const unknownOnly = ({ misses }: Candidate) => misses.every(({ words }) => words === null);
+  const summed = ({ misses }: Candidate) => misses.reduce((sum, { share }) => sum + share, 0);
+  const byRank = (a: Candidate, b: Candidate) =>
+    Number(unknownOnly(a)) - Number(unknownOnly(b)) || summed(a) - summed(b) || listedTime(b.home) - listedTime(a.home);
+
+  const isNear = ({ misses }: Candidate) => misses.length === 1 && misses[0]?.near === true;
+  // Step 1: one queue per must-have missed, in Criteria order, each smallest miss first; then one from each in turn.
+  const queues = missable
+    .map(({ criterion }) => candidates.filter((one) => isNear(one) && one.misses[0]?.of === criterion).sort(byRank))
+    .filter((queue) => queue.length > 0);
+  const stepOne: Candidate[] = [];
+  for (let turn = 0; queues.some((queue) => turn < queue.length); turn++) {
+    for (const queue of queues) {
+      const next = queue[turn];
+      if (next) stepOne.push(next);
+    }
+  }
+  const stepTwo = candidates
+    .filter((one) => !isNear(one))
+    .sort((a, b) => a.misses.length - b.misses.length || byRank(a, b));
+  return [...stepOne, ...stepTwo].slice(0, places);
+}
+
+// A Similar Home names its first met criterion and its first known miss ("✗ 2 bd, 3+ wanted"); unknown facts are never
+// named.
+function similarReasons(home: Home, list: Criterion[], misses: Candidate["misses"], criteria: Criteria): string[] {
+  const [firstMet] = matchReasons(home, list, criteria, false);
+  const firstMiss = misses.find(({ words }) => words !== null)?.words;
+  const reasons = [...(firstMet ? [firstMet] : []), ...(firstMiss ? [`✗ ${firstMiss}`] : [])];
+  return reasons.length > 0 ? reasons : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
 }
 
 // Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond
 // city, ZIP and Status that the Home meets, those. A met wish names itself in its need's place ("✓ 4 bd").
-function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
+function matchReasons(home: Home, list: Criterion[], criteria: Criteria, fallback = true): string[] {
   const met = (priority: Criterion["priority"], mark: string) =>
     list.flatMap((criterion) => {
       const { reason } = criterion.wish?.meets(home) ? criterion.wish : criterion;
       return reason && criterion.priority === priority && criterion.meets(home) ? [`${mark} ${reason(home)}`] : [];
     });
   const reasons = [...met("must", "✓"), ...met("nice", "•")];
-  return reasons.length > 0 ? reasons.slice(0, MATCH_REASONS) : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
+  if (reasons.length > 0 || !fallback) return reasons.slice(0, MATCH_REASONS);
+  return [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
 }
 
 // With none of the facts a building has, a Home is most likely a bare lot, whatever its listing says.
