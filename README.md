@@ -67,8 +67,10 @@ request). The covered cities are Austin, TX and San Francisco, CA.
    ```
 
    A change to the widget (`src/widget/`) rebuilds it on save, and the server serves the new build on its next
-   request, with no restart. While the widget has a syntax error, esbuild prints it and requests fail until the next
-   good save. Ctrl-C stops the watcher and the server together. The script needs a POSIX shell (macOS or Linux).
+   request, with no restart and no Refresh in ChatGPT: the first search after a rebuild may still show the previous
+   widget, and the next one shows the new build. While the widget has a syntax error, esbuild prints it and requests
+   fail until the next good save. Ctrl-C stops the watcher and the server together. The script needs a POSIX shell
+   (macOS or Linux).
 2. In another terminal, open a tunnel on your free [ngrok](https://ngrok.com) static domain:
 
    ```bash
