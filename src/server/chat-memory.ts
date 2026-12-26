@@ -4,6 +4,12 @@ import type { Criteria } from "../homes/criteria.ts";
 /** How long a chat's memory lasts after its last search. */
 export const CHAT_MEMORY_HOURS = 24;
 
+/** ChatGPT's anonymized ids for one person and one of their chats, null when a call doesn't send one. */
+export type ChatIds = { user: string | null; conversation: string | null };
+
+/** One search as the memory compares them: the request and its Criteria, whatever mismatchReason came with it. */
+export type Search = { query: string; criteria: Criteria };
+
 /** One chat's memory, as one call sees it. */
 export type Chat = {
   /** Whether the chat had searched before, within the memory's lifetime. */
@@ -11,9 +17,9 @@ export type Chat = {
   /** The chat's latest accepted Criteria, or null before its first. */
   last: Criteria | null;
   /** Whether this exact search was rejected before in this chat. */
-  rejectedBefore: (search: unknown) => boolean;
+  rejectedBefore: (search: Search) => boolean;
   /** Remembers this search as rejected, so its exact repeat is accepted. */
-  reject: (search: unknown) => void;
+  reject: (search: Search) => void;
   /** Remembers the Criteria as the chat's latest accepted. */
   accept: (criteria: Criteria) => void;
 };
@@ -23,7 +29,7 @@ export type ChatMemory = {
    * The chat these ids name, which lasts another 24 hours from now: null without both ids, so a call that lacks one
    * gets no memory. Ids and searches are kept only as hashes, and nothing leaves the process.
    */
-  chat: (ids: { user: string | null; conversation: string | null }) => Chat | null;
+  chat: (ids: ChatIds) => Chat | null;
 };
 
 type Stored = { last: Criteria | null; rejected: Set<string>; searchedAt: number };

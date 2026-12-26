@@ -35,7 +35,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
-import type { ChatMemory } from "./chat-memory.ts";
+import type { ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
 
@@ -221,7 +221,7 @@ function toRef(home: Home, index: number): HomeRef {
 }
 
 // ChatGPT's anonymized ids, as OpenAI's Apps SDK reference names them, which the per-chat memory keys on.
-function idsOf(meta: Record<string, unknown> | undefined): { user: string | null; conversation: string | null } {
+function idsOf(meta: Record<string, unknown> | undefined): ChatIds {
   const text = (key: string) => {
     const value = meta?.[key];
     return typeof value === "string" && value !== "" ? value : null;
@@ -371,8 +371,9 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
       description: [
         "Find US homes matching what the person asks for. Turn their request into criteria and uncheckedRequests, and",
         "pass the criteria and uncheckedRequests every time, even when they only refine the last search: a refinement",
-        "('drop the condos', 'make the garage a must') resends the last criteria with only that change. For 'cheaper',",
-        "resend the last criteria with price.max set to the last result's cheaperMax for that Status. Each result says",
+        "('drop the condos', 'make the townhouse a must') resends the last criteria with only that change. For",
+        "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status (after",
+        "a search of both Statuses, use the one the person means, or ask). Each result says",
         "what changed since the chat's last search: say it in your reply, such as 'max price $600k → $540k'. Status is",
         "either unless the words say for sale or for rent; a price needs one Status ('$2,500 a month' means for rent).",
         "Beds, baths and squareFeet are ranges, read as the person says them: a bare number is exact ('1 bed' is",
@@ -447,8 +448,6 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
         skipped: 0,
         skippedFields: [],
       };
-      const chat = memory.chat(idsOf(ctx.mcpReq._meta));
-      if (chat) entry.chatKnown = chat.known;
       try {
         const { query } = args;
         const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
@@ -491,8 +490,12 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
-        // An exact repeat of a search this chat had rejected is accepted, so no search is rejected twice.
-        const search = [query, criteria, args.mismatchReason ?? null];
+        // Opened only once there is a search, so a call that only asks for a city doesn't keep the chat alive.
+        const chat = memory.chat(idsOf(ctx.mcpReq._meta));
+        if (chat) entry.chatKnown = chat.known;
+        // An exact repeat of a query and Criteria this chat had rejected is accepted, with or without a reason, so
+        // no search is rejected twice.
+        const search = { query, criteria };
         const repeated = chat?.rejectedBefore(search) ?? false;
         // The query check: the Criteria must agree with the prices and bed counts the request states, unless ChatGPT
         // says why they differ on purpose. With a reason it still runs, only so the log can say which field differed.
@@ -534,7 +537,8 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
-          return reply(unavailable ? "unavailable" : "notCached", { city, criteria, summary, ...nothing, change });
+          const result = { city, criteria, summary, ...nothing, change };
+          return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
         }
 
         const parsed = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });

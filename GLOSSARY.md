@@ -73,8 +73,13 @@ _Avoid_: override, excuse
 
 **Refinement**:
 A follow-up in the same chat, such as "cheaper" or "drop the condos", that changes only part of the last search's
-**Criteria**; the result says what changed, such as "Under $600k → Under $540k".
+**Criteria**; the result gives its **Change**.
 _Avoid_: follow-up search, edit, re-search
+
+**Change**:
+What a **Refinement** did to the last search's **Criteria**, in the chips' words: what was added, removed or changed,
+such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".
+_Avoid_: diff, delta
 
 **Chat Memory**:
 What the app keeps for one chat of one person: its latest accepted **Criteria** and the searches the **Query Check**

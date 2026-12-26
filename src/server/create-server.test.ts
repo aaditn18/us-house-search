@@ -1817,10 +1817,15 @@ const HOUR = 60 * 60 * 1000;
 async function connectWithClock(logged: LogEntry[] = []) {
   const clock = { now: Date.parse("2026-12-26T09:00:00.000Z") };
   const client = await connect({ logged, memory: createChatMemory(() => clock.now) });
-  const search = async (meta: Record<string, unknown>, query: string, criteria: Record<string, unknown>) => {
+  const search = async (
+    meta: Record<string, unknown>,
+    query: string,
+    criteria: Record<string, unknown>,
+    mismatchReason?: string,
+  ) => {
     const result = await client.callTool({
       name: "search_homes",
-      arguments: { query, criteria: austinWith(criteria) },
+      arguments: { query, criteria: austinWith(criteria), ...(mismatchReason ? { mismatchReason } : {}) },
       _meta: meta,
     });
     const text = (result.content as { text: string }[])[0]?.text ?? "";
@@ -1888,6 +1893,8 @@ test("two people, or two chats of one person, never see each other's memory, and
   expect(JSON.stringify(logged)).not.toContain("600000");
   expect(JSON.stringify(logged)).not.toContain("Under $600k");
   expect(JSON.stringify(logged)).not.toContain("user-7f3a");
+  expect(JSON.stringify(logged)).not.toContain("chat-91c2");
+  expect(JSON.stringify(logged)).not.toContain("homes under");
 });
 
 test("a chat's memory lasts 24 hours after its last search, then expires", async () => {
@@ -1897,11 +1904,15 @@ test("a chat's memory lasts 24 hours after its last search, then expires", async
   await search(alex, "homes in Austin", { status: "either" });
   clock.now += 23 * HOUR;
   const nextMorning = await search(alex, "homes in Austin", { status: "either" });
-  // 24 hours after that second search, so the memory is gone.
+  // 46 hours after the first search but 23 after the last, so the memory is still there.
+  clock.now += 23 * HOUR;
+  const stillKnown = await search(alex, "homes in Austin", { status: "either" });
+  // 24 hours after that last search, so the memory is gone.
   clock.now += 24 * HOUR;
   const dayAfter = await search(alex, "homes in Austin", { status: "either" });
 
   expect(nextMorning.change).toEqual({ added: [], removed: [], changed: [] });
+  expect(stillKnown.change).toEqual({ added: [], removed: [], changed: [] });
   expect(dayAfter.change).toBeNull();
 });
 
@@ -1958,7 +1969,7 @@ test.each([
     expect((result.structuredContent as { cheaperMax: unknown }).cheaperMax).toEqual(cheaper);
     const { tools } = await client.listTools();
     expect(tools[0]?.description).toContain(
-      "For 'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status",
+      "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status",
     );
   },
 );
@@ -1977,4 +1988,51 @@ test("a ZIP that was only a bonus becoming a must-have reads as one change, not 
   });
 
   expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Nice: 78704", to: "78704" }] });
+});
+
+test.each([
+  [
+    "a reason that disagrees with the price, sent twice",
+    [{ reason: "limitRemoved" }, { reason: "limitRemoved" }],
+    [true, false],
+  ],
+  ["the same search sent again with a reason added", [{}, { reason: "limitRemoved" }], [true, false]],
+])("%s is rejected only once in a chat", async (_, calls, rejected) => {
+  const { search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+  const criteria = { status: "forSale", price: { max: 450000, priority: "must" } };
+
+  const results = [];
+  for (const { reason } of calls as { reason?: string }[]) {
+    const { result } = await search(alex, "forget the $600k limit", criteria, reason);
+    results.push(result.isError ?? false);
+  }
+
+  expect(results).toEqual(rejected);
+});
+
+test("a refinement to a city that isn't cached still says what changed", async () => {
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    fetch: fakeRentCast().fetch,
+    apiKey: "test-key",
+    live: false,
+  });
+  const client = await connect({ provider, memory: createChatMemory() });
+  const call = (status: string) =>
+    client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in San Francisco", criteria: { city: "San Francisco, CA", status } },
+      _meta: chat("user-7f3a", "chat-91c2"),
+    });
+
+  await call("either");
+  const result = await call("forRent");
+
+  expect(result.content).toEqual([
+    {
+      type: "text",
+      text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale or rent → For rent.",
+    },
+  ]);
 });
