@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import type { Dollars, Home, HomeId, SearchResult, SquareFeet } from "../homes/home.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
 
 afterEach(cleanup);
@@ -10,7 +10,7 @@ const forSale: Home = {
   id: "4217-Berkman-Dr,-Austin,-TX-78723" as HomeId,
   status: "forSale",
   propertyType: "singleFamily",
-  listedDate: "2026-11-02T00:00:00.000Z",
+  listedDate: "2026-11-02T00:00:00.000Z" as IsoDateTime,
   price: { dollars: 579000 as Dollars, per: "total" },
   beds: 3,
   baths: 2,
@@ -25,7 +25,7 @@ const forRent: Home = {
   id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704" as HomeId,
   status: "forRent",
   propertyType: "apartment",
-  listedDate: "2026-12-10T00:00:00.000Z",
+  listedDate: "2026-12-10T00:00:00.000Z" as IsoDateTime,
   price: { dollars: 1450 as Dollars, per: "month" },
   beds: 1,
   baths: 1,

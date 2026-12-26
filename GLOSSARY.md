@@ -16,6 +16,11 @@ _Avoid_: ad, posting
 Where a **Home** stands on the market: for sale, for rent, sold or off-market.
 _Avoid_: state, listing status
 
+**Property Type**:
+What kind of building a **Home** is, or whether it is land: single-family, condo, townhouse, multi-family,
+apartment, manufactured or land.
+_Avoid_: home type, kind, building type
+
 **Home Card**:
 The compact view of one **Home** in the results: photo or map, **Status** tag, price, beds, baths, square feet,
 address, its **Match Reasons** and one button to open the home's full details.

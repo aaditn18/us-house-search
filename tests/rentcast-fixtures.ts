@@ -13,6 +13,7 @@ export const listings = { forSale: await fixture("austin-sale.json"), forRent: a
 /**
  * Real Austin records copied from the cached Snapshots of 2026-12-25: three per property type (land: two with no
  * beds, baths or square feet, one with some), with listing agent, office and builder contact details removed.
+ * No cached record lacks a listed date, and none but land lacks beds, so tests cover those gaps by editing a copy.
  */
 export const realAustin = {
   forSale: await fixture("austin-real-sale.json"),

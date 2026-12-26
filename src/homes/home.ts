@@ -11,18 +11,20 @@ type Branded<T, Name extends string> = T & { readonly [brand]: Name };
 
 /** A Home's provider id, such as RentCast's "4217-Berkman-Dr,-Austin,-TX-78723". */
 export type HomeId = Branded<string, "HomeId">;
-/** An amount in whole US dollars. */
+/** An amount in US dollars. */
 export type Dollars = Branded<number, "Dollars">;
 /** An area in square feet. */
 export type SquareFeet = Branded<number, "SquareFeet">;
+/** A date and time in ISO 8601 form, such as "2026-11-02T00:00:00.000Z". */
+export type IsoDateTime = Branded<string, "IsoDateTime">;
 
 /** One property the app shows in results (GLOSSARY.md: Home). A null fact is unknown, never guessed. */
 export type Home = {
   id: HomeId;
   status: Status;
   propertyType: PropertyType | null;
-  /** When the Listing was first listed, as an ISO date-time. */
-  listedDate: string | null;
+  /** When the Listing was first listed. */
+  listedDate: IsoDateTime | null;
   /** A sale price in total, or a rent per month. */
   price: { dollars: Dollars; per: "total" | "month" };
   beds: number | null;

@@ -23,8 +23,9 @@ conversation ids), in memory only, for 24 hours after the chat's last search.
 
 - We cannot unit-test how ChatGPT fills the Criteria, only how code checks and matches what it sends. Checking the
   Criteria against `query` in code, and a set of test prompts with expected Criteria, cover that gap. The check can
-  be wrong ("I make $120k" is not a price), so after one rejection ChatGPT may resend with a `mismatchReason` from a fixed list (income, monthly
-  payment, other cost, limit removed, approximate, other; never free text), which the server accepts and logs: the
+  be wrong ("I make $120k" is not a price), so after one rejection ChatGPT may resend with a `mismatchReason` from
+  a fixed list (income, monthly payment, other cost, limit removed, approximate, other; never free text), which the
+  server accepts and logs: the
   check corrects the model, it never blocks the person.
 - Anything that fits no Criterion field is an **Unchecked Request**, returned in a list of its own and shown as a
   "Can't check" chip, so nothing the person asked for is silently dropped.

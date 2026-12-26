@@ -328,6 +328,7 @@ test.each([
 test.each([
   ["a property type RentCast added later", { propertyType: "Houseboat" }, { propertyType: null }],
   ["no property type", { propertyType: undefined }, { propertyType: null }],
+  ["a property type that isn't text", { propertyType: 7 }, { propertyType: null }],
   ["no listed date", { listedDate: undefined }, { listedDate: null }],
   ["an unreadable listed date", { listedDate: "soon" }, { listedDate: null }],
 ])("a listing with %s is still returned, with that fact unknown", async (_, change, unknown) => {
