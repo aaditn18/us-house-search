@@ -94,7 +94,17 @@ export type SearchResult = {
   uncheckedRequests: string[];
   /** The Criteria and Unchecked Requests as the card's chips show them. */
   chips: Chip[];
+  /**
+   * The Results Panel's title, written by code from the must-haves in the chips' words, such as "3+ bed homes for sale
+   * in Austin, TX under $600k"; null when no covered city was named.
+   */
+  title: string | null;
   summary: string;
+  /**
+   * The note under the Results Panel's grid: how much of the city was checked, and the stale notice when prices are
+   * past their expiry, such as "From 1,000 of Austin's 9,612 listings."; null when no Homes were checked.
+   */
+  note: string | null;
   homes: HomeRef[];
   /** Every Match, of which homes are the first shown. */
   matches: number;

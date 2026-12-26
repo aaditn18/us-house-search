@@ -102,7 +102,11 @@ function searchResult(
 ): ToolResult {
   const structuredContent: Partial<SearchResult> = {
     query: "3 bed in Austin",
+    title: "3 bed homes for sale in Austin, TX",
     summary,
+    note: "From all 2 of Austin's listings.",
+    matches: homes.filter(({ similar }) => !similar).length,
+    similar: homes.filter(({ similar }) => similar).length,
     chips: [],
     homes: [],
     updatedDaysAgo: null,
@@ -181,6 +185,7 @@ test("in the side panel, the Results Panel shows every Match and Similar Home th
   // The test Homes have no Match Reasons, so the Homes list's items are exactly its cards.
   expect(within(within(panel).getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(3);
   expect(within(panel).getByText("Similar")).toBeTruthy();
+  expect(within(panel).getByText("2 matches · 1 similar")).toBeTruthy();
 });
 
 test("when a newer search takes the side panel, this one shows its carousel in the chat", async () => {

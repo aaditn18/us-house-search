@@ -13,6 +13,7 @@ import {
   orList,
   type Priority,
   type Range,
+  titleFor,
 } from "../homes/criteria.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
 import {
@@ -43,14 +44,16 @@ import type { ChatIds, ChatMemory } from "./chat-memory.ts";
 const count = new Intl.NumberFormat("en-US");
 
 // Told to the model with every result, so its reply stays short and never contradicts the cards (spec #22; FOLLOWUPS
-// rows 13 and 25). The next step is a question unless the headline already suggests a change.
+// rows 13 and 25). The next step is a question unless the headline already suggests a change. The person learns both
+// ways to refine: in the Results Panel, or by talking (spec #49).
 const replyRule = (headline: Headline) =>
   "Reply in at most three sentences: what was found, what couldn't be checked, and what changed or how you read" +
   " vague words; the headline; " +
   (headline.suggestsChange
     ? "no question of your own: the headline already suggests a change."
     : "one next step as a question.") +
-  " Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
+  " Say the Homes and chips are in the panel, where the person can edit the chips, or they can just tell you what to" +
+  " change. Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
   " reference only when the person asks about that Home; never describe who an area suits or call it safe.";
 
 // How ChatGPT picks the one Status of a search (ADR 0005); the query check rejects a price that contradicts it.
@@ -254,6 +257,27 @@ function changeWords(change: Change | null): string {
 
 type Coverage = { checked: number; listings: number; complete: boolean };
 
+// Said wherever a result's prices are past their expiry: in the count line, and in the note under the panel's grid.
+const staleNotice = (staleDays: number | null) =>
+  staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
+
+/**
+ * The note under the Results Panel's grid, such as "From 1,000 of Austin's 9,612 listings.": the part of the count
+ * line beyond the count, now that the count sits beside the title (roadmap #15).
+ */
+function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number | null): string {
+  const from = coveredFrom(coverage, `${city.split(",")[0]}'s`);
+  return `${from.charAt(0).toUpperCase()}${from.slice(1)}.${staleNotice(staleDays)}`;
+}
+
+// "from all 18 of the city's listings", or "from 1,000 of Austin's 9,612 listings" for a Sample: one wording for the
+// model's count line and the panel's note, so the two never describe a search differently.
+function coveredFrom({ checked, listings, complete }: Coverage, owner: string): string {
+  return complete
+    ? `from all ${count.format(checked)} of ${owner} listings`
+    : `from ${count.format(checked)} of ${owner} ${count.format(listings)} listings`;
+}
+
 /** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
 function countLine(
   city: string,
@@ -263,7 +287,7 @@ function countLine(
   staleDays: number | null,
 ): string {
   const checked = count.format(coverage.checked);
-  const stale = staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
+  const stale = staleNotice(staleDays);
   const fill = (where: string) =>
     similar === 0 ? "" : ` ${count.format(similar)} similar ${similar === 1 ? "home" : "homes"}${where}:`;
   // The stale notice comes first, so "N similar homes:" still introduces the cards. The checked Homes are the city's, so a line that counts them names the city even when ZIPs narrow the place.
@@ -275,10 +299,7 @@ function countLine(
     return `${count.format(matches)} of the ${checked} ${city} homes we checked ${meet} all your criteria.${stale}${fill("")}`;
   }
   const found = `${count.format(matches)} matches in ${place}`;
-  const from = coverage.complete
-    ? `from all ${checked} of the city's listings`
-    : `from ${checked} of the city's ${count.format(coverage.listings)} listings`;
-  return `${found}, ${from}.${stale}`;
+  return `${found}, ${coveredFrom(coverage, "the city's")}.${stale}`;
 }
 
 export type ServerInputs = {
@@ -482,6 +503,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         };
         const nothing = {
           chips: [],
+          title: null,
+          note: null,
           matches: 0,
           similar: 0,
           checked: 0,
@@ -545,7 +568,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
           // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
-          const result = { city, criteria, summary, ...nothing, chips: chipsFor(criteria, uncheckedRequests), change };
+          const chips = chipsFor(criteria, uncheckedRequests);
+          const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
           return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
         }
 
@@ -576,7 +600,9 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           city,
           criteria,
           chips: chipsFor(criteria, uncheckedRequests),
+          title: titleFor(criteria),
           summary,
+          note: coverageNote(city, coverage, staleDays),
           ...counts,
           checked: coverage.checked,
           sample: !coverage.complete,

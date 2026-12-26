@@ -12,22 +12,32 @@ export const css = `
 }
 body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--text); }
 .home-cards { padding: 4px 0; }
-/* The Results Panel fills ChatGPT's side panel; its two-column grid of cards wraps to one column when narrow. */
-.home-cards.panel { padding: 16px 20px; }
+/* The Results Panel fills ChatGPT's side panel, laid out as the vision's side panel mockup. */
+.home-cards.panel { padding: 20px 24px; }
+.heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
+.title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
+.count { margin: 0; flex: none; font-size: 14px; color: var(--muted); }
+/* Two columns of wide cards at the panel's width (832px in the spike), one column below about 700px. */
 .grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
   margin: 0; padding: 0; list-style: none;
 }
-.count { margin: 0 0 8px; font-weight: 600; }
+@media (max-width: 699px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.note { margin: 14px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.summary { margin: 0 0 8px; font-weight: 600; }
 .updated { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
-/* Must-haves are filled. In dark mode the text is the light tint, since the accent on #123437 is too hard to read. */
+.panel .chips { gap: 8px; margin-bottom: 16px; }
+/* Must-haves are outlined in teal on the tint. In dark mode the text is the light tint, since the accent on #123437 is
+   too hard to read. */
 .chip {
-  padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid transparent;
+  padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--accent);
   background: var(--tint); color: light-dark(#0F6E78, #DDF0F1);
 }
-/* Nice-to-haves are outlined, and Unchecked Requests dashed gray; their labels say so too, so color is never needed. */
-.chip.nice { background: transparent; border-color: var(--accent); color: var(--text); }
+.panel .chip { padding: 5px 12px; font-size: 14px; }
+/* Nice-to-haves are outlined in gray, and Unchecked Requests dashed gray; their labels say so too, so color is never
+   needed. */
+.chip.nice { background: transparent; border-color: light-dark(#b9c1c2, #4d5658); color: var(--text); }
 .chip.unchecked { background: transparent; border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; }
 .carousel {
   display: flex; gap: 12px; margin: 0; padding: 0 0 8px; list-style: none;
@@ -64,7 +74,17 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .price { font-size: 18px; font-weight: 700; }
 .body .facts { margin-top: 2px; font-size: 13px; }
 .body .address { margin-top: 2px; font-size: 13px; color: var(--muted); }
+/* In the panel a card is wide: its map on the left, its facts on the right. */
+.grid .card { display: grid; grid-template-columns: 42% minmax(0, 1fr); }
+.grid .tile { height: auto; min-height: 168px; }
+/* The tile is narrow in two columns, so its Status and match tags stack instead of breaking mid-word. */
+.grid .tags { flex-direction: column; align-items: flex-start; }
+.tag { white-space: nowrap; }
+.grid .body { padding: 14px 16px; }
+.grid .price { font-size: 22px; }
+.grid .body .facts, .grid .body .address { margin-top: 4px; font-size: 14px; }
 /* One Criterion per line, so a long list wraps inside the 220px card instead of running off it. */
 .reasons { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.35; }
 .reasons .missed, .reasons .unknown { color: var(--muted); }
+.reasons .met .mark { color: var(--accent); font-weight: 700; }
 `;
