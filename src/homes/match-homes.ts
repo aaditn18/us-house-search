@@ -12,7 +12,9 @@ export function matchHomes(homes: Home[], criteria: Criteria): Matched {
   const list = criteriaOf(criteria);
   const landAsked = criteria.propertyTypes?.types.includes("land") ?? false;
   const musts = list.filter(({ priority }) => priority === "must");
-  const nices = list.filter(({ priority }) => priority === "nice");
+  // A wish is a nice-to-have on its need's fact, so it ranks like any other.
+  const wishes = list.flatMap(({ wish }) => (wish ? [wish] : []));
+  const nices = [...list.filter(({ priority }) => priority === "nice"), ...wishes];
   // Nice-to-haves never exclude a Home; they only rank the Matches.
   const matches = homes.filter((home) => (landAsked || !isLandLike(home)) && musts.every(({ meets }) => meets(home)));
   const niceMet = new Map(matches.map((home) => [home.id, nices.filter(({ meets }) => meets(home)).length]));
@@ -23,14 +25,13 @@ export function matchHomes(homes: Home[], criteria: Criteria): Matched {
 }
 
 // Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond
-// city, ZIP and Status that the Home meets, those.
+// city, ZIP and Status that the Home meets, those. A met wish names itself in its need's place ("✓ 4 bd").
 function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
   const met = (priority: Criterion["priority"], mark: string) =>
-    list.flatMap((criterion) =>
-      criterion.reason && criterion.priority === priority && criterion.meets(home)
-        ? [`${mark} ${criterion.reason(home)}`]
-        : [],
-    );
+    list.flatMap((criterion) => {
+      const { reason } = criterion.wish?.meets(home) ? criterion.wish : criterion;
+      return reason && criterion.priority === priority && criterion.meets(home) ? [`${mark} ${reason(home)}`] : [];
+    });
   const reasons = [...met("must", "✓"), ...met("nice", "•")];
   return reasons.length > 0 ? reasons.slice(0, MATCH_REASONS) : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
 }

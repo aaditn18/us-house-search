@@ -54,11 +54,13 @@ function stated(query: string, match: RegExpMatchArray, value: number): Stated {
   return { value, more: MORE_BEFORE.test(before), fewer: FEWER_BEFORE.test(before) };
 }
 
-// "$600k", "600,000", "$1.2M", "$1.2 mil", "$2,500/mo", "2.5k a month": a number with a dollar sign, thousands
-// commas or a scale, and not a size such as "1,500+ sq ft", "2,000-3,000 sq ft" or "a 2,000-square-foot home". A bare
-// number such as a ZIP is not a price.
+// "$600k", "600,000", "$1.2M", "$1.2 mil", "$2,500/mo", "2.5k a month": a number with a dollar sign or a scale, or
+// with thousands commas when it is 10,000 or more or said per month, and not a size such as "1,500+ sq ft",
+// "2,000-3,000 sq ft" or "a 2,000-square-foot home". A bare number such as a ZIP, or "ideally 2,000+" after a size,
+// is not a price.
 const PRICE = /(\$)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|mm|m|million|mil|thousand)?\b/gi;
 const SIZE_AFTER = /^\+?\s*(?:(?:-|–|to|and)\s*[\d,.]+\s*k?\+?\s*)?-?\s*(?:sq|square|sf\b|ft\b|feet|foot|acres?\b)/i;
+const MONTHLY_AFTER = /^\s*(?:\/\s*mo\b|(?:a|per)\s+month\b|monthly\b)/i;
 const SCALE: Record<string, number> = {
   k: 1_000,
   thousand: 1_000,
@@ -71,9 +73,12 @@ const SCALE: Record<string, number> = {
 function statedPrices(query: string): Stated[] {
   return [...query.matchAll(PRICE)].flatMap((match) => {
     const [whole, sign, digits = "", scale] = match;
-    if (SIZE_AFTER.test(query.slice(match.index + whole.length)) || !(sign || scale || digits.includes(","))) return [];
-    const value = Number(digits.replaceAll(",", "")) * (scale ? (SCALE[scale.toLowerCase()] ?? 1) : 1);
-    return [stated(query, match, Math.round(value))];
+    const after = query.slice(match.index + whole.length);
+    const value = Math.round(Number(digits.replaceAll(",", "")) * (scale ? (SCALE[scale.toLowerCase()] ?? 1) : 1));
+    const commasOnly = !sign && !scale;
+    if (SIZE_AFTER.test(after)) return [];
+    if (commasOnly && !(digits.includes(",") && (value >= 10_000 || MONTHLY_AFTER.test(after)))) return [];
+    return [stated(query, match, value)];
   });
 }
 

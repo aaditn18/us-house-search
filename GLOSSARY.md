@@ -50,6 +50,12 @@ _Avoid_: required, hard filter
 A **Criterion** that ranks matching **Homes** without excluding any, from words such as "ideally" or "bonus if".
 _Avoid_: optional, soft filter, preference
 
+**Wish**:
+A **Nice-to-have** within a **Must-have** on the same fact, such as "ideally 4" in "3+ beds, ideally 4". A **Home**
+meeting it ranks higher; it shows inside its **Must-have**'s **Chip** ("3+ bd, ideally 4 bd"), never as a chip of its
+own. The tool argument that carries it is named `ideally`, after how people say it.
+_Avoid_: preference, ideal, soft bound
+
 **Unchecked Request**:
 A part of the person's request that no **Criterion** can check yet, such as "near good schools" or "charming", shown
 as a "Can't check" chip so it is never silently dropped.

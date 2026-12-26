@@ -130,6 +130,15 @@ test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and b
   expect(chip("Can't check: charming").getAttribute("aria-label")).toBe("Can't check: charming, not applied");
 });
 
+test("names a wish inside its must-have chip, for screen readers too", () => {
+  const chips: Chip[] = [{ label: "3+ bd, ideally 4 bd", priority: "must" }];
+  render(<HomeCards {...result([forSale], undefined, chips)} />);
+
+  const chip = within(screen.getByRole("list", { name: "Criteria" })).getByText("3+ bd, ideally 4 bd");
+  expect(chip.className).toBe("chip must");
+  expect(chip.getAttribute("aria-label")).toBe("3+ bd, ideally 4 bd, must-have");
+});
+
 test("shows a sale price in full and a rent per month", () => {
   render(<HomeCards {...result([forSale, forRent])} />);
 

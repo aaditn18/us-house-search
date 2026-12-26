@@ -84,7 +84,7 @@
     "criteria": {
       "city": "Austin, TX",
       "status": "either",
-      "zips": ["78704", "78745"],
+      "zips": { "codes": ["78704", "78745"], "priority": "must" },
       "beds": { "min": 3, "max": 3, "priority": "must" }
     }
   },
