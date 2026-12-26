@@ -31,7 +31,9 @@ const dollars = z.number().int("criteria.price must be whole dollars").positive(
 // must: a Home has to meet it. nice: it only ranks the Homes that meet every must-have.
 const priority = z
   .enum(["must", "nice"])
-  .describe("must when the person needs it; nice when they would like it ('ideally', 'preferably', 'bonus if').");
+  .describe(
+    "must when the person needs it; nice when they would like it, however they say so ('ideally', 'I'd love').",
+  );
 
 // A min-max pair, both optional, with min ≤ max and a priority: the shape of every range Criterion.
 function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least, most]: [string, string]) {
@@ -241,9 +243,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
         "what you chose, so say in your reply how you read such words.",
         "Price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or says it",
-        "plainly, and priority nice when they would like it ('ideally', 'preferably', 'bonus if'): a nice-to-have only",
-        "ranks the matches. City, zips and status are always must-haves. When one fact has both a need and a wish",
-        "('3+ beds, ideally 4'), pass the need as the criterion and the wish as an uncheckedRequest. Pass what no",
+        "plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if',",
+        "'if possible'): a nice-to-have only ranks the matches. City, zips and status are always must-haves. When",
+        "one fact has both a need and a wish ('3+ beds, ideally 4'), pass the need as the criterion and the wish as an",
+        "uncheckedRequest. Pass what no",
         "criterion can express as uncheckedRequests in the person's words ('charming', 'near good schools'), at",
         "most 5.",
         "Never turn words about who lives somewhere (children, families, ages, religion, race, disability and the",

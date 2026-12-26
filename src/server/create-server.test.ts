@@ -691,7 +691,7 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "Never turn words about who lives somewhere (children, families, ages, religion, race, disability and the like) into criteria or uncheckedRequests",
   );
   expect(tools[0]?.description).toContain(
-    "priority nice when they would like it ('ideally', 'preferably', 'bonus if')",
+    "priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if', 'if possible')",
   );
   expect(tools[0]?.description).toContain("City, zips and status are always must-haves.");
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
