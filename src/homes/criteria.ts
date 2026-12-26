@@ -1,5 +1,5 @@
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Dollars } from "./home.ts";
+import type { Dollars, Home, PropertyType } from "./home.ts";
 
 /** The Status a search asks for: one of a Home's, or either. */
 export type StatusCriterion = "forSale" | "forRent" | "either";
@@ -7,20 +7,40 @@ export type StatusCriterion = "forSale" | "forRent" | "either";
 /** A range of prices, both bounds included: a total for sale, or a rent per month. */
 export type PriceRange = { min?: Dollars; max?: Dollars };
 
+/** A range of a count or a size, both bounds included. "3 bed" is { min: 3 }; "exactly 3" is { min: 3, max: 3 }. */
+export type Range = { min?: number; max?: number };
+
 /**
  * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. All are Must-haves for now. A
  * price needs one Status, since a sale total and a monthly rent can't share a range.
  */
-export type Criteria = { city: CoveredCity } & (
-  | { status: "either"; price?: never }
-  | { status: "forSale" | "forRent"; price?: PriceRange }
-);
+export type Criteria = {
+  city: CoveredCity;
+  /** 5-digit ZIPs, any of which a Home may be in. */
+  zips?: string[];
+  beds?: Range;
+  baths?: Range;
+  squareFeet?: Range;
+  /** The property types, any of which a Home may be. */
+  propertyTypes?: { types: PropertyType[] };
+} & ({ status: "either"; price?: never } | { status: "forSale" | "forRent"; price?: PriceRange });
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
 
 /** One Criterion as the card's chip shows it, and as the model is told it, such as "Under $600k". */
 export type Chip = { label: string; priority: Priority };
+
+/** One Criterion of a search: its chip, the check matching runs, and how a Match Reason names it. */
+export type Criterion = Chip & {
+  /** Whether a Home meets it. A fact the Home doesn't have on record never meets it. */
+  meets: (home: Home) => boolean;
+  /**
+   * The words a Match Reason uses for a Home meeting it, such as "3+ bd" or "Townhouse". Null for city, ZIP and Status,
+   * which hold for every Home shown, so naming them would say nothing.
+   */
+  reason: ((home: Home) => string) | null;
+};
 
 /** How a Status reads on a chip and on a card's tag. */
 export const statusLabels: Record<StatusCriterion, string> = {
@@ -29,15 +49,91 @@ export const statusLabels: Record<StatusCriterion, string> = {
   either: "For sale or rent",
 };
 
+/** A search's Criteria in the order the card's chips show them and Match Reasons name them. */
+export function criteriaOf(criteria: Criteria): Criterion[] {
+  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
+  const list: Criterion[] = [{ label: city, priority: "must", reason: null, meets: () => true }];
+  if (zips) {
+    list.push({
+      label: orList(zips),
+      priority: "must",
+      reason: null,
+      meets: (home) => zips.includes(home.address.zip),
+    });
+  }
+  list.push({
+    label: statusLabels[status],
+    priority: "must",
+    reason: null,
+    meets: (home) => status === "either" || home.status === status,
+  });
+  const label = priceLabel(criteria);
+  if (price && label) list.push(rangeCriterion(label, price, (home) => home.price.dollars));
+  if (beds) list.push(rangeCriterion(rangeLabel(beds, "bd"), beds, (home) => home.beds));
+  if (baths) list.push(rangeCriterion(rangeLabel(baths, "ba"), baths, (home) => home.baths));
+  if (squareFeet) list.push(rangeCriterion(rangeLabel(squareFeet, "sq ft"), squareFeet, (home) => home.squareFeet));
+  if (propertyTypes) {
+    const { types } = propertyTypes;
+    list.push({
+      label: capitalized(orList(types.map((type) => typeNames[type]))),
+      priority: "must",
+      // Only a Home of a known type meets it, so the fallback never shows.
+      reason: (home) => capitalized(home.propertyType ? typeNames[home.propertyType] : "unknown type"),
+      meets: (home) => home.propertyType !== null && types.includes(home.propertyType),
+    });
+  }
+  return list;
+}
+
 /** The chips for a search's Criteria, in the order the card shows them. */
 export function chipsFor(criteria: Criteria): Chip[] {
-  const price = priceLabel(criteria);
-  const labels = [criteria.city, statusLabels[criteria.status], ...(price ? [price] : [])];
-  return labels.map((label) => ({ label, priority: "must" }));
+  return criteriaOf(criteria).map(({ label, priority }) => ({ label, priority }));
+}
+
+function rangeCriterion(label: string, { min, max }: Range, fact: (home: Home) => number | null): Criterion {
+  return {
+    label,
+    priority: "must",
+    reason: () => label,
+    meets: (home) => {
+      const value = fact(home);
+      return value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);
+    },
+  };
+}
+
+/** How a property type reads inside a sentence; a chip or a Match Reason capitalizes its first word. */
+export const typeNames: Record<PropertyType, string> = {
+  singleFamily: "single-family",
+  condo: "condo",
+  townhouse: "townhouse",
+  multiFamily: "multi-family",
+  apartment: "apartment",
+  manufactured: "manufactured",
+  land: "land",
+};
+
+/** "78704", "78704 or 78745", "single-family, townhouse or condo". */
+export function orList(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
+}
+
+export function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 const full = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const decimals = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+const count = new Intl.NumberFormat("en-US");
+
+// "3+ bd", "Up to 2 ba", "1,500–2,000 sq ft", or "3 bd" for exactly 3.
+function rangeLabel({ min, max }: Range, unit: string): string {
+  if (min !== undefined && max !== undefined) {
+    return min === max ? `${count.format(min)} ${unit}` : `${count.format(min)}–${count.format(max)} ${unit}`;
+  }
+  if (min !== undefined) return `${count.format(min)}+ ${unit}`;
+  return `Up to ${count.format(max ?? 0)} ${unit}`;
+}
 
 // Sale prices read as people say them ("$600k", "$1.25M") when that form is exact, otherwise in full ("$598,543"), so
 // a chip never states a limit other than the one applied. Rents are always in full, per month ("$2,500/mo").

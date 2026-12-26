@@ -10,6 +10,12 @@ function fact(value: number | null, unit: string): string {
   return value === null ? `${unit} unknown` : `${count.format(value)} ${unit}`;
 }
 
+// A bare lot has no beds, baths or square feet to show, so its card says what it is instead of three unknowns.
+function facts({ propertyType, beds, baths, squareFeet }: Home): string {
+  if (propertyType === "land" && beds === null && baths === null && squareFeet === null) return "Land";
+  return [fact(beds, "bd"), fact(baths, "ba"), fact(squareFeet, "sq ft")].join(" · ");
+}
+
 const priorityName = { must: "must-have", nice: "nice-to-have" } satisfies Record<Chip["priority"], string>;
 
 /**
@@ -39,7 +45,8 @@ export function HomeCards({ result, homes }: { result: SearchResult; homes: Home
   );
 }
 
-function HomeCard({ home: { status, price, beds, baths, squareFeet, address, mapUrl, matchReasons } }: { home: Home }) {
+function HomeCard({ home }: { home: Home }) {
+  const { status, price, address, mapUrl, matchReasons } = home;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
   const [mapFailed, setMapFailed] = useState(false);
   const showMap = mapUrl !== null && !mapFailed;
@@ -62,7 +69,7 @@ function HomeCard({ home: { status, price, beds, baths, squareFeet, address, map
           {dollars.format(price.dollars)}
           {price.per === "month" ? "/mo" : ""}
         </p>
-        <p className="facts">{[fact(beds, "bd"), fact(baths, "ba"), fact(squareFeet, "sq ft")].join(" · ")}</p>
+        <p className="facts">{facts(home)}</p>
         <p className="address">
           {address.line}, {address.city}, {address.state} {address.zip}
         </p>

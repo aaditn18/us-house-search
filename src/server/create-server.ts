@@ -2,9 +2,16 @@ import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
-import { type Criteria, chipsFor, type PriceRange, type StatusCriterion } from "../homes/criteria.ts";
-import type { Dollars, Home, HomeRef, SearchResult, WidgetHomes } from "../homes/home.ts";
+import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
+import {
+  type Criteria,
+  chipsFor,
+  orList,
+  type PriceRange,
+  type Range,
+  type StatusCriterion,
+} from "../homes/criteria.ts";
+import type { Home, HomeRef, SearchResult, WidgetHomes } from "../homes/home.ts";
 import { matchHomes } from "../homes/match-homes.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
@@ -20,6 +27,29 @@ const CARDS_SHOW_THE_HOMES =
 
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
+// A min-max pair, both optional, with min ≤ max: the shape of every range Criterion.
+function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, unit: string) {
+  return z
+    .object({
+      min: bound.optional().describe(`The fewest or smallest ${unit} wanted.`),
+      max: bound.optional().describe(`The most or largest ${unit} wanted.`),
+    })
+    .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
+      message: `criteria.${name}.min must be at most criteria.${name}.max`,
+    })
+    .optional();
+}
+
+const propertyTypes = [
+  "singleFamily",
+  "condo",
+  "townhouse",
+  "multiFamily",
+  "apartment",
+  "manufactured",
+  "land",
+] as const;
+
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
 const criteriaInput = z
   .object({
@@ -28,6 +58,12 @@ const criteriaInput = z
       .max(100, "criteria.city must be at most 100 characters")
       .optional()
       .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+    zips: z
+      .array(z.string().regex(/^\d{5}$/, "each of criteria.zips must be 5 digits"))
+      .min(1)
+      .max(10, "criteria.zips takes at most 10 ZIPs")
+      .optional()
+      .describe("5-digit ZIP codes the person named; a Home in any of them qualifies."),
     status: z
       .enum(["forSale", "forRent", "either"])
       .describe("forSale or forRent when the words say so, otherwise either."),
@@ -40,6 +76,21 @@ const criteriaInput = z
         message: "criteria.price.min must be at most criteria.price.max",
       })
       .optional(),
+    beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), "bedrooms"),
+    baths: rangeInput(
+      "baths",
+      z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20),
+      "bathrooms",
+    ),
+    squareFeet: rangeInput(
+      "squareFeet",
+      z.number().int("criteria.squareFeet must be whole").min(1).max(100_000),
+      "square feet",
+    ),
+    propertyTypes: z
+      .object({ types: z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length) })
+      .optional()
+      .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
   })
   .refine(({ price, status }) => price === undefined || status !== "either", {
     message: "A price needs status forSale or forRent: a sale price and a monthly rent can't share one range.",
@@ -51,15 +102,32 @@ const kindsFor: Record<StatusCriterion, ListingKind[]> = {
   either: ["sale", "rental"],
 };
 
-// The parsed bounds become Dollars here, at the edge, and an empty range is no Criterion at all.
-function priceOf(price: { min?: number | undefined; max?: number | undefined } | undefined): { price?: PriceRange } {
-  if (price?.min === undefined && price?.max === undefined) return {};
+type Bounds = { min?: number | undefined; max?: number | undefined } | undefined;
+
+// An empty range is no Criterion at all, and an absent bound leaves no key behind.
+function boundsOf(range: Bounds): Range | undefined {
+  if (range?.min === undefined && range?.max === undefined) return undefined;
   return {
-    price: {
-      ...(price.min === undefined ? {} : { min: price.min as Dollars }),
-      ...(price.max === undefined ? {} : { max: price.max as Dollars }),
-    },
+    ...(range.min === undefined ? {} : { min: range.min }),
+    ...(range.max === undefined ? {} : { max: range.max }),
   };
+}
+
+/** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
+function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
+  const { status, price, zips, beds, baths, squareFeet, propertyTypes } = input;
+  const [bedRange, bathRange, sizeRange] = [boundsOf(beds), boundsOf(baths), boundsOf(squareFeet)];
+  const facts = {
+    ...(zips ? { zips: [...new Set(zips)] } : {}),
+    ...(bedRange ? { beds: bedRange } : {}),
+    ...(bathRange ? { baths: bathRange } : {}),
+    ...(sizeRange ? { squareFeet: sizeRange } : {}),
+    ...(propertyTypes ? { propertyTypes: { types: [...new Set(propertyTypes.types)] } } : {}),
+  };
+  const priced = boundsOf(price) as PriceRange | undefined;
+  return status === "either"
+    ? { city, status, ...facts }
+    : { city, status, ...facts, ...(priced ? { price: priced } : {}) };
 }
 
 function toRef(home: Home, index: number): HomeRef {
@@ -77,8 +145,8 @@ function idsSent(meta: Record<string, unknown> | undefined): SearchLog["ids"] {
 type Coverage = { checked: number; listings: number; allLoaded: boolean; complete: boolean };
 
 /** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
-function countLine(city: string, matches: number, coverage: Coverage, staleDays: number | null): string {
-  const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"} in ${city}`;
+function countLine(place: string, matches: number, coverage: Coverage, staleDays: number | null): string {
+  const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"} in ${place}`;
   const checked = count.format(coverage.checked);
   const from = coverage.complete
     ? `from all ${checked} of the city's listings`
@@ -165,7 +233,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
       description: [
         "Find US homes matching what the person asks for. Turn their request into criteria and pass them every time,",
         "even when they only refine the last search. Status is either unless the words say for sale or for rent; a",
-        "price needs one Status ('$2,500 a month' means for rent). Only",
+        "price needs one Status ('$2,500 a month' means for rent). Beds, baths and squareFeet are ranges: '3 bed' is",
+        "beds.min 3, 'under 2,000 sq ft' is squareFeet.max 2000, 'exactly 2 baths' is min and max 2. propertyTypes",
+        "lists the types the person accepts ('house' is singleFamily); include land only when they ask for land or a",
+        "lot. zips are the 5-digit ZIP codes they name. Only",
         `${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it out`,
         "when they name none, and tell them when they ask for another city that it isn't covered yet.",
       ].join(" "),
@@ -226,8 +297,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
-        const { status, price } = args.criteria;
-        const criteria: Criteria = status === "either" ? { city, status } : { city, status, ...priceOf(price) };
+        const criteria = toCriteria(city, args.criteria);
         // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
         const kinds = kindsFor[criteria.status];
         const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));
@@ -268,7 +338,9 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           allLoaded: served.length === kinds.length,
           complete: found.every((one) => isSnapshot(one) && one.complete),
         };
-        const summary = countLine(city, matches.length, coverage, staleDays);
+        // ZIPs narrow the place, so the line names them instead of the city.
+        const place = criteria.zips ? orList(criteria.zips) : city;
+        const summary = countLine(place, matches.length, coverage, staleDays);
         const result = {
           city,
           criteria,
