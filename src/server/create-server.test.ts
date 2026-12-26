@@ -171,6 +171,92 @@ test("search_homes shows a repeated Unchecked Request once", async () => {
   ]);
 });
 
+test("a wish within a need ranks the Homes meeting it first and reads inside its need's chip", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "3+ bed for sale under $700k in 78754 or 78758, ideally 4 beds, and I'd love 78758",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        price: { max: 700000, priority: "must" },
+        beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } },
+        zips: { codes: ["78754", "78758"], priority: "must", ideally: { codes: ["78758"] } },
+      },
+    },
+  });
+
+  const content = result.structuredContent as {
+    summary: string;
+    chips: { label: string; priority: string }[];
+    homes: { id: string; matchReasons: string[] }[];
+  };
+  // Of the six real records meeting the need, the 4-bed in 78758 meets both wishes; then those meeting one, newest
+  // first; then the rest.
+  expect(content.homes.map(({ id }) => id)).toEqual([
+    "12303-Dellrey-Dr,-Austin,-TX-78758",
+    "12609-Dessau-Rd,-Lot-456,-Austin,-TX-78754",
+    "11716-Norwegian-Wood-Dr,-Austin,-TX-78758",
+    "10608-Plains-Trl,-Unit-B,-Austin,-TX-78758",
+    "12609-Dessau-Rd,-Lot-158,-Austin,-TX-78754",
+    "12609-Dessau-Rd,-Lot-375,-Austin,-TX-78754",
+  ]);
+  expect(content.homes.map(({ matchReasons }) => matchReasons[1])).toEqual([
+    "✓ 4 bd",
+    "✓ 4 bd",
+    "✓ 3+ bd",
+    "✓ 3+ bd",
+    "✓ 3+ bd",
+    "✓ 3+ bd",
+  ]);
+  // Each wish reads inside its need's must-have chip, never as a chip of its own.
+  expect(content.chips).toEqual([
+    { label: "Austin, TX", priority: "must" },
+    { label: "78754 or 78758, ideally 78758", priority: "must" },
+    { label: "For sale", priority: "must" },
+    { label: "Under $700k", priority: "must" },
+    { label: "3+ bd, ideally 4 bd", priority: "must" },
+  ]);
+  expect(content.summary).toBe("6 matches in 78754 or 78758, from all 18 of the city's listings.");
+});
+
+test("every Criterion takes a wish the same way, and a wish with no need is a plain nice-to-have", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+  const chipsOf = async (criteria: Record<string, unknown>) => {
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "forSale", ...criteria } },
+    });
+    return (result.structuredContent as { chips: { label: string }[] }).chips.map(({ label }) => label).slice(1);
+  };
+
+  expect(
+    await chipsOf({
+      price: { max: 600000, priority: "must", ideally: { max: 400000 } },
+      baths: { min: 2, priority: "must", ideally: { min: 3 } },
+      squareFeet: { min: 1500, priority: "must", ideally: { min: 2000 } },
+      propertyTypes: { types: ["townhouse", "condo"], priority: "must", ideally: { types: ["townhouse"] } },
+    }),
+  ).toEqual([
+    "For sale",
+    "Under $600k, ideally under $400k",
+    "2+ ba, ideally 3+ ba",
+    "1,500+ sq ft, ideally 2,000+ sq ft",
+    "Townhouse or condo, ideally townhouse",
+  ]);
+  // "Bonus if it's in 78704" and "ideally 4 beds", with no need on those facts.
+  expect(
+    await chipsOf({
+      zips: { codes: ["78704"], priority: "nice" },
+      beds: { priority: "must", ideally: { min: 4, max: 4 } },
+    }),
+  ).toEqual(["Nice: 78704", "For sale", "Nice: 4 bd"]);
+});
+
 test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
@@ -179,7 +265,7 @@ test("with ZIPs, search_homes keeps only Homes in them, and the line names the Z
     name: "search_homes",
     arguments: {
       query: "a 3+ bed, 2+ bath townhouse or condo over 1,500 sq ft in 78704 or 78703",
-      criteria: { ...townhouseOrCondo, zips: ["78704", "78703"] },
+      criteria: { ...townhouseOrCondo, zips: { codes: ["78704", "78703"], priority: "must" } },
     },
   });
 
@@ -286,8 +372,8 @@ test.each([
     { propertyTypes: { types: ["singleFamily", "townhouse", "condo"], priority: "must" } },
     "Single-family, townhouse or condo",
   ],
-  ["three ZIPs", { zips: ["78704", "78745", "78702"] }, "78704, 78745 or 78702"],
-  ["a repeated ZIP once", { zips: ["78704", "78704"] }, "78704"],
+  ["three ZIPs", { zips: { codes: ["78704", "78745", "78702"], priority: "must" } }, "78704, 78745 or 78702"],
+  ["a repeated ZIP once", { zips: { codes: ["78704", "78704"], priority: "must" } }, "78704"],
 ])("a chip reads %s the way people say it", async (_, criteria, label) => {
   const client = await connect();
 
@@ -698,12 +784,15 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools[0]?.description).toContain(
     "priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if', 'if possible')",
   );
-  expect(tools[0]?.description).toContain("City, zips and status are always must-haves.");
+  expect(tools[0]?.description).toContain("City and status are always must-haves.");
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
   // A refinement re-sends the Unchecked Requests too, so their chips never silently drop out.
   expect(tools[0]?.description).toContain("pass the criteria and uncheckedRequests every time");
-  // One range per fact, so a wish beside a need on the same fact is kept as an Unchecked Request.
-  expect(tools[0]?.description).toContain("pass the need as the criterion and the wish as an uncheckedRequest");
+  // A wish beside a need on the same fact goes in that criterion's ideally, for every kind of criterion.
+  expect(tools[0]?.description).toContain(
+    "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally",
+  );
+  expect(tools[0]?.description).not.toContain("the wish as an uncheckedRequest");
   // Counts read as said: a bare number is exact, and only words like "at least" make it a minimum.
   expect(tools[0]?.description).toContain("a bare number is exact ('1 bed' is beds.min 1 and beds.max 1)");
   expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
@@ -746,14 +835,38 @@ test.each([
   ["a price that isn't positive", { status: "forRent", price: { max: 0, priority: "must" } }, "price"],
   // A chip shows whole dollars, so a fractional limit would filter on a number the card never states.
   ["a price with cents", { status: "forSale", price: { max: 599999.5, priority: "must" } }, "whole dollars"],
-  ["a ZIP that isn't 5 digits", { status: "either", zips: ["7870"] }, "must be 5 digits"],
-  ["11 ZIPs", { status: "either", zips: Array.from({ length: 11 }, (_, i) => `787${10 + i}`) }, "at most 10 ZIPs"],
+  ["a ZIP that isn't 5 digits", { status: "either", zips: { codes: ["7870"], priority: "must" } }, "must be 5 digits"],
+  [
+    "11 ZIPs",
+    { status: "either", zips: { codes: Array.from({ length: 11 }, (_, i) => `787${10 + i}`), priority: "must" } },
+    "at most 10 ZIPs",
+  ],
   [
     "more beds as the minimum than the maximum",
     { status: "either", beds: { min: 4, max: 3, priority: "must" } },
     "beds.min must be at most",
   ],
   ["a range without a priority", { status: "either", beds: { min: 3 } }, "priority"],
+  [
+    "a wish on a nice-to-have",
+    { status: "either", beds: { min: 3, priority: "nice", ideally: { min: 4 } } },
+    "beds.ideally needs priority must",
+  ],
+  [
+    "a wish outside its need",
+    { status: "either", squareFeet: { min: 2000, priority: "must", ideally: { min: 1500 } } },
+    "squareFeet.ideally must lie within criteria.squareFeet",
+  ],
+  [
+    "a wished ZIP that isn't one of the ZIPs",
+    { status: "either", zips: { codes: ["78704"], priority: "must", ideally: { codes: ["78745"] } } },
+    "zips.ideally must lie within criteria.zips",
+  ],
+  [
+    "a wished property type that isn't one of the types",
+    { status: "either", propertyTypes: { types: ["condo"], priority: "must", ideally: { types: ["townhouse"] } } },
+    "propertyTypes.ideally must lie within criteria.propertyTypes",
+  ],
   ["a quarter bath", { status: "either", baths: { min: 2.25, priority: "must" } }, "whole or half baths"],
   [
     "a property type it doesn't know",

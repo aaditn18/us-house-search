@@ -3,7 +3,16 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
-import { type Criteria, chipsFor, orList, type Priority, type Range, type StatusCriterion } from "../homes/criteria.ts";
+import {
+  type Bounds,
+  type Criteria,
+  chipsFor,
+  orList,
+  type Priority,
+  type Range,
+  type StatusCriterion,
+  type Wishful,
+} from "../homes/criteria.ts";
 import {
   type Dollars,
   type Home,
@@ -35,15 +44,49 @@ const priority = z
     "must when the person needs it; nice when they would like it, however they say so ('ideally', 'I'd love').",
   );
 
-// A min-max pair, both optional, with min ≤ max and a priority: the shape of every range Criterion.
+const IDEALLY =
+  "A wish within this must-have, in the same shape: '3+ beds, ideally 4' is beds { min: 3, ideally: { min: 4, " +
+  "max: 4 } }.";
+
+// The two rules every wish follows, whatever its kind: only a must-have takes one, and it lies within that must-have.
+const mustOnly = ({ priority, ideally }: { priority: Priority; ideally?: unknown }) =>
+  ideally === undefined || priority === "must";
+const mustOnlyError = (name: string) => ({
+  message: `criteria.${name}.ideally needs priority must; a nice-to-have takes no wish`,
+});
+const withinError = (name: string) => ({ message: `criteria.${name}.ideally must lie within criteria.${name}` });
+
+type Pair = { min?: number | undefined; max?: number | undefined };
+const ordered = ({ min, max }: Pair) => min === undefined || max === undefined || min <= max;
+const insideRange = (need: Pair, wish: Pair) =>
+  (need.min === undefined || (wish.min !== undefined && wish.min >= need.min)) &&
+  (need.max === undefined || (wish.max !== undefined && wish.max <= need.max));
+const insideList = (need: string[], wish: string[]) => wish.every((item) => need.includes(item));
+
+// A min-max pair, both optional, with min ≤ max, a priority and an optional wish: the shape of every range Criterion.
 function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least, most]: [string, string]) {
+  const pair = { min: bound.optional().describe(least), max: bound.optional().describe(most) };
   return z
-    .object({ min: bound.optional().describe(least), max: bound.optional().describe(most), priority })
-    .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
-      message: `criteria.${name}.min must be at most criteria.${name}.max`,
+    .object({
+      ...pair,
+      priority,
+      ideally: z
+        .object(pair)
+        .refine(ordered, { message: `criteria.${name}.ideally.min must be at most criteria.${name}.ideally.max` })
+        .optional()
+        .describe(IDEALLY),
     })
+    .refine(ordered, { message: `criteria.${name}.min must be at most criteria.${name}.max` })
+    .refine(mustOnly, mustOnlyError(name))
+    .refine((range) => range.ideally === undefined || insideRange(range, range.ideally), withinError(name))
     .optional();
 }
+
+const zipList = z
+  .array(z.string().regex(/^\d{5}$/, "each of criteria.zips must be 5 digits"))
+  .min(1)
+  .max(10, "criteria.zips takes at most 10 ZIPs");
+const typeList = z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length);
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
 const criteriaInput = z
@@ -54,9 +97,9 @@ const criteriaInput = z
       .optional()
       .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
     zips: z
-      .array(z.string().regex(/^\d{5}$/, "each of criteria.zips must be 5 digits"))
-      .min(1)
-      .max(10, "criteria.zips takes at most 10 ZIPs")
+      .object({ codes: zipList, priority, ideally: z.object({ codes: zipList }).optional().describe(IDEALLY) })
+      .refine(mustOnly, mustOnlyError("zips"))
+      .refine(({ codes, ideally }) => ideally === undefined || insideList(codes, ideally.codes), withinError("zips"))
       .optional()
       .describe(
         "5-digit ZIP codes the person named, or that cover a neighborhood or area they named; a Home in any qualifies.",
@@ -82,7 +125,12 @@ const criteriaInput = z
       "The largest size wanted, in square feet.",
     ]),
     propertyTypes: z
-      .object({ types: z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length), priority })
+      .object({ types: typeList, priority, ideally: z.object({ types: typeList }).optional().describe(IDEALLY) })
+      .refine(mustOnly, mustOnlyError("propertyTypes"))
+      .refine(
+        ({ types, ideally }) => ideally === undefined || insideList(types, ideally.types),
+        withinError("propertyTypes"),
+      )
       .optional()
       .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
   })
@@ -96,35 +144,51 @@ const kindsFor: Record<StatusCriterion, ListingKind[]> = {
   either: ["sale", "rental"],
 };
 
-type Bounds = { min?: number | undefined; max?: number | undefined; priority: Priority } | undefined;
+type Bound = { min?: number | undefined; max?: number | undefined };
 
-// An empty range is no Criterion at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home
-// with the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
-function boundsOf<T extends number>(range: Bounds): Range<T> | undefined {
+// An empty range is no bound at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home with
+// the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
+function boundsOf<T extends number>(range: Bound | undefined): Bounds<T> | undefined {
   const min = range?.min === 0 ? undefined : range?.min;
   const max = range?.max;
-  if (range === undefined || (min === undefined && max === undefined)) return undefined;
-  return {
-    ...(min === undefined ? {} : { min: min as T }),
-    ...(max === undefined ? {} : { max: max as T }),
-    priority: range.priority,
-  };
+  if (min === undefined && max === undefined) return undefined;
+  return { ...(min === undefined ? {} : { min: min as T }), ...(max === undefined ? {} : { max: max as T }) };
+}
+
+// A range with its wish. A need with no bounds but a wish is the wish alone, as a nice-to-have ("ideally 4 beds").
+function rangeOf<T extends number>(range: (Bound & { priority: Priority; ideally?: Bound | undefined }) | undefined) {
+  if (!range) return undefined;
+  const [need, wish] = [boundsOf<T>(range), boundsOf<T>(range.ideally)];
+  if (!need) return wish ? ({ ...wish, priority: "nice" } as Range<T>) : undefined;
+  return { ...need, priority: range.priority, ...(wish ? { ideally: wish } : {}) } as Range<T>;
+}
+
+// A list with its wish, without repeats.
+function listOf<K extends string, V extends string>(
+  key: K,
+  value: (Record<K, V[]> & { priority: Priority; ideally?: Record<K, V[]> | undefined }) | undefined,
+) {
+  if (!value) return undefined;
+  const once = (items: V[]) => [...new Set(items)];
+  const wish = value.ideally ? { ideally: { [key]: once(value.ideally[key]) } as Record<K, V[]> } : {};
+  return { [key]: once(value[key]), priority: value.priority, ...wish } as Wishful<Record<K, V[]>>;
 }
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
 function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
   const { status, price, zips, beds, baths, squareFeet, propertyTypes } = input;
-  const [bedRange, bathRange, sizeRange] = [boundsOf(beds), boundsOf(baths), boundsOf<SquareFeet>(squareFeet)];
-  const facts = {
-    ...(zips ? { zips: [...new Set(zips)] } : {}),
-    ...(bedRange ? { beds: bedRange } : {}),
-    ...(bathRange ? { baths: bathRange } : {}),
-    ...(sizeRange ? { squareFeet: sizeRange } : {}),
-    ...(propertyTypes
-      ? { propertyTypes: { types: [...new Set(propertyTypes.types)], priority: propertyTypes.priority } }
-      : {}),
+  const parts = {
+    zips: listOf("codes", zips),
+    beds: rangeOf(beds),
+    baths: rangeOf(baths),
+    squareFeet: rangeOf<SquareFeet>(squareFeet),
+    propertyTypes: listOf("types", propertyTypes),
   };
-  const priced = boundsOf<Dollars>(price);
+  const facts = Object.fromEntries(Object.entries(parts).filter(([, value]) => value !== undefined)) as Omit<
+    Criteria,
+    "city" | "status" | "price"
+  >;
+  const priced = rangeOf<Dollars>(price);
   return status === "either"
     ? { city, status, ...facts }
     : { city, status, ...facts, ...(priced ? { price: priced } : {}) };
@@ -242,13 +306,15 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words",
         "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
         "what you chose, so say in your reply how you read such words.",
-        "Price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or says it",
-        "plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if',",
-        "'if possible'): a nice-to-have only ranks the matches. City, zips and status are always must-haves. When",
-        "one fact has both a need and a wish ('3+ beds, ideally 4'), pass the need as the criterion and the wish as an",
-        "uncheckedRequest. Pass what no",
-        "criterion can express as uncheckedRequests in the person's words ('charming', 'near good schools'), at",
-        "most 5.",
+        "Zips, price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or",
+        "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
+        "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
+        "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
+        "the same shape and within the need, for any of those criteria: '3+ beds, ideally 4' is beds { min: 3,",
+        "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: [78758,",
+        "78759], priority: must, ideally: { codes: [78758] } }. A wish with no need, such as 'bonus if it's in the",
+        "Domain', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",
+        "person's words ('charming', 'near good schools'), at most 5.",
         "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
         "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
@@ -367,7 +433,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           complete: found.every((one) => isSnapshot(one) && one.complete),
         };
         // ZIPs narrow the place, so the line names them instead of the city.
-        const place = criteria.zips ? orList(criteria.zips) : city;
+        const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;
         const summary = countLine(place, matches.length, coverage, staleDays);
         const result = {
           city,

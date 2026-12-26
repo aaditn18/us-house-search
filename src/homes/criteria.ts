@@ -4,8 +4,17 @@ import type { Dollars, Home, PropertyType, SquareFeet } from "./home.ts";
 /** The Status a search asks for: one of a Home's, or either. */
 export type StatusCriterion = "forSale" | "forRent" | "either";
 
-/** A range of a count, a size or a price, both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
-export type Range<T extends number = number> = { min?: T; max?: T; priority: Priority };
+/** Both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
+export type Bounds<T extends number = number> = { min?: T; max?: T };
+
+/**
+ * One fact's Criterion, with its priority and, for a must-have, an optional wish within it: "3+ beds, ideally 4" is
+ * { min: 3, priority: "must", ideally: { min: 4, max: 4 } }. Every kind of Criterion takes a wish this one way.
+ */
+export type Wishful<V> = V & { priority: Priority; ideally?: V };
+
+/** A range of a count, a size or a price. */
+export type Range<T extends number = number> = Wishful<Bounds<T>>;
 
 /** A range of prices: a total for sale, or a rent per month. */
 export type PriceRange = Range<Dollars>;
@@ -17,12 +26,12 @@ export type PriceRange = Range<Dollars>;
 export type Criteria = {
   city: CoveredCity;
   /** 5-digit ZIPs, any of which a Home may be in. */
-  zips?: string[];
+  zips?: Wishful<{ codes: string[] }>;
   beds?: Range;
   baths?: Range;
   squareFeet?: Range<SquareFeet>;
   /** The property types, any of which a Home may be. */
-  propertyTypes?: { types: PropertyType[]; priority: Priority };
+  propertyTypes?: Wishful<{ types: PropertyType[] }>;
 } & ({ status: "either"; price?: never } | { status: "forSale" | "forRent"; price?: PriceRange });
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
@@ -45,6 +54,8 @@ export type Criterion = {
    * which hold for every Home shown, so naming them would say nothing.
    */
   reason: ((home: Home) => string) | null;
+  /** A wish within this must-have: a nice-to-have on the same fact, shown in this Criterion's chip. */
+  wish?: Criterion;
 };
 
 /** How a Status reads on a chip and on a card's tag. */
@@ -59,12 +70,14 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
   const list: Criterion[] = [{ label: city, priority: "must", reason: null, meets: () => true }];
   if (zips) {
-    list.push({
-      label: orList(zips),
-      priority: "must",
-      reason: null,
-      meets: (home) => zips.includes(home.address.zip),
-    });
+    list.push(
+      wishful(zips, ({ codes }, priority) => ({
+        label: orList(codes),
+        priority,
+        reason: null,
+        meets: (home) => codes.includes(home.address.zip),
+      })),
+    );
   }
   list.push({
     label: statusLabels[status],
@@ -72,48 +85,93 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     reason: null,
     meets: (home) => status === "either" || home.status === status,
   });
-  const label = priceLabel(criteria);
-  if (price && label) list.push(rangeCriterion(label, price, (home) => home.price.dollars));
-  if (beds) list.push(rangeCriterion(rangeLabel(beds, "bd"), beds, (home) => home.beds));
-  if (baths) list.push(rangeCriterion(rangeLabel(baths, "ba"), baths, (home) => home.baths));
-  if (squareFeet) list.push(rangeCriterion(rangeLabel(squareFeet, "sq ft"), squareFeet, (home) => home.squareFeet));
+  if (price) {
+    list.push(
+      wishful(
+        price,
+        ranged(
+          (bounds) => priceLabel(status, bounds),
+          (home) => home.price.dollars,
+        ),
+      ),
+    );
+  }
+  if (beds)
+    list.push(
+      wishful(
+        beds,
+        ranged(
+          (bounds) => rangeLabel(bounds, "bd"),
+          (home) => home.beds,
+        ),
+      ),
+    );
+  if (baths)
+    list.push(
+      wishful(
+        baths,
+        ranged(
+          (bounds) => rangeLabel(bounds, "ba"),
+          (home) => home.baths,
+        ),
+      ),
+    );
+  if (squareFeet) {
+    list.push(
+      wishful(
+        squareFeet,
+        ranged(
+          (bounds) => rangeLabel(bounds, "sq ft"),
+          (home) => home.squareFeet,
+        ),
+      ),
+    );
+  }
   if (propertyTypes) {
-    const { types, priority } = propertyTypes;
-    list.push({
-      label: capitalized(orList(types.map((type) => typeNames[type]))),
-      priority,
-      // Only a Home of a known type meets it, so the fallback never shows.
-      reason: (home) => capitalized(home.propertyType ? typeNames[home.propertyType] : "unknown type"),
-      meets: (home) => home.propertyType !== null && types.includes(home.propertyType),
-    });
+    list.push(
+      wishful(propertyTypes, ({ types }, priority) => ({
+        label: capitalized(orList(types.map((type) => typeNames[type]))),
+        priority,
+        // Only a Home of a known type meets it, so the fallback never shows.
+        reason: (home) => capitalized(home.propertyType ? typeNames[home.propertyType] : "unknown type"),
+        meets: (home) => home.propertyType !== null && types.includes(home.propertyType),
+      })),
+    );
   }
   return list;
 }
 
-/** The chips for a search's Criteria, in the order the card shows them. */
+/** The chips for a search's Criteria, in the order the card shows them. A wish reads inside its need's chip. */
 export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
   return [
-    ...criteriaOf(criteria).map(({ label, priority }) => ({
-      label: priority === "nice" ? `Nice: ${label}` : label,
-      priority,
-    })),
+    ...criteriaOf(criteria).map(({ label, priority, wish }) => {
+      const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
+      return { label: priority === "nice" ? `Nice: ${words}` : words, priority };
+    }),
     ...uncheckedRequests.map((request) => ({ label: `Can't check: ${request}`, priority: "unchecked" as const })),
   ];
 }
 
-function rangeCriterion<T extends number>(
-  label: string,
-  { min, max, priority }: Range<T>,
-  fact: (home: Home) => T | null,
-): Criterion {
-  return {
-    label,
-    priority,
-    reason: () => label,
-    meets: (home) => {
-      const value = fact(home);
-      return value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);
-    },
+// The one rule for every kind of Criterion: the wish is built the same way as its need, from ideally, as a
+// nice-to-have, so a kind added later gets wishes with no code of its own.
+function wishful<V>(value: Wishful<V>, make: (value: V, priority: Priority) => Criterion): Criterion {
+  const need = make(value, value.priority);
+  return value.ideally ? { ...need, wish: make(value.ideally, "nice") } : need;
+}
+
+// A range Criterion over one of a Home's facts; a Home without the fact on record never meets it.
+function ranged<T extends number>(labelOf: (bounds: Bounds<T>) => string, fact: (home: Home) => T | null) {
+  return ({ min, max }: Bounds<T>, priority: Priority): Criterion => {
+    const label = labelOf({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) });
+    return {
+      label,
+      priority,
+      reason: () => label,
+      meets: (home) => {
+        const value = fact(home);
+        return value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);
+      },
+    };
   };
 }
 
@@ -137,12 +195,16 @@ function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function lowercased(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 const full = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const decimals = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 const count = new Intl.NumberFormat("en-US");
 
 // "3+ bd", "Up to 2 ba", "1,500–2,000 sq ft", or "3 bd" for exactly 3.
-function rangeLabel({ min, max }: Range, unit: string): string {
+function rangeLabel({ min, max }: Bounds, unit: string): string {
   if (min !== undefined && max !== undefined) {
     return min === max ? `${count.format(min)} ${unit}` : `${count.format(min)}–${count.format(max)} ${unit}`;
   }
@@ -158,12 +220,10 @@ function saleAmount(dollars: number): string {
   return full.format(dollars);
 }
 
-function priceLabel({ status, price }: Criteria): string | null {
-  const { min, max } = price ?? {};
+function priceLabel(status: "forSale" | "forRent", { min, max }: Bounds): string {
   const amount = (dollars: number) => (status === "forRent" ? full.format(dollars) : saleAmount(dollars));
   const perMonth = status === "forRent" ? "/mo" : "";
   if (min !== undefined && max !== undefined) return `${amount(min)}–${amount(max)}${perMonth}`;
   if (max !== undefined) return `Under ${amount(max)}${perMonth}`;
-  if (min !== undefined) return `Over ${amount(min)}${perMonth}`;
-  return null;
+  return `Over ${amount(min ?? 0)}${perMonth}`;
 }
