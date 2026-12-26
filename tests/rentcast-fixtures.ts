@@ -10,6 +10,15 @@ async function fixture(name: string): Promise<unknown[]> {
 /** Synthetic RentCast-shaped responses: eight Austin sale listings and two rentals, each last seen on its own day. */
 export const listings = { forSale: await fixture("austin-sale.json"), forRent: await fixture("austin-rental.json") };
 
+/**
+ * Real Austin records copied from the cached Snapshots of 2026-12-25: three per property type (land: two with no
+ * beds, baths or square feet, one with some), with listing agent, office and builder contact details removed.
+ */
+export const realAustin = {
+  forSale: await fixture("austin-real-sale.json"),
+  forRent: await fixture("austin-real-rental.json"),
+};
+
 // total: null leaves the X-Total-Count header out, as a broken or changed RentCast answer might.
 type Served = { body: unknown; total?: number | null; status?: number };
 

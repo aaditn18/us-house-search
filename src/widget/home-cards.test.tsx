@@ -1,18 +1,20 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import type { Home, SearchResult } from "../homes/home.ts";
+import type { Dollars, Home, HomeId, SearchResult, SquareFeet } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
 
 afterEach(cleanup);
 
 const forSale: Home = {
-  id: "4217-Berkman-Dr,-Austin,-TX-78723",
+  id: "4217-Berkman-Dr,-Austin,-TX-78723" as HomeId,
   status: "forSale",
-  price: { dollars: 579000, per: "total" },
+  propertyType: "singleFamily",
+  listedDate: "2026-11-02T00:00:00.000Z",
+  price: { dollars: 579000 as Dollars, per: "total" },
   beds: 3,
   baths: 2,
-  squareFeet: 1740,
+  squareFeet: 1740 as SquareFeet,
   address: { line: "4217 Berkman Dr", city: "Austin", state: "TX", zip: "78723" },
   location: { lat: 30.30561, lng: -97.69873 },
   photoUrl: null,
@@ -20,9 +22,11 @@ const forSale: Home = {
   matchReasons: [],
 };
 const forRent: Home = {
-  id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
+  id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704" as HomeId,
   status: "forRent",
-  price: { dollars: 1450, per: "month" },
+  propertyType: "apartment",
+  listedDate: "2026-12-10T00:00:00.000Z",
+  price: { dollars: 1450 as Dollars, per: "month" },
   beds: 1,
   baths: 1,
   squareFeet: null,

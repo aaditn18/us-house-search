@@ -1,15 +1,33 @@
 /** Where a Home stands on the market (GLOSSARY.md: Status); sold and off-market arrive with roadmap #9. */
 export type Status = "forSale" | "forRent";
 
+/** What kind of building, or land, a Home is. */
+export type PropertyType =
+  "singleFamily" | "condo" | "townhouse" | "multiFamily" | "apartment" | "manufactured" | "land";
+
+// A brand keeps two values of one primitive type apart, so a price can never be passed where square feet belong.
+declare const brand: unique symbol;
+type Branded<T, Name extends string> = T & { readonly [brand]: Name };
+
+/** A Home's provider id, such as RentCast's "4217-Berkman-Dr,-Austin,-TX-78723". */
+export type HomeId = Branded<string, "HomeId">;
+/** An amount in whole US dollars. */
+export type Dollars = Branded<number, "Dollars">;
+/** An area in square feet. */
+export type SquareFeet = Branded<number, "SquareFeet">;
+
 /** One property the app shows in results (GLOSSARY.md: Home). A null fact is unknown, never guessed. */
 export type Home = {
-  id: string;
+  id: HomeId;
   status: Status;
+  propertyType: PropertyType | null;
+  /** When the Listing was first listed, as an ISO date-time. */
+  listedDate: string | null;
   /** A sale price in total, or a rent per month. */
-  price: { dollars: number; per: "total" | "month" };
+  price: { dollars: Dollars; per: "total" | "month" };
   beds: number | null;
   baths: number | null;
-  squareFeet: number | null;
+  squareFeet: SquareFeet | null;
   address: { line: string; city: string; state: string; zip: string };
   location: { lat: number; lng: number };
   photoUrl: null;

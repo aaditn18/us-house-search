@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test } from "vitest";
-import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
+import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { createServer } from "./create-server.ts";
@@ -268,6 +268,8 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
   expect(homes).toContainEqual({
     id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
     status: "forRent",
+    propertyType: "apartment",
+    listedDate: "2026-12-10T00:00:00.000Z",
     price: { dollars: 1450, per: "month" },
     beds: 1,
     baths: 1,
@@ -281,6 +283,8 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
   expect(homes).toContainEqual({
     id: "2013-Arborside-Dr,-Austin,-TX-78754",
     status: "forRent",
+    propertyType: "singleFamily",
+    listedDate: "2026-12-03T00:00:00.000Z",
     price: { dollars: 2200, per: "month" },
     beds: 3,
     baths: 2.5,
@@ -291,6 +295,51 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     mapUrl: null,
     matchReasons: [],
   });
+});
+
+// Real records (realAustin), served one at a time so the Home under test is the only one returned.
+const realRecord = (id: string) =>
+  [...realAustin.forSale, ...realAustin.forRent].find((record) => (record as { id: string }).id === id);
+
+test.each([
+  ["Single Family", "1002-Walter-St,-Austin,-TX-78702", "sale", "singleFamily", "2025-08-19T00:00:00.000Z"],
+  ["Condo", "1000-W-26th-St,-Apt-208,-Austin,-TX-78705", "sale", "condo", "2026-12-24T00:00:00.000Z"],
+  ["Townhouse", "1008-Brickell-Loop,-Unit-A,-Austin,-TX-78744", "sale", "townhouse", "2026-12-23T00:00:00.000Z"],
+  ["Multi-Family", "10608-Plains-Trl,-Unit-B,-Austin,-TX-78758", "sale", "multiFamily", "2025-05-01T00:00:00.000Z"],
+  ["Manufactured", "12609-Dessau-Rd,-Lot-158,-Austin,-TX-78754", "sale", "manufactured", "2025-01-09T00:00:00.000Z"],
+  ["Land", "10002-Highway-Fm-969-Rd,-Austin,-TX-78724", "sale", "land", "2025-10-21T00:00:00.000Z"],
+  ["Apartment", "1010-W-23rd-St,-Apt-10,-Austin,-TX-78705", "rental", "apartment", "2026-12-24T00:00:00.000Z"],
+])(
+  "search_homes returns a RentCast %s listing with its property type and listed date",
+  async (_, id, kind, propertyType, listedDate) => {
+    const served = { body: [realRecord(id)] };
+    const empty = { body: [] };
+    const rentCast = fakeRentCast(kind === "sale" ? { sale: served, rental: empty } : { sale: empty, rental: served });
+    const client = await connect({ provider: await liveProvider(rentCast) });
+
+    const result = await client.callTool(austin);
+
+    expect((result.structuredContent as { homes: unknown[] }).homes).toEqual([
+      expect.objectContaining({ id, propertyType, listedDate }),
+    ]);
+  },
+);
+
+test.each([
+  ["a property type RentCast added later", { propertyType: "Houseboat" }, { propertyType: null }],
+  ["no property type", { propertyType: undefined }, { propertyType: null }],
+  ["no listed date", { listedDate: undefined }, { listedDate: null }],
+  ["an unreadable listed date", { listedDate: "soon" }, { listedDate: null }],
+])("a listing with %s is still returned, with that fact unknown", async (_, change, unknown) => {
+  const record = { ...(realRecord("1002-Walter-St,-Austin,-TX-78702") as Record<string, unknown>), ...change };
+  const rentCast = fakeRentCast({ sale: { body: [record] }, rental: { body: [] } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool(austin);
+
+  expect((result.structuredContent as { homes: unknown[] }).homes).toEqual([
+    expect.objectContaining({ id: "1002-Walter-St,-Austin,-TX-78702", ...unknown }),
+  ]);
 });
 
 test("search_homes is advertised as a read-only tool that reaches real listings and shows the home cards widget", async () => {

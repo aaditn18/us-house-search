@@ -1,11 +1,22 @@
 import { z } from "zod";
-import type { Home, Status } from "./home.ts";
+import type { Dollars, Home, HomeId, PropertyType, SquareFeet, Status } from "./home.ts";
 
 // A fact RentCast may leave out of a record; we keep it as null so the card can say "unknown".
 const optionalFact = z
   .number()
   .nullish()
   .transform((value) => value ?? null);
+
+// RentCast's property types, as its listings schema spells them.
+const propertyTypes: Record<string, PropertyType> = {
+  "Single Family": "singleFamily",
+  Condo: "condo",
+  Townhouse: "townhouse",
+  "Multi-Family": "multiFamily",
+  Apartment: "apartment",
+  Manufactured: "manufactured",
+  Land: "land",
+};
 
 // The fields we use from one RentCast listing record. Sale and rental listings share this schema
 // (developers.rentcast.io, property listings schema); `price` is the sale price or the monthly rent.
@@ -22,6 +33,16 @@ const listing = z.object({
   bathrooms: optionalFact,
   squareFootage: optionalFact,
   price: z.number(),
+  // A type we don't know, or none, is unknown rather than a reason to skip the record.
+  propertyType: z
+    .string()
+    .nullish()
+    .transform((type) => (type && Object.hasOwn(propertyTypes, type) ? propertyTypes[type] : null) ?? null),
+  listedDate: z.iso
+    .datetime()
+    .nullish()
+    .catch(null)
+    .transform((date) => date ?? null),
   // RentCast's listing status (such as "Active"), not a Home's Status, which comes from the endpoint.
   // Read only to require it: a record without one is skipped. The request asks for Active ones only (ADR 0002).
   status: z.string().min(1),
@@ -77,14 +98,17 @@ function tagged(response: unknown, status: Status) {
     .map((record) => ({ record, status }));
 }
 
+// The parse above is where these values cross the trust boundary, so this is the one place they get their brands.
 function toHome(record: z.infer<typeof listing>, status: Status): Home {
   return {
-    id: record.id,
+    id: record.id as HomeId,
     status,
-    price: { dollars: record.price, per: status === "forRent" ? "month" : "total" },
+    propertyType: record.propertyType,
+    listedDate: record.listedDate,
+    price: { dollars: record.price as Dollars, per: status === "forRent" ? "month" : "total" },
     beds: record.bedrooms,
     baths: record.bathrooms,
-    squareFeet: record.squareFootage,
+    squareFeet: record.squareFootage as SquareFeet | null,
     // The unit (addressLine2) keeps two apartments in one building apart.
     address: {
       line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
