@@ -118,5 +118,6 @@ function toHome(record: z.infer<typeof listing>, status: Status): Home {
     photoUrl: null,
     mapUrl: null,
     matchReasons: [],
+    similar: false,
   };
 }

@@ -47,6 +47,8 @@ export type Home = {
   /** Where the card loads a map of the Home's location, or null when maps are off. */
   mapUrl: string | null;
   matchReasons: string[];
+  /** Whether it's shown as a Similar Home rather than a Match (GLOSSARY.md). */
+  similar: boolean;
 };
 
 /**
@@ -65,6 +67,8 @@ export type HomeRef = {
   baths: number | null;
   squareFeet: SquareFeet | null;
   matchReasons: string[];
+  /** Whether it's a Similar Home, which misses some must-haves, rather than a Match. */
+  similar: boolean;
 };
 
 /** What search_homes gives only the widget, in the result's _meta: the full Homes it shows. */
@@ -87,6 +91,8 @@ export type SearchResult = {
   homes: HomeRef[];
   /** Every Match, of which homes are the first shown. */
   matches: number;
+  /** The Similar Homes shown after the Matches, filling the places they leave. */
+  similar: number;
   /** How many of the city's Homes were checked. */
   checked: number;
   /** Whether those are only part of the city's Listings (GLOSSARY.md: Sample). */

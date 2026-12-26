@@ -21,6 +21,7 @@ const forSale: Home = {
   photoUrl: null,
   mapUrl: null,
   matchReasons: [],
+  similar: false,
 };
 const forRent: Home = {
   id: "907-W-Annie-St,-Unit-4,-Austin,-TX-78704" as HomeId,
@@ -36,6 +37,7 @@ const forRent: Home = {
   photoUrl: null,
   mapUrl: null,
   matchReasons: [],
+  similar: false,
 };
 
 // The card's inputs: the model-facing result (structuredContent) and the full Homes (_meta).
@@ -54,6 +56,7 @@ function result(
     baths,
     squareFeet,
     matchReasons,
+    similar: false,
   }));
   const criteria = { city: "Austin, TX", status: "either" } as const;
   const searched = {
@@ -65,18 +68,16 @@ function result(
     summary,
     homes: refs,
   };
-  return {
-    result: {
-      ...searched,
-      matches: homes.length,
-      checked: 2,
-      sample: false,
-      staleDays: null,
-      change: null,
-      cheaperMax: {},
-    },
-    homes,
+  const counts = {
+    matches: homes.length,
+    similar: 0,
+    checked: 2,
+    sample: false,
+    staleDays: null,
+    change: null,
+    cheaperMax: {},
   };
+  return { result: { ...searched, ...counts }, homes };
 }
 
 function card(addressText: string) {
@@ -185,6 +186,17 @@ test("tags each Home with its Status", () => {
 
   expect(card("4217 Berkman Dr, Austin, TX 78723").getByText("For sale")).toBeDefined();
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("For rent")).toBeDefined();
+});
+
+test("tags a Match Good match and a Similar Home Similar, beside its Status on the tile", () => {
+  render(<HomeCards {...result([forSale, { ...forRent, similar: true }])} />);
+
+  const matchTile = within(tileOf("4217 Berkman Dr, Austin, TX 78723"));
+  const similarTile = within(tileOf("907 W Annie St, Unit 4, Austin, TX 78704"));
+  expect(matchTile.getByText("Good match").className).toBe("tag match");
+  expect(matchTile.queryByText("Similar")).toBeNull();
+  expect(similarTile.getByText("Similar").className).toBe("tag similar");
+  expect(similarTile.queryByText("Good match")).toBeNull();
 });
 
 test("shows the Match Reasons line only for a Home that has Match Reasons", () => {

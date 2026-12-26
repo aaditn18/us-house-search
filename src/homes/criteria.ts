@@ -58,6 +58,45 @@ export type Criterion = {
   reason: ((home: Home) => string) | null;
   /** A wish within this must-have: a nice-to-have on the same fact, shown in this Criterion's chip. */
   wish?: Criterion;
+  /**
+   * How far a Home that doesn't meet it misses, for Similar Homes; null when the Home meets it. Absent for city, ZIP and
+   * Status, which a Similar Home always meets.
+   */
+  miss?: (home: Home) => Miss | null;
+};
+
+/** How far a Home misses one Criterion (GLOSSARY.md: Similar Home). */
+export type Miss = {
+  /** The miss as a share of its bound, such as 0.05 for $630k against "Under $600k". */
+  share: number;
+  /** Whether it's within the limit step 1 of Similar Homes allows (GLOSSARY.md: Miss). */
+  withinLimit: boolean;
+  /** How a card names it, such as "2 bd, 3+ wanted"; null when the fact is unknown, which a card never names. */
+  words: string | null;
+};
+
+/** The limits on Similar Homes (spec #22): how far a Miss may go in step 1, and how far any Similar Home may stray. */
+export const similarLimits = {
+  /** Step 1: price up to 10% past a bound. */
+  priceShare: 0.1,
+  /** Step 1: beds or baths off by 1. */
+  countGap: 1,
+  /** Step 1: square feet within 10%. */
+  sizeShare: 0.1,
+  /** Never more than 25% over a must-have maximum price. */
+  priceCap: 0.25,
+  /** At least floor(X × 0.5) of the X must-haves other than city, ZIP and Status are met. */
+  metShare: 0.5,
+  /** A property type that isn't a neighbor counts as a whole miss in step 2's sum. */
+  farTypeShare: 1,
+} as const;
+
+/** Property types close enough to stand in for each other in step 1; land, multi-family and manufactured have none. */
+const neighborTypes: Partial<Record<PropertyType, PropertyType[]>> = {
+  singleFamily: ["townhouse"],
+  townhouse: ["singleFamily", "condo"],
+  condo: ["townhouse", "apartment"],
+  apartment: ["condo"],
 };
 
 /** How a Status reads on a chip and on a card's tag. */
@@ -88,22 +127,22 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     reason: null,
     meets: (home) => status === "either" || home.status === status,
   });
-  if (price)
-    list.push(
-      rangeCriterion(
-        "price",
-        price,
-        (bounds) => priceLabel(status, bounds),
-        (home) => home.price.dollars,
-      ),
-    );
+  if (price) {
+    const priced: Measure<Dollars> = {
+      labelOf: (bounds) => priceLabel(status, bounds),
+      fact: (home) => home.price.dollars,
+      withinLimit: ({ share }) => share <= similarLimits.priceShare,
+      missed: (_, { gap, side, bound }) =>
+        `${priceAmount(status, gap)} ${side} ${priceAmount(status, bound)}${perMonth(status)}`,
+    };
+    list.push(rangeCriterion("price", price, priced));
+  }
   if (beds)
     list.push(
       rangeCriterion(
         "beds",
         beds,
-        (bounds) => rangeLabel(bounds, "bd"),
-        (home) => home.beds,
+        counted("bd", (home) => home.beds),
       ),
     );
   if (baths)
@@ -111,19 +150,15 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
       rangeCriterion(
         "baths",
         baths,
-        (bounds) => rangeLabel(bounds, "ba"),
-        (home) => home.baths,
+        counted("ba", (home) => home.baths),
       ),
     );
   if (squareFeet) {
-    list.push(
-      rangeCriterion(
-        "squareFeet",
-        squareFeet,
-        (bounds) => rangeLabel(bounds, "sq ft"),
-        (home) => home.squareFeet,
-      ),
-    );
+    const sized: Measure<SquareFeet> = {
+      ...counted("sq ft", (home) => home.squareFeet),
+      withinLimit: ({ share }) => share <= similarLimits.sizeShare,
+    };
+    list.push(rangeCriterion("squareFeet", squareFeet, sized));
   }
   if (propertyTypes) {
     list.push(
@@ -134,6 +169,13 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
         // Only a Home of a known type meets it, so the fallback never shows.
         reason: (home) => capitalized(home.propertyType ? typeNames[home.propertyType] : "unknown type"),
         meets: (home) => home.propertyType !== null && types.includes(home.propertyType),
+        miss: ({ propertyType }) => {
+          if (propertyType === null) return { share: 0, withinLimit: true, words: null };
+          if (types.includes(propertyType)) return null;
+          const withinLimit = types.some((type) => neighborTypes[type]?.includes(propertyType) ?? false);
+          const words = `${capitalized(typeNames[propertyType])}, not ${orList(types.map((type) => typeNames[type]))}`;
+          return { share: withinLimit ? 0 : similarLimits.farTypeShare, withinLimit, words };
+        },
       })),
     );
   }
@@ -190,15 +232,45 @@ function wishful<V>(value: Wishful<V>, make: (value: V, priority: Priority) => C
   return value.ideally ? { ...need, wish: make(value.ideally, "nice") } : need;
 }
 
+/** How a Home misses a range: by how much, on which side, past which bound. */
+type Gap = { gap: number; share: number; side: "under" | "over"; bound: number };
+
+/** One range Criterion's fact, its chip words, and how a miss of it is judged and named. */
+type Measure<T extends number> = {
+  labelOf: (bounds: Bounds<T>) => string;
+  fact: (home: Home) => T | null;
+  withinLimit: (gap: Gap) => boolean;
+  missed: (value: T, gap: Gap, bounds: Bounds<T>) => string;
+};
+
+// A count: off by at most countGap is within the limit, and a miss reads "2 bd, 3+ wanted".
+function counted<T extends number>(unit: string, fact: (home: Home) => T | null): Measure<T> {
+  return {
+    labelOf: (bounds) => rangeLabel(bounds, unit),
+    fact,
+    withinLimit: ({ gap }) => gap <= similarLimits.countGap,
+    missed: (value, _, bounds) => `${count.format(value)} ${unit}, ${lowercased(rangeLabel(bounds, "").trim())} wanted`,
+  };
+}
+
 // A range Criterion over one of a Home's facts, with its wish; a Home without the fact on record never meets it.
 function rangeCriterion<T extends number>(
   field: Criterion["field"],
   range: Range<T>,
-  labelOf: (bounds: Bounds<T>) => string,
-  fact: (home: Home) => T | null,
+  { labelOf, fact, withinLimit, missed }: Measure<T>,
 ): Criterion {
   return wishful(range, ({ min, max }, priority) => {
-    const label = labelOf({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) });
+    const bounds = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
+    const label = labelOf(bounds);
+    const gapOf = (value: number): Gap | null => {
+      if (min !== undefined && value < min) {
+        return { gap: min - value, share: (min - value) / Math.max(min, 1), side: "under", bound: min };
+      }
+      if (max !== undefined && value > max) {
+        return { gap: value - max, share: (value - max) / Math.max(max, 1), side: "over", bound: max };
+      }
+      return null;
+    };
     return {
       field,
       label,
@@ -206,7 +278,13 @@ function rangeCriterion<T extends number>(
       reason: () => label,
       meets: (home) => {
         const value = fact(home);
-        return value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);
+        return value !== null && gapOf(value) === null;
+      },
+      miss: (home) => {
+        const value = fact(home);
+        if (value === null) return { share: 0, withinLimit: true, words: null };
+        const gap = gapOf(value);
+        return gap && { share: gap.share, withinLimit: withinLimit(gap), words: missed(value, gap, bounds) };
       },
     };
   });
@@ -257,10 +335,18 @@ function saleAmount(dollars: number): string {
   return full.format(dollars);
 }
 
+function priceAmount(status: "forSale" | "forRent", dollars: number): string {
+  return status === "forRent" ? full.format(dollars) : saleAmount(dollars);
+}
+
+function perMonth(status: "forSale" | "forRent"): string {
+  return status === "forRent" ? "/mo" : "";
+}
+
 function priceLabel(status: "forSale" | "forRent", { min, max }: Bounds): string {
-  const amount = (dollars: number) => (status === "forRent" ? full.format(dollars) : saleAmount(dollars));
-  const perMonth = status === "forRent" ? "/mo" : "";
-  if (min !== undefined && max !== undefined) return `${amount(min)}–${amount(max)}${perMonth}`;
-  if (max !== undefined) return `Under ${amount(max)}${perMonth}`;
-  return `Over ${amount(min ?? 0)}${perMonth}`;
+  const amount = (dollars: number) => priceAmount(status, dollars);
+  const month = perMonth(status);
+  if (min !== undefined && max !== undefined) return `${amount(min)}–${amount(max)}${month}`;
+  if (max !== undefined) return `Under ${amount(max)}${month}`;
+  return `Over ${amount(min ?? 0)}${month}`;
 }

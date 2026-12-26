@@ -50,7 +50,7 @@ export function HomeCards({ result, homes }: { result: SearchResult; homes: Home
 }
 
 function HomeCard({ home }: { home: Home }) {
-  const { status, price, address, mapUrl, matchReasons } = home;
+  const { status, price, address, mapUrl, matchReasons, similar } = home;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
   const [mapFailed, setMapFailed] = useState(false);
   const showMap = mapUrl !== null && !mapFailed;
@@ -66,7 +66,10 @@ function HomeCard({ home }: { home: Home }) {
         ) : (
           <span className="street">{address.line}</span>
         )}
-        <span className={`tag ${status}`}>{statusLabels[status]}</span>
+        <span className="tags">
+          <span className={`tag ${status}`}>{statusLabels[status]}</span>
+          {similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
+        </span>
       </div>
       <div className="body">
         <p className="price">

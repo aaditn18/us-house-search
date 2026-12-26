@@ -18,6 +18,7 @@ function home(status: Status, dollars: number): Home {
     photoUrl: null,
     mapUrl: null,
     matchReasons: [],
+    similar: false,
   };
 }
 
