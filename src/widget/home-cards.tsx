@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type Chip, statusLabels } from "../homes/criteria.ts";
-import type { Home, SearchResult, Status } from "../homes/home.ts";
+import type { Home, SearchResult } from "../homes/home.ts";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
