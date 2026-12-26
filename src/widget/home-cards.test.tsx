@@ -119,6 +119,22 @@ test("shows beds, baths and square feet, and says unknown for a missing fact", (
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("1 bd · 1 ba · sq ft unknown")).toBeDefined();
 });
 
+test("a land card's facts line reads Land instead of three unknown facts", () => {
+  const lot: Home = {
+    ...forSale,
+    id: "10002-Highway-Fm-969-Rd,-Austin,-TX-78724" as HomeId,
+    propertyType: "land",
+    beds: null,
+    baths: null,
+    squareFeet: null,
+    address: { line: "10002 Highway Fm 969 Rd", city: "Austin", state: "TX", zip: "78724" },
+  };
+  render(<HomeCards {...result([lot])} />);
+
+  expect(card("10002 Highway Fm 969 Rd, Austin, TX 78724").getByText("Land")).toBeDefined();
+  expect(screen.queryByText(/unknown/)).toBeNull();
+});
+
 test("tags each Home with its Status", () => {
   render(<HomeCards {...result([forSale, forRent])} />);
 

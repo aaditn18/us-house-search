@@ -54,7 +54,7 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
     beds: 3,
     baths: 2.5,
     squareFeet: 1690,
-    matchReasons: [],
+    matchReasons: ["✓ For sale in Austin, TX"],
   });
   expect(homes.map(({ position }) => position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   const widget = (result._meta as { homes: Record<string, unknown>[] }).homes;
@@ -65,6 +65,68 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
     location: { lat: expect.any(Number), lng: expect.any(Number) },
     mapUrl: null,
   });
+});
+
+// The ticket's example, over the real Austin records: of the 18 for sale, four townhouses and condos have 3+ bd, 2+ ba
+// and 1,500+ sq ft, and one of them is in 78704.
+const townhouseOrCondo = {
+  city: "Austin, TX",
+  status: "forSale",
+  beds: { min: 3 },
+  baths: { min: 2 },
+  squareFeet: { min: 1500 },
+  propertyTypes: { types: ["townhouse", "condo"] },
+};
+
+test("search_homes keeps only Homes meeting every bed, bath, size and property type Criterion, with a chip each", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "a 3+ bed, 2+ bath townhouse or condo over 1,500 sq ft", criteria: townhouseOrCondo },
+  });
+
+  const content = result.structuredContent as { summary: string; chips: { label: string }[]; homes: { id: string }[] };
+  expect(content.homes.map(({ id }) => id)).toEqual([
+    "1008-Brickell-Loop,-Unit-A,-Austin,-TX-78744",
+    "1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704",
+    "103-Cartwheel-Bnd,-Unit-51,-Austin,-TX-78738",
+    "1006-Baylor-St,-Unit-201,-Austin,-TX-78703",
+  ]);
+  expect(content.chips.map(({ label }) => label)).toEqual([
+    "Austin, TX",
+    "For sale",
+    "3+ bd",
+    "2+ ba",
+    "1,500+ sq ft",
+    "Townhouse or condo",
+  ]);
+  expect(content.summary).toBe("4 matches in Austin, TX, from all 18 of the city's listings.");
+  // The model gets each Home's Match Reasons too: its first two met criteria, in Criteria order.
+  const refs = content.homes as unknown as { matchReasons: string[] }[];
+  expect(refs.map(({ matchReasons }) => matchReasons)).toEqual(Array(4).fill(["✓ 3+ bd", "✓ 2+ ba"]));
+});
+
+test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "a 3+ bed, 2+ bath townhouse or condo over 1,500 sq ft in 78704 or 78703",
+      criteria: { ...townhouseOrCondo, zips: ["78704", "78703"] },
+    },
+  });
+
+  const content = result.structuredContent as { summary: string; chips: { label: string }[]; homes: { id: string }[] };
+  expect(content.homes.map(({ id }) => id)).toEqual([
+    "1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704",
+    "1006-Baylor-St,-Unit-201,-Austin,-TX-78703",
+  ]);
+  expect(content.chips.map(({ label }) => label).slice(0, 2)).toEqual(["Austin, TX", "78704 or 78703"]);
+  expect(content.summary).toBe("2 matches in 78704 or 78703, from all 18 of the city's listings.");
 });
 
 test("search_homes shows only Homes for sale at or under the price, newest listed first, with chips and a count line", async () => {
@@ -143,6 +205,50 @@ test.each([
     criteria.status === "forSale" ? "For sale" : "For rent",
     label,
   ]);
+});
+
+test.each([
+  ["at least 3 beds", { beds: { min: 3 } }, "3+ bd"],
+  ["at most 2 beds", { beds: { max: 2 } }, "Up to 2 bd"],
+  ["2 to 4 beds", { beds: { min: 2, max: 4 } }, "2–4 bd"],
+  ["exactly 3 beds", { beds: { min: 3, max: 3 } }, "3 bd"],
+  ["at least 2.5 baths", { baths: { min: 2.5 } }, "2.5+ ba"],
+  ["a size range", { squareFeet: { min: 1500, max: 2000 } }, "1,500–2,000 sq ft"],
+  [
+    "three property types",
+    { propertyTypes: { types: ["singleFamily", "townhouse", "condo"] } },
+    "Single-family, townhouse or condo",
+  ],
+  ["three ZIPs", { zips: ["78704", "78745", "78702"] }, "78704, 78745 or 78702"],
+  ["a repeated ZIP once", { zips: ["78704", "78704"] }, "78704"],
+])("a chip reads %s the way people say it", async (_, criteria, label) => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either", ...criteria } },
+  });
+
+  expect((result.structuredContent as { chips: { label: string }[] }).chips.map((chip) => chip.label)).toContain(label);
+});
+
+test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is unknown stays, with no chip", async () => {
+  const [berkman] = listings.forSale as Record<string, unknown>[];
+  const uncounted = { ...berkman, bedrooms: null, bathrooms: null };
+  const rentCast = fakeRentCast({ sale: { body: [uncounted] }, rental: { body: [] } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "homes",
+      criteria: { city: "Austin, TX", status: "either", beds: { min: 0 }, baths: { min: 0 } },
+    },
+  });
+
+  const content = result.structuredContent as { chips: { label: string }[]; homes: { id: string }[] };
+  expect(content.homes.map(({ id }) => id)).toEqual(["4217-Berkman-Dr,-Austin,-TX-78723"]);
+  expect(content.chips.map(({ label }) => label)).toEqual(["Austin, TX", "For sale or rent"]);
 });
 
 test("with Status either, the chips say for sale or rent", async () => {
@@ -424,7 +530,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     location: { lat: 30.24987, lng: -97.76102 },
     photoUrl: null,
     mapUrl: null,
-    matchReasons: [],
+    matchReasons: ["✓ For rent in Austin, TX"],
   });
   expect(homes).toContainEqual({
     id: "2013-Arborside-Dr,-Austin,-TX-78754",
@@ -439,7 +545,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
     mapUrl: null,
-    matchReasons: [],
+    matchReasons: ["✓ For rent in Austin, TX"],
   });
 });
 
@@ -456,14 +562,20 @@ test.each([
   ["Land", "10002-Highway-Fm-969-Rd,-Austin,-TX-78724", "sale", "land", "2025-10-21T00:00:00.000Z"],
   ["Apartment", "1010-W-23rd-St,-Apt-10,-Austin,-TX-78705", "rental", "apartment", "2026-12-24T00:00:00.000Z"],
 ])(
-  "search_homes returns a RentCast %s listing with its property type and listed date",
+  "search_homes returns a RentCast %s listing, asked for by its property type, with its listed date",
   async (_, id, kind, propertyType, listedDate) => {
     const served = { body: [realRecord(id)] };
     const empty = { body: [] };
     const rentCast = fakeRentCast(kind === "sale" ? { sale: served, rental: empty } : { sale: empty, rental: served });
     const client = await connect({ provider: await liveProvider(rentCast) });
 
-    const result = await client.callTool(austin);
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: {
+        query: "homes",
+        criteria: { city: "Austin, TX", status: "either", propertyTypes: { types: [propertyType] } },
+      },
+    });
 
     expect((result._meta as { homes: unknown[] }).homes).toEqual([
       expect.objectContaining({ id, propertyType, listedDate }),
@@ -497,6 +609,15 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
+  // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
+  expect(tools[0]?.description).toContain(
+    "Translate vague or undefined words into criteria the app can filter on, by your own judgment",
+  );
+  expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
+  expect(tools[0]?.description).toContain("never translate words about who lives somewhere");
+  // Counts read as said: a bare number is exact, and only words like "at least" make it a minimum.
+  expect(tools[0]?.description).toContain("a bare number is exact ('1 bed' is beds.min 1 and beds.max 1)");
+  expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
   expect(tools[0]?.inputSchema.properties?.criteria).toMatchObject({
     type: "object",
     properties: { city: { type: "string" }, status: { enum: ["forSale", "forRent", "either"] } },
@@ -536,6 +657,15 @@ test.each([
   ["a price that isn't positive", { status: "forRent", price: { max: 0 } }, "price"],
   // A chip shows whole dollars, so a fractional limit would filter on a number the card never states.
   ["a price with cents", { status: "forSale", price: { max: 599999.5 } }, "whole dollars"],
+  ["a ZIP that isn't 5 digits", { status: "either", zips: ["7870"] }, "must be 5 digits"],
+  ["11 ZIPs", { status: "either", zips: Array.from({ length: 11 }, (_, i) => `787${10 + i}`) }, "at most 10 ZIPs"],
+  [
+    "more beds as the minimum than the maximum",
+    { status: "either", beds: { min: 4, max: 3 } },
+    "beds.min must be at most",
+  ],
+  ["a quarter bath", { status: "either", baths: { min: 2.25 } }, "whole or half baths"],
+  ["a property type it doesn't know", { status: "either", propertyTypes: { types: ["castle"] } }, "propertyTypes"],
 ])(
   "search_homes rejects Criteria with %s, with an error the model can act on, and fetches nothing",
   async (_, criteria, message) => {
