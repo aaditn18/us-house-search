@@ -27,8 +27,8 @@ address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
 **Chip**:
-One **Criterion** of the search as the row above the **Home Cards** shows it, such as "Under $600k", marked as a
-**Must-have** or a **Nice-to-have**.
+One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
+**Must-have** such as "Under $600k", a **Nice-to-have** such as "Nice: Townhouse", or "Can't check: charming".
 _Avoid_: tag, pill, filter button
 
 **Snapshot**:

@@ -4,7 +4,7 @@ import type { Home } from "./home.ts";
 // Vision end-state 4: at most two "why it matched" bullets per Home Card.
 const MATCH_REASONS = 2;
 
-/** What matching found: every Match (GLOSSARY.md), newest listed first. */
+/** What matching found: every Match (GLOSSARY.md), most nice-to-haves met first, then newest listed. */
 export type Matched = { matches: Home[] };
 
 /** Matches Homes against a search's Criteria. Pure: the caller decides how many to show. */
@@ -22,8 +22,8 @@ export function matchHomes(homes: Home[], criteria: Criteria): Matched {
   return { matches: ranked.map((home) => ({ ...home, matchReasons: matchReasons(home, list, criteria) })) };
 }
 
-// Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond city,
-// ZIP and Status that the Home meets, those.
+// Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond
+// city, ZIP and Status that the Home meets, those.
 function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
   const met = (priority: Criterion["priority"], mark: string) =>
     list.flatMap((criterion) =>

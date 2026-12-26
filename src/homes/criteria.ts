@@ -11,8 +11,8 @@ export type Range<T extends number = number> = { min?: T; max?: T; priority: Pri
 export type PriceRange = Range<Dollars>;
 
 /**
- * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. All are Must-haves for now. A
- * price needs one Status, since a sale total and a monthly rent can't share a range.
+ * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. A price needs one Status,
+ * since a sale total and a monthly rent can't share a range.
  */
 export type Criteria = {
   city: CoveredCity;
@@ -91,7 +91,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
 }
 
 /** The chips for a search's Criteria, in the order the card shows them. */
-export function chipsFor(criteria: Criteria, uncheckedRequests: string[] = []): Chip[] {
+export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
   return [
     ...criteriaOf(criteria).map(({ label, priority }) => ({
       label: priority === "nice" ? `Nice: ${label}` : label,

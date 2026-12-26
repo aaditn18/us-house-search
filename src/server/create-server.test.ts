@@ -151,6 +151,26 @@ test("a nice-to-have ranks Matches without excluding any, and an Unchecked Reque
   );
 });
 
+test("search_homes shows a repeated Unchecked Request once", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "charming homes in Austin, really charming",
+      criteria: { city: "Austin, TX", status: "either" },
+      uncheckedRequests: ["charming", " charming "],
+    },
+  });
+
+  const content = result.structuredContent as { chips: { label: string }[]; uncheckedRequests: string[] };
+  expect(content.uncheckedRequests).toEqual(["charming"]);
+  expect(content.chips.filter(({ label }) => label.startsWith("Can't check"))).toEqual([
+    { label: "Can't check: charming", priority: "unchecked" },
+  ]);
+});
+
 test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
@@ -675,6 +695,10 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   );
   expect(tools[0]?.description).toContain("City, zips and status are always must-haves.");
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
+  // A refinement re-sends the Unchecked Requests too, so their chips never silently drop out.
+  expect(tools[0]?.description).toContain("pass the criteria and uncheckedRequests every time");
+  // One range per fact, so a wish beside a need on the same fact is kept as an Unchecked Request.
+  expect(tools[0]?.description).toContain("pass the need as the criterion and the wish as an uncheckedRequest");
   // Counts read as said: a bare number is exact, and only words like "at least" make it a minimum.
   expect(tools[0]?.description).toContain("a bare number is exact ('1 bed' is beds.min 1 and beds.max 1)");
   expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
