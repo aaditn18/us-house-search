@@ -4,7 +4,7 @@ import type { Dollars, Home, PropertyType, SquareFeet } from "./home.ts";
 /** The Status a search asks for: one of a Home's, or either. */
 export type StatusCriterion = "forSale" | "forRent" | "either";
 
-/** A range of a count, a size or a price, both bounds included. "3 bed" is { min: 3 }; "exactly 3" is { min: 3, max: 3 }. */
+/** A range of a count, a size or a price, both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
 export type Range<T extends number = number> = { min?: T; max?: T };
 
 /** A range of prices: a total for sale, or a rent per month. */

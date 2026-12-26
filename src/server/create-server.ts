@@ -220,9 +220,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
       description: [
         "Find US homes matching what the person asks for. Turn their request into criteria and pass them every time,",
         "even when they only refine the last search. Status is either unless the words say for sale or for rent; a",
-        "price needs one Status ('$2,500 a month' means for rent). Beds, baths and squareFeet are ranges: '3 bed' is",
-        "beds.min 3, not exactly 3; 'over 1,500 sq ft' is squareFeet.min 1500; min and max are equal only when the",
-        "person says exactly. propertyTypes lists the types the person accepts ('house' is singleFamily); include land",
+        "price needs one Status ('$2,500 a month' means for rent). Beds, baths and squareFeet are ranges, read as the",
+        "person says them: a bare number is exact ('1 bed' is beds.min 1 and beds.max 1); 'at least', 'or more' or",
+        "'3+' sets only min; 'up to' or 'at most' sets only max; 'over 1,500 sq ft' is squareFeet.min 1500.",
+        "propertyTypes lists the types the person accepts ('house' is singleFamily); include land",
         "only when they ask for land or a lot. zips are 5-digit ZIP codes.",
         "Translate vague or undefined words into criteria the app can filter on, by your own judgment: a neighborhood",
         "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words become",

@@ -84,7 +84,7 @@ test("search_homes keeps only Homes meeting every bed, bath, size and property t
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "a 3 bed, 2 bath townhouse or condo over 1,500 sq ft", criteria: townhouseOrCondo },
+    arguments: { query: "a 3+ bed, 2+ bath townhouse or condo over 1,500 sq ft", criteria: townhouseOrCondo },
   });
 
   const content = result.structuredContent as { summary: string; chips: { label: string }[]; homes: { id: string }[] };
@@ -115,7 +115,7 @@ test("with ZIPs, search_homes keeps only Homes in them, and the line names the Z
   const result = await client.callTool({
     name: "search_homes",
     arguments: {
-      query: "a 3 bed, 2 bath townhouse or condo over 1,500 sq ft in 78704 or 78703",
+      query: "a 3+ bed, 2+ bath townhouse or condo over 1,500 sq ft in 78704 or 78703",
       criteria: { ...townhouseOrCondo, zips: ["78704", "78703"] },
     },
   });
@@ -615,7 +615,9 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   );
   expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
   expect(tools[0]?.description).toContain("never translate words about who lives somewhere");
-  expect(tools[0]?.description).toContain("'3 bed' is beds.min 3, not exactly 3");
+  // Counts read as said: a bare number is exact, and only words like "at least" make it a minimum.
+  expect(tools[0]?.description).toContain("a bare number is exact ('1 bed' is beds.min 1 and beds.max 1)");
+  expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
   expect(tools[0]?.inputSchema.properties?.criteria).toMatchObject({
     type: "object",
     properties: { city: { type: "string" }, status: { enum: ["forSale", "forRent", "either"] } },
