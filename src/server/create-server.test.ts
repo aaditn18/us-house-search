@@ -43,6 +43,16 @@ async function widgetUri(client: Client): Promise<string> {
   return String((tools[0]?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri);
 }
 
+// The 8 fake sale listings and two more copies of the first under new ids, so a search for sale fills all 10 places
+// with Matches; the copies leave the price range and the price per square foot standout as they were.
+const tenForSale = [
+  ...listings.forSale,
+  ...["500-Extra-St,-Austin,-TX-78723", "600-Extra-St,-Austin,-TX-78723"].map((id) => ({
+    ...(listings.forSale as Record<string, unknown>[])[0],
+    id,
+  })),
+];
+
 // The Matches among the Homes shown, which come before any Similar Homes.
 const matchIds = (homes: { id: string; similar?: boolean }[]) =>
   homes.filter(({ similar }) => !similar).map(({ id }) => id);
@@ -178,7 +188,7 @@ test("search_homes shows a repeated Unchecked Request once", async () => {
     name: "search_homes",
     arguments: {
       query: "charming homes in Austin, really charming",
-      criteria: { city: "Austin, TX", status: "either" },
+      criteria: { city: "Austin, TX", status: "forSale" },
       uncheckedRequests: ["charming", " charming "],
     },
   });
@@ -529,7 +539,7 @@ test.each([
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either", ...criteria } },
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "forSale", ...criteria } },
   });
 
   expect((result.structuredContent as { chips: { label: string }[] }).chips.map((chip) => chip.label)).toContain(label);
@@ -547,7 +557,7 @@ test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is 
       query: "homes",
       criteria: {
         city: "Austin, TX",
-        status: "either",
+        status: "forSale",
         beds: { min: 0, priority: "must" },
         baths: { min: 0, priority: "must" },
       },
@@ -556,17 +566,23 @@ test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is 
 
   const content = result.structuredContent as { chips: { label: string }[]; homes: { id: string }[] };
   expect(matchIds(content.homes)).toEqual(["4217-Berkman-Dr,-Austin,-TX-78723"]);
-  expect(content.chips.map(({ label }) => label)).toEqual(["Austin, TX", "For sale or rent"]);
+  expect(content.chips.map(({ label }) => label)).toEqual(["Austin, TX", "For sale"]);
 });
 
-test("with Status either, the chips say for sale or rent", async () => {
+test.each([
+  ["forSale", "For sale"],
+  ["forRent", "For rent"],
+])("a search with Status %s has the %s chip", async (status, label) => {
   const client = await connect();
 
-  const result = await client.callTool(austin);
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status } },
+  });
 
   expect((result.structuredContent as { chips: unknown }).chips).toEqual([
     { label: "Austin, TX", priority: "must" },
-    { label: "For sale or rent", priority: "must" },
+    { label, priority: "must" },
   ]);
 });
 
@@ -577,7 +593,7 @@ test("search_homes asks which covered city the person means when none is given, 
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "3 bed under $600k", criteria: { status: "either" } },
+    arguments: { query: "3 bed under $600k", criteria: { status: "forSale" } },
   });
 
   expect(result.isError).toBeFalsy();
@@ -593,46 +609,48 @@ test("search_homes asks which covered city the person means when none is given, 
 test("search_homes shows the 10 newest listed Homes, one per property, and counts every Home it checked", async () => {
   const [berkman] = listings.forSale as Record<string, unknown>[];
   const newest = { ...berkman, id: "100-Newest-St,-Austin,-TX-78701", listedDate: "2026-12-20T00:00:00.000Z" };
+  const older = { ...berkman, id: "300-Older-St,-Austin,-TX-78701", listedDate: "2026-10-01T00:00:00.000Z" };
   const undated = { ...berkman, id: "200-Undated-St,-Austin,-TX-78701", listedDate: null };
-  // The same property, also listed for rent and seen more recently there than for sale, so the rental is kept.
-  const berkmanForRent = { ...berkman, price: 2900, lastSeenDate: "2026-12-18T00:00:00.000Z" };
-  const rentCast = fakeRentCast({
-    sale: { body: [...listings.forSale, newest, undated] },
-    rental: { body: [...listings.forRent, berkmanForRent] },
-  });
+  // The same property again, seen more recently at a lower price, so that record is the one kept.
+  const berkmanAgain = { ...berkman, price: 575000, lastSeenDate: "2026-12-18T00:00:00.000Z" };
+  const rentCast = fakeRentCast({ sale: { body: [...listings.forSale, newest, older, undated, berkmanAgain] } });
   const client = await connect({ provider: await liveProvider(rentCast) });
 
   const result = await client.callTool(austin);
 
-  const { homes, summary } = result.structuredContent as { homes: { id: string; status: string }[]; summary: string };
-  // By listed date: Shadywood (2026-10-28) and the undated record fall past the 10th place.
-  expect(homes.map(({ id, status }) => `${status} ${id}`)).toEqual([
-    "forSale 100-Newest-St,-Austin,-TX-78701",
-    "forRent 907-W-Annie-St,-Unit-4,-Austin,-TX-78704",
-    "forSale 3109-Govalle-Ave,-Austin,-TX-78702",
-    "forSale 7113-Lancret-Hill-Dr,-Austin,-TX-78745",
-    "forRent 2013-Arborside-Dr,-Austin,-TX-78754",
-    "forSale 5309-Avenue-F,-Austin,-TX-78751",
-    "forSale 1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
-    "forSale 1913-Cedar-Ave,-Austin,-TX-78702",
-    "forSale 2817-Wheless-Ln,-Austin,-TX-78723",
-    "forRent 4217-Berkman-Dr,-Austin,-TX-78723",
+  const { homes, summary } = result.structuredContent as {
+    homes: { id: string; price: { dollars: number } }[];
+    summary: string;
+  };
+  // By listed date: the undated record falls past the 10th place.
+  expect(homes.map(({ id }) => id)).toEqual([
+    "100-Newest-St,-Austin,-TX-78701",
+    "3109-Govalle-Ave,-Austin,-TX-78702",
+    "7113-Lancret-Hill-Dr,-Austin,-TX-78745",
+    "5309-Avenue-F,-Austin,-TX-78751",
+    "1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
+    "1913-Cedar-Ave,-Austin,-TX-78702",
+    "2817-Wheless-Ln,-Austin,-TX-78723",
+    "4217-Berkman-Dr,-Austin,-TX-78723",
+    "6611-Shadywood-Dr,-Austin,-TX-78745",
+    "300-Older-St,-Austin,-TX-78701",
   ]);
-  // 8 + 2 fixtures, the newest and the undated record: Berkman counts once.
-  expect(summary).toBe("12 matches in Austin, TX, from all 12 of the city's listings.");
+  expect(homes.find(({ id }) => id === berkman?.id)?.price.dollars).toBe(575000);
+  // The 8 fixtures, the newest, the older and the undated record: Berkman counts once.
+  expect(summary).toBe("11 matches in Austin, TX, from all 11 of the city's listings.");
 });
 
 test.each([
-  ["named only in the request", { query: "Find me homes in Austin.", criteria: { status: "either" } }],
-  ["written without its state", { query: "homes", criteria: { city: "Austin", status: "either" } }],
-  ["written in lower case with its state", { query: "homes", criteria: { city: "austin tx", status: "either" } }],
+  ["named only in the request", { query: "Find me homes in Austin.", criteria: { status: "forSale" } }],
+  ["written without its state", { query: "homes", criteria: { city: "Austin", status: "forSale" } }],
+  ["written in lower case with its state", { query: "homes", criteria: { city: "austin tx", status: "forSale" } }],
   [
     "named in the request while city is empty",
-    { query: "Find me homes in Austin.", criteria: { city: "", status: "either" } },
+    { query: "Find me homes in Austin.", criteria: { city: "", status: "forSale" } },
   ],
   [
     "named in the request while city names only the state",
-    { query: "Find me homes in Austin.", criteria: { city: "Texas", status: "either" } },
+    { query: "Find me homes in Austin.", criteria: { city: "Texas", status: "forSale" } },
   ],
 ])("search_homes finds the covered city when it is %s", async (_, args) => {
   const client = await connect();
@@ -642,18 +660,18 @@ test.each([
   expect(result.isError).toBeFalsy();
   expect(result.structuredContent).toMatchObject({
     city: "Austin, TX",
-    summary: "10 matches in Austin, TX, from all 10 of the city's listings.",
+    summary: "8 of the 8 Austin, TX homes we checked meet all your criteria.",
   });
 });
 
 test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
-  const complete = await connect();
+  const complete = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale } })) });
   const sampled = await connect({
-    provider: await liveProvider(fakeRentCast({ sale: { body: listings.forSale, total: 1234 } })),
+    provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale, total: 1234 } })),
   });
   const search = {
     name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
   };
 
   const fromComplete = await complete.callTool(search);
@@ -662,17 +680,17 @@ test("search_homes tells the model what it applied, and says so when a Snapshot 
   expect(fromComplete.content).toEqual([
     {
       type: "text",
-      text: "10 matches in Austin, TX, from all 10 of the city's listings. " + austinEitherTail,
+      text: "10 matches in Austin, TX, from all 10 of the city's listings. " + austinSaleTail,
     },
   ]);
   expect(fromSample.content).toEqual([
     {
       type: "text",
-      text: "10 matches in Austin, TX, from 10 of the city's 1,236 listings. " + austinEitherTail,
+      text: "10 matches in Austin, TX, from 10 of the city's 1,234 listings. " + austinSaleTail,
     },
   ]);
   expect(fromSample.structuredContent).toMatchObject({
-    summary: "10 matches in Austin, TX, from 10 of the city's 1,236 listings.",
+    summary: "10 matches in Austin, TX, from 10 of the city's 1,234 listings.",
   });
 });
 
@@ -687,7 +705,7 @@ test.each([
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "a home near a park", criteria: { city: "San Francisco, CA", status: "either" } },
+    arguments: { query: "a home near a park", criteria: { city: "San Francisco, CA", status: "forSale" } },
   });
 
   expect(result.isError).toBeFalsy();
@@ -737,22 +755,22 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
   });
   await (await connect({ provider: filler })).callTool({
     name: "search_homes",
-    arguments: { query: "x", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "x", criteria: { city: "Austin, TX", status: "forSale" } },
   });
   const offline = fakeRentCast();
   const later = createRentCastProvider({ cacheDir, apiKey: "test-key", live: false, fetch: offline.fetch });
 
   const result = await (await connect({ provider: later })).callTool({
     name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
   });
 
-  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(8);
   expect(offline.requests).toEqual([]);
   // The cache file contract from CLAUDE.md (External APIs), which the fill script and the running app share.
   const folder = join(cacheDir, "rentcast");
   const files = await readdir(folder);
-  expect(files).toHaveLength(2);
+  expect(files).toHaveLength(1);
   const saved = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(folder, file), "utf8"))));
   expect(saved).toContainEqual({
     request: {
@@ -765,24 +783,6 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
   });
   expect(files.every((file) => /^[0-9a-f]{64}\.json$/.test(file))).toBe(true);
   expect(JSON.stringify(saved)).not.toContain("test-key");
-});
-
-test("a city with only its sale Snapshot cached is shown as only part of the city's listings", async () => {
-  const cacheDir = await emptyCacheDir();
-  // The 18 real sale records: 16 with a fact on record match, more than the 10 places, so the line counts them.
-  const fetch = fakeRentCast({ sale: { body: realAustin.forSale } }).fetch;
-  const filler = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch });
-  await filler.snapshot("Austin, TX", "sale");
-  const client = await connect({ provider: createRentCastProvider({ cacheDir, apiKey: undefined, live: false }) });
-
-  const result = await client.callTool({
-    name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
-  });
-
-  expect(result.structuredContent).toMatchObject({
-    summary: "16 matches in Austin, TX, from 18 of the city's listings (only part of them is loaded).",
-  });
 });
 
 test.each([
@@ -799,7 +799,7 @@ test.each([
     const client = await connect({ provider, logged });
     const search = {
       name: "search_homes",
-      arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+      arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
     };
 
     const result = await client.callTool(search);
@@ -814,7 +814,7 @@ test.each([
     ]);
     expect(logged[0]).toMatchObject({
       outcome: "unavailable",
-      errors: [expect.stringContaining(error), expect.stringContaining(error)],
+      errors: [expect.stringContaining(error)],
       durationMs: expect.any(Number),
     });
     expect(again.isError).toBeFalsy();
@@ -823,33 +823,44 @@ test.each([
   },
 );
 
-test("the first live search fetches one whole-city request per listing kind, and a repeat search fetches nothing", async () => {
-  const rentCast = fakeRentCast();
-  const client = await connect({ provider: await liveProvider(rentCast) });
-  const search = {
-    name: "search_homes",
-    arguments: { query: "a home with a yard", criteria: { city: "Austin, TX", status: "either" } },
-  };
-
-  const first = await client.callTool(search);
-  const repeat = await client.callTool(search);
-
-  expect(first.isError).toBeFalsy();
-  expect((first.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
-  expect(repeat.structuredContent).toEqual(first.structuredContent);
-  expect(rentCast.requests.map(({ url }) => url.href).sort()).toEqual([
-    "https://api.rentcast.io/v1/listings/rental/long-term?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+test.each([
+  [
+    "forSale",
+    8,
     "https://api.rentcast.io/v1/listings/sale?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
-  ]);
-  expect(rentCast.requests.map(({ headers }) => headers.get("X-Api-Key"))).toEqual(["test-key", "test-key"]);
-});
+  ],
+  [
+    "forRent",
+    2,
+    "https://api.rentcast.io/v1/listings/rental/long-term?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+  ],
+])(
+  "the first live search for %s fetches one whole-city request of its listing kind only, and a repeat fetches nothing",
+  async (status, count, url) => {
+    const rentCast = fakeRentCast();
+    const client = await connect({ provider: await liveProvider(rentCast) });
+    const search = {
+      name: "search_homes",
+      arguments: { query: "a home with a yard", criteria: { city: "Austin, TX", status } },
+    };
+
+    const first = await client.callTool(search);
+    const repeat = await client.callTool(search);
+
+    expect(first.isError).toBeFalsy();
+    expect((first.structuredContent as { homes: unknown[] }).homes).toHaveLength(count);
+    expect(repeat.structuredContent).toEqual(first.structuredContent);
+    expect(rentCast.requests.map(({ url }) => url.href)).toEqual([url]);
+    expect(rentCast.requests.map(({ headers }) => headers.get("X-Api-Key"))).toEqual(["test-key"]);
+  },
+);
 
 test("search_homes returns rentals for rent at a monthly price, with unknown facts as null", async () => {
   const client = await connect();
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes to rent in Austin", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes to rent in Austin", criteria: { city: "Austin, TX", status: "forRent" } },
   });
 
   const { homes } = result._meta as { homes: unknown[] };
@@ -911,7 +922,11 @@ test.each([
       name: "search_homes",
       arguments: {
         query: "homes",
-        criteria: { city: "Austin, TX", status: "either", propertyTypes: { types: [propertyType], priority: "must" } },
+        criteria: {
+          city: "Austin, TX",
+          status: kind === "sale" ? "forSale" : "forRent",
+          propertyTypes: { types: [propertyType], priority: "must" },
+        },
       },
     });
 
@@ -986,8 +1001,14 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
   expect(tools[0]?.inputSchema.properties?.criteria).toMatchObject({
     type: "object",
-    properties: { city: { type: "string" }, status: { enum: ["forSale", "forRent", "either"] } },
+    properties: { city: { type: "string" }, status: { enum: ["forSale", "forRent"] } },
   });
+  // Every search has one Status: the person's words, then the price against $25,000, then for sale (ADR 0005).
+  expect(tools[0]?.description).toContain(
+    "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' " +
+      "mean forRent; 'buy' or 'for sale' mean forSale), otherwise the price ($25,000 or more is forSale, less is " +
+      "forRent), otherwise forSale.",
+  );
   expect(await widgetUri(client)).toMatch(/^ui:\/\/widget\/home-cards-[0-9a-f]{12}\.html$/);
 });
 
@@ -1009,9 +1030,11 @@ test("the home cards widget is served as an MCP Apps resource", async () => {
 
 test.each([
   [
-    "a price with Status either",
-    { status: "either", price: { max: 600000, priority: "must" } },
-    "A price needs status forSale or forRent",
+    "Status either",
+    { status: "either" },
+    "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' " +
+      "mean forRent; 'buy' or 'for sale' mean forSale), otherwise the price ($25,000 or more is forSale, less is " +
+      "forRent), otherwise forSale.",
   ],
   [
     "a minimum price above the maximum",
@@ -1023,26 +1046,26 @@ test.each([
   ["a price that isn't positive", { status: "forRent", price: { max: 0, priority: "must" } }, "price"],
   // A chip shows whole dollars, so a fractional limit would filter on a number the card never states.
   ["a price with cents", { status: "forSale", price: { max: 599999.5, priority: "must" } }, "whole dollars"],
-  ["a ZIP that isn't 5 digits", { status: "either", zips: { codes: ["7870"], priority: "must" } }, "must be 5 digits"],
+  ["a ZIP that isn't 5 digits", { status: "forSale", zips: { codes: ["7870"], priority: "must" } }, "must be 5 digits"],
   [
     "11 ZIPs",
-    { status: "either", zips: { codes: Array.from({ length: 11 }, (_, i) => `787${10 + i}`), priority: "must" } },
+    { status: "forSale", zips: { codes: Array.from({ length: 11 }, (_, i) => `787${10 + i}`), priority: "must" } },
     "at most 10 ZIPs",
   ],
   [
     "more beds as the minimum than the maximum",
-    { status: "either", beds: { min: 4, max: 3, priority: "must" } },
+    { status: "forSale", beds: { min: 4, max: 3, priority: "must" } },
     "beds.min must be at most",
   ],
-  ["a range without a priority", { status: "either", beds: { min: 3 } }, "priority"],
+  ["a range without a priority", { status: "forSale", beds: { min: 3 } }, "priority"],
   [
     "a wish on a nice-to-have",
-    { status: "either", beds: { min: 3, priority: "nice", ideally: { min: 4 } } },
+    { status: "forSale", beds: { min: 3, priority: "nice", ideally: { min: 4 } } },
     "beds.ideally needs priority must",
   ],
   [
     "a wish whose minimum is above its maximum",
-    { status: "either", beds: { min: 3, priority: "must", ideally: { min: 5, max: 4 } } },
+    { status: "forSale", beds: { min: 3, priority: "must", ideally: { min: 5, max: 4 } } },
     "beds.ideally.min must be at most",
   ],
   [
@@ -1052,23 +1075,23 @@ test.each([
   ],
   [
     "a wish outside its need",
-    { status: "either", squareFeet: { min: 2000, priority: "must", ideally: { min: 1500 } } },
+    { status: "forSale", squareFeet: { min: 2000, priority: "must", ideally: { min: 1500 } } },
     "squareFeet.ideally must lie within criteria.squareFeet",
   ],
   [
     "a wished ZIP that isn't one of the ZIPs",
-    { status: "either", zips: { codes: ["78704"], priority: "must", ideally: { codes: ["78745"] } } },
+    { status: "forSale", zips: { codes: ["78704"], priority: "must", ideally: { codes: ["78745"] } } },
     "zips.ideally must lie within criteria.zips",
   ],
   [
     "a wished property type that isn't one of the types",
-    { status: "either", propertyTypes: { types: ["condo"], priority: "must", ideally: { types: ["townhouse"] } } },
+    { status: "forSale", propertyTypes: { types: ["condo"], priority: "must", ideally: { types: ["townhouse"] } } },
     "propertyTypes.ideally must lie within criteria.propertyTypes",
   ],
-  ["a quarter bath", { status: "either", baths: { min: 2.25, priority: "must" } }, "whole or half baths"],
+  ["a quarter bath", { status: "forSale", baths: { min: 2.25, priority: "must" } }, "whole or half baths"],
   [
     "a property type it doesn't know",
-    { status: "either", propertyTypes: { types: ["castle"], priority: "must" } },
+    { status: "forSale", propertyTypes: { types: ["castle"], priority: "must" } },
     "propertyTypes",
   ],
 ])(
@@ -1098,7 +1121,7 @@ test.each([
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either" }, uncheckedRequests },
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "forSale" }, uncheckedRequests },
   });
 
   expect(result.isError).toBe(true);
@@ -1114,7 +1137,7 @@ test.each([
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query, criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query, criteria: { city: "Austin, TX", status: "forSale" } },
   });
 
   expect(result.isError).toBe(true);
@@ -1133,7 +1156,7 @@ test.each([
 
     const result = await client.callTool({
       name: "search_homes",
-      arguments: { query: "homes near downtown", criteria: { ...city, status: "either" } },
+      arguments: { query: "homes near downtown", criteria: { ...city, status: "forSale" } },
     });
 
     expect(result.isError).toBe(true);
@@ -1145,7 +1168,7 @@ test.each([
   },
 );
 
-test.each([["both covered cities", { query: "homes in Austin or San Francisco", criteria: { status: "either" } }]])(
+test.each([["both covered cities", { query: "homes in Austin or San Francisco", criteria: { status: "forSale" } }]])(
   "search_homes asks which covered city the person means when they name %s, and fetches nothing",
   async (_, args) => {
     const rentCast = fakeRentCast();
@@ -1179,17 +1202,17 @@ test("search_homes skips each Listing missing its id, address, price or status, 
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
   });
 
   expect(result.isError).toBeFalsy();
   const { homes, summary } = result.structuredContent as { homes: { id: string }[]; summary: string };
-  expect(summary).toBe("10 matches in Austin, TX, from all 10 of the city's listings.");
+  expect(summary).toBe("8 of the 8 Austin, TX homes we checked meet all your criteria.");
   expect(homes.map(({ id }) => id).filter((id) => id.startsWith("bad-"))).toEqual([]);
   expect(logged).toEqual([
     expect.objectContaining({
       event: "search_homes",
-      homes: 10,
+      homes: 8,
       skipped: 4,
       skippedFields: ["addressLine1", "id", "price", "status"],
     }),
@@ -1203,7 +1226,7 @@ test("each search_homes call is logged with counts and timing, never with the re
 
   await client.callTool({
     name: "search_homes",
-    arguments: { query: request, criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: request, criteria: { city: "Austin, TX", status: "forSale" } },
   });
 
   expect(logged).toEqual([
@@ -1212,9 +1235,9 @@ test("each search_homes call is logged with counts and timing, never with the re
       outcome: "results",
       source: "live",
       ageDays: 0,
-      requestsUsed: 2,
-      homes: 10,
-      matches: 10,
+      requestsUsed: 1,
+      homes: 8,
+      matches: 8,
       similar: 0,
       ids: { user: false, conversation: false },
       metaKeys: [],
@@ -1252,12 +1275,12 @@ const DAY = 24 * 60 * 60 * 1000;
 const day0 = new Date("2026-12-01T09:00:00.000Z");
 const onDay = (days: number) => () => new Date(day0.getTime() + days * DAY);
 const down = { body: { message: "Service unavailable" }, status: 503 };
-// What the tool text adds after the line for an Austin search of either Status on the fake data: the Criteria, the
-// headline and the reply rule. Prices per square foot of the six single-family homes run from $302 to $363, median
-// $335.60, so none stands out 15% below it; with 10 Matches the headline is their price range.
-const austinEitherTail =
-  "Criteria: Austin, TX; For sale or rent. Headline: Matches run from $449k to $615k for sale and from $1,450 to " +
-  "$2,200/mo for rent. Reply in at most three sentences: what was found, what couldn't be checked, and what changed " +
+// What the tool text adds after the line for an Austin search for sale on the fake data: the Criteria, the headline
+// and the reply rule. Prices per square foot of the six single-family homes run from $302 to $363, median $335.60, so
+// none stands out 15% below it, and the headline is the 8 Matches' price range.
+const austinSaleTail =
+  "Criteria: Austin, TX; For sale. Headline: Matches for sale run from $449k to $615k. Reply in at most three " +
+  "sentences: what was found, what couldn't be checked, and what changed " +
   "or how you read vague words; the headline; " +
   "one next step as a question. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
   "Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
@@ -1265,7 +1288,7 @@ const austinEitherTail =
 
 const austin = {
   name: "search_homes",
-  arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+  arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
 };
 
 async function austinFilledOnDay0() {
@@ -1278,7 +1301,6 @@ async function austinFilledOnDay0() {
     now: onDay(0),
   });
   await filler.snapshot("Austin, TX", "sale");
-  await filler.snapshot("Austin, TX", "rental");
   return cacheDir;
 }
 
@@ -1330,7 +1352,7 @@ test("a Snapshot younger than 14 days is served from the cache with no request",
   const { requests, summary, logged } = await searchAustin(cacheDir, { day: 13, rentCast: refreshed() });
 
   expect(requests).toEqual([]);
-  expect(summary).toBe("10 matches in Austin, TX, from all 10 of the city's listings.");
+  expect(summary).toBe("8 of the 8 Austin, TX homes we checked meet all your criteria.");
   expect(logged[0]).toMatchObject({ outcome: "results", source: "cache", ageDays: 13 });
 });
 
@@ -1340,7 +1362,7 @@ test("an expired Snapshot is refreshed when live fetching is on, and the refresh
   const { requests, summary, logged } = await searchAustin(cacheDir, { day: 15, rentCast: refreshed() });
   const nextDay = await searchAustin(cacheDir, { day: 16, live: false });
 
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(1);
   expect(summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
   expect(logged[0]).toMatchObject({ outcome: "results", source: "live", ageDays: 0 });
   // The next day, with live fetching off, the cache holds the refreshed Snapshot, a day old.
@@ -1359,15 +1381,15 @@ test("an expired Snapshot is served from the cache with its age when live fetchi
     {
       type: "text",
       text:
-        "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 15 days ago: live data is unavailable. " +
-        austinEitherTail,
+        "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 15 days ago: live data is unavailable. " +
+        austinSaleTail,
     },
   ]);
   expect(result.structuredContent).toMatchObject({ staleDays: 15 });
   expect(logged[0]).toMatchObject({ outcome: "results", source: "stale", ageDays: 15 });
 });
 
-test("a failed refresh keeps the old Snapshot, serves it with its age, sends one request per kind and leaves the cache unchanged", async () => {
+test("a failed refresh keeps the old Snapshot, serves it with its age, sends one request and leaves the cache unchanged", async () => {
   const cacheDir = await austinFilledOnDay0();
   const before = await cacheFiles(cacheDir);
 
@@ -1376,18 +1398,11 @@ test("a failed refresh keeps the old Snapshot, serves it with its age, sends one
     rentCast: fakeRentCast({ sale: down, rental: down }),
   });
 
-  expect(requests.map(({ url }) => url.pathname).sort()).toEqual([
-    "/v1/listings/rental/long-term",
-    "/v1/listings/sale",
-  ]);
+  expect(requests.map(({ url }) => url.pathname)).toEqual(["/v1/listings/sale"]);
   expect(summary).toBe(
-    "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 20 days ago: live data is unavailable.",
+    "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 20 days ago: live data is unavailable.",
   );
-  expect(logged[0]).toMatchObject({
-    source: "stale",
-    ageDays: 20,
-    errors: [expect.stringContaining("503"), expect.stringContaining("503")],
-  });
+  expect(logged[0]).toMatchObject({ source: "stale", ageDays: 20, errors: [expect.stringContaining("503")] });
   expect(await cacheFiles(cacheDir)).toEqual(before);
 });
 
@@ -1401,13 +1416,13 @@ test("with no Snapshot and a failed request, the city is unavailable right now",
     homes: [],
     summary: "Austin, TX is unavailable right now: live data can't be fetched, so there are no Homes to show.",
   });
-  expect(logged[0]).toMatchObject({ outcome: "unavailable", source: null, ageDays: null, requestsUsed: 2 });
+  expect(logged[0]).toMatchObject({ outcome: "unavailable", source: null, ageDays: null, requestsUsed: 1 });
 });
 
 test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot is served, until the oldest age out", async () => {
-  const cacheDir = await austinFilledOnDay0(); // 2 requests on day 0
+  const cacheDir = await austinFilledOnDay0(); // 1 request on day 0
   const failing = () => fakeRentCast({ sale: down, rental: down });
-  for (let search = 0; search < 21; search++) await searchAustin(cacheDir, { day: 15, rentCast: failing() }); // 42 more
+  for (let search = 0; search < 43; search++) await searchAustin(cacheDir, { day: 15, rentCast: failing() }); // 43 more
 
   const lastAllowed = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
   const capped = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
@@ -1417,14 +1432,11 @@ test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot
   expect(lastAllowed.logged[0]).toMatchObject({ requestsUsed: 45 });
   expect(capped.requests).toEqual([]);
   expect(capped.summary).toBe(
-    "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 15 days ago: live data is unavailable.",
+    "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 15 days ago: live data is unavailable.",
   );
-  expect(capped.logged[0]).toMatchObject({
-    source: "stale",
-    errors: [expect.stringContaining("45"), expect.stringContaining("45")],
-  });
+  expect(capped.logged[0]).toMatchObject({ source: "stale", errors: [expect.stringContaining("45")] });
   // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
-  expect(agedOut.requests).toHaveLength(2);
+  expect(agedOut.requests).toHaveLength(1);
   expect(agedOut.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
 });
 
@@ -1458,12 +1470,12 @@ test.each([
   const { summary, logged } = await searchAustin(cacheDir, { day: 20, rentCast: unreachable });
 
   expect(summary).toBe(
-    "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 20 days ago: live data is unavailable.",
+    "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 20 days ago: live data is unavailable.",
   );
   expect(logged[0]).toMatchObject({
     source: "stale",
-    requestsUsed: 4,
-    errors: [expect.stringContaining("couldn't be reached"), expect.stringContaining("couldn't be reached")],
+    requestsUsed: 2,
+    errors: [expect.stringContaining("couldn't be reached")],
   });
 });
 
@@ -1483,14 +1495,11 @@ test("after a failed request the server sends no more until it restarts, and kee
   await client.callTool(austin);
   const later = await client.callTool(austin);
 
-  expect(rentCast.requests).toHaveLength(2); // one per kind, from the first search only
+  expect(rentCast.requests).toHaveLength(1); // from the first search only
   expect((later.structuredContent as { summary: string }).summary).toBe(
-    "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 20 days ago: live data is unavailable.",
+    "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 20 days ago: live data is unavailable.",
   );
-  expect(logged[1]).toMatchObject({
-    source: "stale",
-    errors: [expect.stringContaining("restart"), expect.stringContaining("restart")],
-  });
+  expect(logged[1]).toMatchObject({ source: "stale", errors: [expect.stringContaining("restart")] });
 });
 
 test("a call that throws is logged as failed, with its duration", async () => {
@@ -1525,10 +1534,8 @@ test.each([
   const result = await client.callTool(austin);
 
   const homes = (result._meta as { homes: { id: string; mapUrl: string | null }[] }).homes;
-  expect(homes).toHaveLength(10);
-  expect(homes[0]?.mapUrl).toBe(
-    mapped ? "https://homes.example.dev/map/907-W-Annie-St%2C-Unit-4%2C-Austin%2C-TX-78704" : null,
-  );
+  expect(homes).toHaveLength(8);
+  expect(homes[0]?.mapUrl).toBe(mapped ? "https://homes.example.dev/map/3109-Govalle-Ave%2C-Austin%2C-TX-78702" : null);
   expect(homes.every((home) => (home.mapUrl === null) === !mapped)).toBe(true);
 });
 
@@ -1561,7 +1568,7 @@ test("a failed map cleanup still returns the search's Homes", async () => {
   const result = await client.callTool(austin);
 
   expect(result.isError).toBeFalsy();
-  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(8);
 });
 
 test("the widget's address changes whenever its contents or its image origin change, so ChatGPT never shows a cached old widget", async () => {
@@ -1717,6 +1724,80 @@ test("a mismatch names the field and both numbers, a resend with a mismatchReaso
   }
 });
 
+test("homes under $600,000 sent as for rent are rejected, telling ChatGPT the search is for sale, and fetch nothing", async () => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "find me homes in Austin under $600,000",
+      criteria: { city: "Austin, TX", status: "forRent", price: { max: 600000, priority: "must" } },
+    },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(result.content).toEqual([
+    {
+      type: "text",
+      text: "criteria.status is forRent, but criteria.price has a bound of $600,000: a price of $25,000 or more is for sale. Correct criteria.status, or resend the same criteria with a mismatchReason: income, monthlyPayment, otherCost, limitRemoved, approximate or other.",
+    },
+  ]);
+  expect(rentCast.requests).toEqual([]);
+});
+
+test.each([
+  [
+    "a sale price under $25,000",
+    "homes for sale in Austin under $2,500",
+    { status: "forSale", price: { max: 2500, priority: "must" } },
+    "criteria.status is forSale, but criteria.price has a bound of $2,500: a price under $25,000 is for rent.",
+  ],
+  [
+    "a rent with a minimum of $25,000",
+    "homes in Austin over $25,000",
+    { status: "forRent", price: { min: 25000, priority: "must" } },
+    "criteria.status is forRent, but criteria.price has a bound of $25,000: a price of $25,000 or more is for sale.",
+  ],
+])("%s is rejected as contradicting its Status", async (_, query, criteria, message) => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query, criteria: austinWith(criteria) } });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain(message);
+});
+
+test.each([
+  [
+    "a rent just under $25,000",
+    "homes in Austin under $24,999",
+    { status: "forRent", price: { max: 24999, priority: "must" } },
+    undefined,
+  ],
+  [
+    "a sale price of exactly $25,000",
+    "homes in Austin over $25,000",
+    { status: "forSale", price: { min: 25000, priority: "must" } },
+    undefined,
+  ],
+  [
+    "a $30,000-a-month penthouse, with a mismatchReason",
+    "a $30,000 a month penthouse in Austin",
+    { status: "forRent", price: { max: 30000, priority: "must" } },
+    "other",
+  ],
+])("%s is accepted", async (_, query, criteria, mismatchReason) => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query, criteria: austinWith(criteria), ...(mismatchReason ? { mismatchReason } : {}) },
+  });
+
+  expect(result.isError ?? false).toBe(false);
+});
+
 test("a bed count that disagrees names both counts", async () => {
   const client = await connect();
 
@@ -1724,7 +1805,7 @@ test("a bed count that disagrees names both counts", async () => {
     name: "search_homes",
     arguments: {
       query: "three bedrooms in Austin",
-      criteria: { city: "Austin, TX", status: "either", beds: { min: 2, max: 2, priority: "must" } },
+      criteria: { city: "Austin, TX", status: "forSale", beds: { min: 2, max: 2, priority: "must" } },
     },
   });
 
@@ -1740,7 +1821,7 @@ test("search_homes rejects a mismatchReason outside the fixed list, and fetches 
     name: "search_homes",
     arguments: {
       query: "homes in Austin",
-      criteria: { city: "Austin, TX", status: "either" },
+      criteria: { city: "Austin, TX", status: "forSale" },
       mismatchReason: "the person changed their mind",
     },
   });
@@ -1756,20 +1837,20 @@ test.each([
   [
     "a size range",
     "2,000-3,000 sq ft in Austin",
-    { status: "either", squareFeet: { min: 2000, max: 3000, priority: "must" } },
+    { status: "forSale", squareFeet: { min: 2000, max: 3000, priority: "must" } },
   ],
   [
     "a hyphenated size",
     "a 2,000-square-foot home in Austin",
-    { status: "either", squareFeet: { min: 2000, priority: "must" } },
+    { status: "forSale", squareFeet: { min: 2000, priority: "must" } },
   ],
   ["$1.2 mil", "homes in Austin up to $1.2 mil", { status: "forSale", price: { max: 1200000, priority: "must" } }],
   ["$1.2MM", "homes in Austin up to $1.2MM", { status: "forSale", price: { max: 1200000, priority: "must" } }],
-  ["4 bds", "4 bds in Austin", { status: "either", beds: { min: 4, max: 4, priority: "must" } }],
-  ["3 brs", "3 brs in Austin", { status: "either", beds: { min: 3, max: 3, priority: "must" } }],
-  ["ten bedrooms", "ten bedrooms in Austin", { status: "either", beds: { min: 10, max: 10, priority: "must" } }],
-  ["11 beds, past ten", "11 beds in Austin", { status: "either", beds: { min: 2, max: 2, priority: "must" } }],
-  ["1.5 bedrooms, not a count", "1.5 bedrooms in Austin", { status: "either" }],
+  ["4 bds", "4 bds in Austin", { status: "forSale", beds: { min: 4, max: 4, priority: "must" } }],
+  ["3 brs", "3 brs in Austin", { status: "forSale", beds: { min: 3, max: 3, priority: "must" } }],
+  ["ten bedrooms", "ten bedrooms in Austin", { status: "forSale", beds: { min: 10, max: 10, priority: "must" } }],
+  ["11 beds, past ten", "11 beds in Austin", { status: "forSale", beds: { min: 2, max: 2, priority: "must" } }],
+  ["1.5 bedrooms, not a count", "1.5 bedrooms in Austin", { status: "forSale" }],
   [
     "2,500 a month with no dollar sign",
     "homes for rent in Austin, 2,500 a month",
@@ -1800,7 +1881,7 @@ test.each([
 
     const result = await client.callTool({
       name: "search_homes",
-      arguments: { query, criteria: austinWith({ status: "either", beds: { ...beds, priority: "must" } }) },
+      arguments: { query, criteria: austinWith({ status: "forSale", beds: { ...beds, priority: "must" } }) },
     });
 
     expect(result.isError).toBe(true);
@@ -1953,8 +2034,8 @@ test("the same Criteria twice in one chat say nothing changed", async () => {
   const { search } = await connectWithClock();
   const alex = chat("user-7f3a", "chat-91c2");
 
-  await search(alex, "homes in Austin", { status: "either" });
-  const again = await search(alex, "show me those again", { status: "either" });
+  await search(alex, "homes in Austin", { status: "forSale" });
+  const again = await search(alex, "show me those again", { status: "forSale" });
 
   expect(again.change).toEqual({ added: [], removed: [], changed: [] });
   expect(again.text).toContain("Same criteria as the last search.");
@@ -1985,15 +2066,15 @@ test("a chat's memory lasts 24 hours after its last search, then expires", async
   const { clock, search } = await connectWithClock();
   const alex = chat("user-7f3a", "chat-91c2");
 
-  await search(alex, "homes in Austin", { status: "either" });
+  await search(alex, "homes in Austin", { status: "forSale" });
   clock.now += 23 * HOUR;
-  const nextMorning = await search(alex, "homes in Austin", { status: "either" });
+  const nextMorning = await search(alex, "homes in Austin", { status: "forSale" });
   // 46 hours after the first search but 23 after the last, so the memory is still there.
   clock.now += 23 * HOUR;
-  const stillKnown = await search(alex, "homes in Austin", { status: "either" });
+  const stillKnown = await search(alex, "homes in Austin", { status: "forSale" });
   // 24 hours after that last search, so the memory is gone.
   clock.now += 24 * HOUR;
-  const dayAfter = await search(alex, "homes in Austin", { status: "either" });
+  const dayAfter = await search(alex, "homes in Austin", { status: "forSale" });
 
   expect(nextMorning.change).toEqual({ added: [], removed: [], changed: [] });
   expect(stillKnown.change).toEqual({ added: [], removed: [], changed: [] });
@@ -2004,12 +2085,12 @@ test("a widget checking for the newest search never keeps a chat's memory alive"
   const { clock, search, isNewest } = await connectWithClock();
   const alex = chat("user-7f3a", "chat-91c2");
 
-  await search(alex, "homes in Austin", { status: "either" });
+  await search(alex, "homes in Austin", { status: "forSale" });
   // The person reopens the chat the next day, and ChatGPT restarts its widgets, which each check.
   clock.now += 23 * HOUR;
   await isNewest(alex, 0);
   clock.now += 2 * HOUR;
-  const dayAfter = await search(alex, "homes in Austin", { status: "either" });
+  const dayAfter = await search(alex, "homes in Austin", { status: "forSale" });
 
   // 25 hours after the last search, so the memory is gone, as if no widget had checked.
   expect(dayAfter.change).toBeNull();
@@ -2050,8 +2131,8 @@ test("a call without both ids gets no memory: it is checked fresh every time", a
 
   const first = await search({ "openai/subject": "user-7f3a" }, query, wrong);
   const repeated = await search({ "openai/subject": "user-7f3a" }, query, wrong);
-  const homes = await search({}, "homes in Austin", { status: "either" });
-  const again = await search({}, "homes in Austin", { status: "either" });
+  const homes = await search({}, "homes in Austin", { status: "forSale" });
+  const again = await search({}, "homes in Austin", { status: "forSale" });
 
   expect([first, repeated].map(({ result }) => result.isError ?? false)).toEqual([true, true]);
   expect([homes.change, again.change]).toEqual([null, null]);
@@ -2061,36 +2142,33 @@ test("a call without both ids gets no memory: it is checked fresh every time", a
 test.each([
   // All 8 fake sale prices are shown: median $570,500, 10% below is $513,450, down to $510,000. Rents $1,450 and
   // $2,200: median $1,825, 10% below is $1,642.50, down to $1,600.
-  ["either", { forSale: 510000, forRent: 1600 }],
   ["forSale", { forSale: 510000 }],
-])(
-  "a search for %s returns cheaperMax for each Status shown, and the tool says what it is for",
-  async (status, cheaper) => {
-    const client = await connect();
+  ["forRent", { forRent: 1600 }],
+])("a search for %s returns cheaperMax for its Status, and the tool says what it is for", async (status, cheaper) => {
+  const client = await connect();
 
-    const result = await client.callTool({
-      name: "search_homes",
-      arguments: { query: "homes in Austin", criteria: austinWith({ status }) },
-    });
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in Austin", criteria: austinWith({ status }) },
+  });
 
-    expect((result.structuredContent as { cheaperMax: unknown }).cheaperMax).toEqual(cheaper);
-    const { tools } = await client.listTools();
-    expect(tools[0]?.description).toContain(
-      "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status",
-    );
-  },
-);
+  expect((result.structuredContent as { cheaperMax: unknown }).cheaperMax).toEqual(cheaper);
+  const { tools } = await client.listTools();
+  expect(tools[0]?.description).toContain(
+    "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for its Status",
+  );
+});
 
 test("a ZIP that was only a bonus becoming a must-have reads as one change, not a change to the city", async () => {
   const { search } = await connectWithClock();
   const alex = chat("user-7f3a", "chat-91c2");
 
   await search(alex, "homes in Austin, bonus if it's in 78704", {
-    status: "either",
+    status: "forSale",
     zips: { codes: ["78704"], priority: "nice" },
   });
   const must = await search(alex, "it has to be 78704", {
-    status: "either",
+    status: "forSale",
     zips: { codes: ["78704"], priority: "must" },
   });
 
@@ -2133,13 +2211,13 @@ test("a refinement to a city that isn't cached still says what changed", async (
       _meta: chat("user-7f3a", "chat-91c2"),
     });
 
-  await call("either");
+  await call("forSale");
   const result = await call("forRent");
 
   expect(result.content).toEqual([
     {
       type: "text",
-      text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale or rent → For rent.",
+      text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale → For rent.",
     },
   ]);
 });

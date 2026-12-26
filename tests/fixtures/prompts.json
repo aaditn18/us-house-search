@@ -34,7 +34,7 @@
   {
     "query": "more than 3 beds in Austin",
     "states": ["beds"],
-    "criteria": { "city": "Austin, TX", "status": "either", "beds": { "min": 4, "priority": "must" } }
+    "criteria": { "city": "Austin, TX", "status": "forSale", "beds": { "min": 4, "priority": "must" } }
   },
   {
     "query": "fewer than 3 bedrooms for rent in Austin",
@@ -83,7 +83,7 @@
     "states": ["beds"],
     "criteria": {
       "city": "Austin, TX",
-      "status": "either",
+      "status": "forSale",
       "zips": { "codes": ["78704", "78745"], "priority": "must" },
       "beds": { "min": 3, "max": 3, "priority": "must" }
     }
@@ -93,7 +93,7 @@
     "states": ["beds"],
     "criteria": {
       "city": "Austin, TX",
-      "status": "either",
+      "status": "forSale",
       "beds": { "min": 3, "max": 3, "priority": "must" },
       "propertyTypes": { "types": ["townhouse", "condo"], "priority": "must" }
     }
@@ -129,7 +129,7 @@
     "states": [],
     "criteria": {
       "city": "Austin, TX",
-      "status": "either",
+      "status": "forSale",
       "beds": { "min": 3, "priority": "nice" },
       "baths": { "min": 2, "priority": "nice" },
       "propertyTypes": { "types": ["singleFamily", "townhouse"], "priority": "nice" }
@@ -138,18 +138,18 @@
   {
     "query": "homes in Austin near good schools",
     "states": [],
-    "criteria": { "city": "Austin, TX", "status": "either" },
+    "criteria": { "city": "Austin, TX", "status": "forSale" },
     "uncheckedRequests": ["near good schools"]
   },
   {
     "query": "homes in Austin in a neighborhood without many children",
     "states": [],
-    "criteria": { "city": "Austin, TX", "status": "either" }
+    "criteria": { "city": "Austin, TX", "status": "forSale" }
   },
   {
     "query": "a quiet, charming home in Austin",
     "states": [],
-    "criteria": { "city": "Austin, TX", "status": "either" },
+    "criteria": { "city": "Austin, TX", "status": "forSale" },
     "uncheckedRequests": ["quiet", "charming"]
   },
   {
@@ -194,7 +194,7 @@
     "states": [],
     "criteria": {
       "city": "Austin, TX",
-      "status": "either",
+      "status": "forSale",
       "baths": { "min": 2, "priority": "must" },
       "squareFeet": { "min": 1500, "priority": "must" }
     }

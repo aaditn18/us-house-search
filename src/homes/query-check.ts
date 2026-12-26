@@ -11,8 +11,17 @@ export const mismatchReasons = [
 ] as const;
 export type MismatchReason = (typeof mismatchReasons)[number];
 
-/** A field whose stated numbers none of the Criteria's bounds agree with, and the sentence that says so. */
-export type Mismatch = { field: "price" | "beds"; message: string };
+/**
+ * A price this high or higher is a sale total, and a lower one a monthly rent (ADR 0005): in the cached Austin
+ * listings the highest rent is $19,945 a month and the lowest sale price $32,000, so the boundary sits in the gap.
+ */
+export const SALE_PRICE_FROM = 25_000;
+
+/**
+ * A field whose stated numbers none of the Criteria's bounds agree with, or a Status its price contradicts, and the
+ * sentence that says so.
+ */
+export type Mismatch = { field: "price" | "beds" | "status"; message: string };
 
 /**
  * Checks the prices and bed counts the person's request states against ChatGPT's Criteria. A field the request doesn't
@@ -31,7 +40,20 @@ export function checkQuery(query: string, criteria: Criteria): Mismatch | null {
     const said = stated.map(({ value }) => says(value)).join(" and ");
     return { field, message: `The request states ${said}, but criteria.${field} is ${applied}.` };
   }
-  return null;
+  return statusMismatch(criteria);
+}
+
+// A price bound on the other side of SALE_PRICE_FROM from the Status: a rent of $25,000 or more, or a sale under it.
+function statusMismatch({ status, price }: Criteria): Mismatch | null {
+  const forSale = status === "forSale";
+  const bounds = [price?.min, price?.max].filter((bound) => bound !== undefined);
+  const contradicting = bounds.find((bound) => bound >= SALE_PRICE_FROM !== forSale);
+  if (contradicting === undefined) return null;
+  const means = forSale
+    ? `a price under ${dollars(SALE_PRICE_FROM)} is for rent`
+    : `a price of ${dollars(SALE_PRICE_FROM)} or more is for sale`;
+  const message = `criteria.status is ${status}, but criteria.price has a bound of ${dollars(contradicting)}: ${means}.`;
+  return { field: "status", message };
 }
 
 /**

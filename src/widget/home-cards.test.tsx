@@ -58,7 +58,7 @@ function result(
     matchReasons,
     similar: false,
   }));
-  const criteria = { city: "Austin, TX", status: "either" } as const;
+  const criteria = { city: "Austin, TX", status: "forSale" } as const;
   const searched = {
     query: "homes in Austin",
     city: "Austin, TX",

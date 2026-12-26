@@ -96,7 +96,7 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
 // Every Criterion but city, ZIP and Status, in five groups, each in Criteria order: met must-haves and met
 // nice-to-haves (✓), missed must-haves and missed nice-to-haves (✗, naming the Home's own fact), then facts the Home
 // has no record of ("? 2,000+ sq ft unknown"). A met wish reads in its need's place ("✓ 4 bd"); a wish missed while
-// its need is met is a missed nice-to-have, by its own label ("✗ 4 bd wanted"). With nothing to list, the Home is for sale or rent in the city.
+// its need is met is a missed nice-to-have, by its own label ("✗ 4 bd wanted"). With nothing to list, it gets its Status and city.
 function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
   const metMust: string[] = [];
   const metNice: string[] = [];

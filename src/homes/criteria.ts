@@ -1,8 +1,5 @@
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Dollars, Home, PropertyType, SquareFeet } from "./home.ts";
-
-/** The Status a search asks for: one of a Home's, or either. */
-export type StatusCriterion = "forSale" | "forRent" | "either";
+import type { Dollars, Home, PropertyType, SquareFeet, Status } from "./home.ts";
 
 /** Both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
 export type Bounds<T extends number = number> = { min?: T; max?: T };
@@ -20,8 +17,8 @@ export type Range<T extends number = number> = Wishful<Bounds<T>>;
 export type PriceRange = Range<Dollars>;
 
 /**
- * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. A price needs one Status,
- * since a sale total and a monthly rent can't share a range.
+ * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. Every search has one Status
+ * (ADR 0005), so its price is a sale total or a monthly rent.
  */
 export type Criteria = {
   city: CoveredCity;
@@ -32,7 +29,9 @@ export type Criteria = {
   squareFeet?: Range<SquareFeet>;
   /** The property types, any of which a Home may be. */
   propertyTypes?: Wishful<{ types: PropertyType[] }>;
-} & ({ status: "either"; price?: never } | { status: "forSale" | "forRent"; price?: PriceRange });
+  status: Status;
+  price?: PriceRange;
+};
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
@@ -100,11 +99,7 @@ const neighborTypes: Partial<Record<PropertyType, PropertyType[]>> = {
 };
 
 /** How a Status reads on a chip and on a card's tag. */
-export const statusLabels: Record<StatusCriterion, string> = {
-  forSale: "For sale",
-  forRent: "For rent",
-  either: "For sale or rent",
-};
+export const statusLabels: Record<Status, string> = { forSale: "For sale", forRent: "For rent" };
 
 /** A search's Criteria in the order the card's chips show them and Match Reasons name them. */
 export function criteriaOf(criteria: Criteria): Criterion[] {
@@ -125,7 +120,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     label: statusLabels[status],
     priority: "must",
     reason: null,
-    meets: (home) => status === "either" || home.status === status,
+    meets: (home) => home.status === status,
   });
   if (price) {
     const priced: Measure<Dollars> = {
@@ -335,15 +330,15 @@ function saleAmount(dollars: number): string {
   return full.format(dollars);
 }
 
-export function priceAmount(status: "forSale" | "forRent", dollars: number): string {
+export function priceAmount(status: Status, dollars: number): string {
   return status === "forRent" ? full.format(dollars) : saleAmount(dollars);
 }
 
-function perMonth(status: "forSale" | "forRent"): string {
+function perMonth(status: Status): string {
   return status === "forRent" ? "/mo" : "";
 }
 
-function priceLabel(status: "forSale" | "forRent", { min, max }: Bounds): string {
+function priceLabel(status: Status, { min, max }: Bounds): string {
   const amount = (dollars: number) => priceAmount(status, dollars);
   const month = perMonth(status);
   if (min !== undefined && max !== undefined) return `${amount(min)}–${amount(max)}${month}`;
