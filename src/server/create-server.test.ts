@@ -220,6 +220,7 @@ test.each([
     "Single-family, townhouse or condo",
   ],
   ["three ZIPs", { zips: ["78704", "78745", "78702"] }, "78704, 78745 or 78702"],
+  ["a repeated ZIP once", { zips: ["78704", "78704"] }, "78704"],
 ])("a chip reads %s the way people say it", async (_, criteria, label) => {
   const client = await connect();
 
@@ -229,6 +230,25 @@ test.each([
   });
 
   expect((result.structuredContent as { chips: { label: string }[] }).chips.map((chip) => chip.label)).toContain(label);
+});
+
+test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is unknown stays, with no chip", async () => {
+  const [berkman] = listings.forSale as Record<string, unknown>[];
+  const uncounted = { ...berkman, bedrooms: null, bathrooms: null };
+  const rentCast = fakeRentCast({ sale: { body: [uncounted] }, rental: { body: [] } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "homes",
+      criteria: { city: "Austin, TX", status: "either", beds: { min: 0 }, baths: { min: 0 } },
+    },
+  });
+
+  const content = result.structuredContent as { chips: { label: string }[]; homes: { id: string }[] };
+  expect(content.homes.map(({ id }) => id)).toEqual(["4217-Berkman-Dr,-Austin,-TX-78723"]);
+  expect(content.chips.map(({ label }) => label)).toEqual(["Austin, TX", "For sale or rent"]);
 });
 
 test("with Status either, the chips say for sale or rent", async () => {

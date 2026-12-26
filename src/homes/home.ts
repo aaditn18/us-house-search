@@ -4,8 +4,16 @@ import type { Chip, Criteria } from "./criteria.ts";
 export type Status = "forSale" | "forRent";
 
 /** What kind of building, or land, a Home is. */
-export type PropertyType =
-  "singleFamily" | "condo" | "townhouse" | "multiFamily" | "apartment" | "manufactured" | "land";
+export const propertyTypes = [
+  "singleFamily",
+  "condo",
+  "townhouse",
+  "multiFamily",
+  "apartment",
+  "manufactured",
+  "land",
+] as const;
+export type PropertyType = (typeof propertyTypes)[number];
 
 // A brand keeps two values of one primitive type apart, so a price can never be passed where square feet belong.
 declare const brand: unique symbol;

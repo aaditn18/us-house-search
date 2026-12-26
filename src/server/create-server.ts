@@ -3,15 +3,16 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
+import { type Criteria, chipsFor, orList, type Range, type StatusCriterion } from "../homes/criteria.ts";
 import {
-  type Criteria,
-  chipsFor,
-  orList,
-  type PriceRange,
-  type Range,
-  type StatusCriterion,
-} from "../homes/criteria.ts";
-import type { Home, HomeRef, SearchResult, WidgetHomes } from "../homes/home.ts";
+  type Dollars,
+  type Home,
+  type HomeRef,
+  propertyTypes,
+  type SearchResult,
+  type SquareFeet,
+  type WidgetHomes,
+} from "../homes/home.ts";
 import { matchHomes } from "../homes/match-homes.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
@@ -28,27 +29,14 @@ const CARDS_SHOW_THE_HOMES =
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
 // A min-max pair, both optional, with min ≤ max: the shape of every range Criterion.
-function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, unit: string) {
+function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least, most]: [string, string]) {
   return z
-    .object({
-      min: bound.optional().describe(`The fewest or smallest ${unit} wanted.`),
-      max: bound.optional().describe(`The most or largest ${unit} wanted.`),
-    })
+    .object({ min: bound.optional().describe(least), max: bound.optional().describe(most) })
     .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
       message: `criteria.${name}.min must be at most criteria.${name}.max`,
     })
     .optional();
 }
-
-const propertyTypes = [
-  "singleFamily",
-  "condo",
-  "townhouse",
-  "multiFamily",
-  "apartment",
-  "manufactured",
-  "land",
-] as const;
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
 const criteriaInput = z
@@ -67,26 +55,23 @@ const criteriaInput = z
     status: z
       .enum(["forSale", "forRent", "either"])
       .describe("forSale or forRent when the words say so, otherwise either."),
-    price: z
-      .object({
-        min: dollars.optional().describe("The lowest price in dollars: a total for sale, or a rent per month."),
-        max: dollars.optional().describe("The highest price in dollars: a total for sale, or a rent per month."),
-      })
-      .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
-        message: "criteria.price.min must be at most criteria.price.max",
-      })
-      .optional(),
-    beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), "bedrooms"),
+    price: rangeInput("price", dollars, [
+      "The lowest price in dollars: a total for sale, or a rent per month.",
+      "The highest price in dollars: a total for sale, or a rent per month.",
+    ]),
+    beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), [
+      "The fewest bedrooms wanted.",
+      "The most bedrooms wanted; 0 is a studio.",
+    ]),
     baths: rangeInput(
       "baths",
       z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20),
-      "bathrooms",
+      ["The fewest bathrooms wanted.", "The most bathrooms wanted."],
     ),
-    squareFeet: rangeInput(
-      "squareFeet",
-      z.number().int("criteria.squareFeet must be whole").min(1).max(100_000),
-      "square feet",
-    ),
+    squareFeet: rangeInput("squareFeet", z.number().int("criteria.squareFeet must be whole").min(1).max(100_000), [
+      "The smallest size wanted, in square feet.",
+      "The largest size wanted, in square feet.",
+    ]),
     propertyTypes: z
       .object({ types: z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length) })
       .optional()
@@ -104,19 +89,19 @@ const kindsFor: Record<StatusCriterion, ListingKind[]> = {
 
 type Bounds = { min?: number | undefined; max?: number | undefined } | undefined;
 
-// An empty range is no Criterion at all, and an absent bound leaves no key behind.
-function boundsOf(range: Bounds): Range | undefined {
-  if (range?.min === undefined && range?.max === undefined) return undefined;
-  return {
-    ...(range.min === undefined ? {} : { min: range.min }),
-    ...(range.max === undefined ? {} : { max: range.max }),
-  };
+// An empty range is no Criterion at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home
+// with the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
+function boundsOf<T extends number>(range: Bounds): Range<T> | undefined {
+  const min = range?.min === 0 ? undefined : range?.min;
+  const max = range?.max;
+  if (min === undefined && max === undefined) return undefined;
+  return { ...(min === undefined ? {} : { min: min as T }), ...(max === undefined ? {} : { max: max as T }) };
 }
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
 function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
   const { status, price, zips, beds, baths, squareFeet, propertyTypes } = input;
-  const [bedRange, bathRange, sizeRange] = [boundsOf(beds), boundsOf(baths), boundsOf(squareFeet)];
+  const [bedRange, bathRange, sizeRange] = [boundsOf(beds), boundsOf(baths), boundsOf<SquareFeet>(squareFeet)];
   const facts = {
     ...(zips ? { zips: [...new Set(zips)] } : {}),
     ...(bedRange ? { beds: bedRange } : {}),
@@ -124,7 +109,7 @@ function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): C
     ...(sizeRange ? { squareFeet: sizeRange } : {}),
     ...(propertyTypes ? { propertyTypes: { types: [...new Set(propertyTypes.types)] } } : {}),
   };
-  const priced = boundsOf(price) as PriceRange | undefined;
+  const priced = boundsOf<Dollars>(price);
   return status === "either"
     ? { city, status, ...facts }
     : { city, status, ...facts, ...(priced ? { price: priced } : {}) };

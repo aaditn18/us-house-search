@@ -32,6 +32,10 @@ const homes = [
   home("rent-3100", "forRent", 3100, "2026-12-22T00:00:00.000Z"),
 ];
 const sqft = (feet: number) => feet as SquareFeet;
+// Every Criterion but city and Status, for a search for sale in Austin.
+type SaleFacts = Omit<Criteria, "city" | "status" | "price"> & { price?: PriceRange };
+const forSale = (found: Home[], facts: SaleFacts) =>
+  matchHomes(found, { city: "Austin, TX", status: "forSale", ...facts }).matches;
 const ids = (found: Home[]) => found.map(({ id }) => id);
 const austin = (rest: { status: "either" } | { status: "forSale" | "forRent"; price?: PriceRange }): Criteria => ({
   city: "Austin, TX",
@@ -70,14 +74,13 @@ test("beds, baths and square feet keep Homes inside each range, and an unknown f
       squareFeet: sqft(1800),
     }),
   ];
-  const found = (criteria: Partial<Criteria>) =>
-    ids(matchHomes(sized, { ...austin({ status: "forSale" }), ...criteria } as Criteria).matches);
+  const found = (facts: SaleFacts) => ids(forSale(sized, facts));
 
   expect(found({ beds: { min: 3 } })).toEqual(["3bd-2ba-1500", "4bd-2.5ba-unsized"]);
   expect(found({ beds: { max: 3 } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600"]);
   expect(found({ baths: { min: 2, max: 2 } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600", "unknown-bd-2ba-1800"]);
-  expect(found({ squareFeet: { min: 1500 } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600", "unknown-bd-2ba-1800"]);
-  expect(found({ beds: { min: 3 }, squareFeet: { min: 1500 } })).toEqual(["3bd-2ba-1500"]);
+  expect(found({ squareFeet: { min: sqft(1500) } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600", "unknown-bd-2ba-1800"]);
+  expect(found({ beds: { min: 3 }, squareFeet: { min: sqft(1500) } })).toEqual(["3bd-2ba-1500"]);
 });
 
 test("ZIPs and property types keep the Homes in any of them, and an unknown property type is not met", () => {
@@ -92,8 +95,7 @@ test("ZIPs and property types keep the Homes in any of them, and an unknown prop
     }),
     home("untyped-78704", "forSale", 500000, "2026-12-01T00:00:00.000Z", { propertyType: null }),
   ];
-  const found = (criteria: Partial<Criteria>) =>
-    ids(matchHomes(placed, { ...austin({ status: "forSale" }), ...criteria } as Criteria).matches);
+  const found = (facts: SaleFacts) => ids(forSale(placed, facts));
 
   expect(found({ zips: ["78704", "78745"] })).toEqual(["townhouse-78704", "condo-78745", "untyped-78704"]);
   expect(found({ propertyTypes: { types: ["townhouse", "condo"] } })).toEqual(["townhouse-78704", "condo-78745"]);
@@ -117,8 +119,7 @@ test("a Home with no beds, baths or square feet on record is left out unless the
       squareFeet: null,
     }),
   ];
-  const found = (criteria: Partial<Criteria>) =>
-    ids(matchHomes(lots, { ...austin({ status: "forSale" }), ...criteria } as Criteria).matches);
+  const found = (facts: SaleFacts) => ids(forSale(lots, facts));
 
   expect(found({})).toEqual(["house", "lot-with-a-shed"]);
   expect(found({ propertyTypes: { types: ["land"] } })).toEqual(["bare-lot", "lot-with-a-shed"]);
@@ -135,10 +136,7 @@ test("each Match names its first two met criteria, skipping city, ZIP and Status
     beds: 3,
     baths: 2.5,
   });
-  const reasons = (criteria: Partial<Criteria>, homes = [townhouse]) =>
-    matchHomes(homes, { ...austin({ status: "forSale" }), ...criteria } as Criteria).matches.map(
-      ({ matchReasons }) => matchReasons,
-    );
+  const reasons = (facts: SaleFacts) => forSale([townhouse], facts).map(({ matchReasons }) => matchReasons);
 
   expect(reasons({ price: { max: 600000 as Dollars }, beds: { min: 3 }, baths: { min: 2 } })).toEqual([
     ["✓ Under $600k", "✓ 3+ bd"],

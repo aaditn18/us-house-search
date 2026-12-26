@@ -1,14 +1,14 @@
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Dollars, Home, PropertyType } from "./home.ts";
+import type { Dollars, Home, PropertyType, SquareFeet } from "./home.ts";
 
 /** The Status a search asks for: one of a Home's, or either. */
 export type StatusCriterion = "forSale" | "forRent" | "either";
 
-/** A range of prices, both bounds included: a total for sale, or a rent per month. */
-export type PriceRange = { min?: Dollars; max?: Dollars };
+/** A range of a count, a size or a price, both bounds included. "3 bed" is { min: 3 }; "exactly 3" is { min: 3, max: 3 }. */
+export type Range<T extends number = number> = { min?: T; max?: T };
 
-/** A range of a count or a size, both bounds included. "3 bed" is { min: 3 }; "exactly 3" is { min: 3, max: 3 }. */
-export type Range = { min?: number; max?: number };
+/** A range of prices: a total for sale, or a rent per month. */
+export type PriceRange = Range<Dollars>;
 
 /**
  * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. All are Must-haves for now. A
@@ -20,7 +20,7 @@ export type Criteria = {
   zips?: string[];
   beds?: Range;
   baths?: Range;
-  squareFeet?: Range;
+  squareFeet?: Range<SquareFeet>;
   /** The property types, any of which a Home may be. */
   propertyTypes?: { types: PropertyType[] };
 } & ({ status: "either"; price?: never } | { status: "forSale" | "forRent"; price?: PriceRange });
@@ -90,7 +90,11 @@ export function chipsFor(criteria: Criteria): Chip[] {
   return criteriaOf(criteria).map(({ label, priority }) => ({ label, priority }));
 }
 
-function rangeCriterion(label: string, { min, max }: Range, fact: (home: Home) => number | null): Criterion {
+function rangeCriterion<T extends number>(
+  label: string,
+  { min, max }: Range<T>,
+  fact: (home: Home) => T | null,
+): Criterion {
   return {
     label,
     priority: "must",
@@ -103,7 +107,7 @@ function rangeCriterion(label: string, { min, max }: Range, fact: (home: Home) =
 }
 
 /** How a property type reads inside a sentence; a chip or a Match Reason capitalizes its first word. */
-export const typeNames: Record<PropertyType, string> = {
+const typeNames: Record<PropertyType, string> = {
   singleFamily: "single-family",
   condo: "condo",
   townhouse: "townhouse",
@@ -118,7 +122,7 @@ export function orList(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
 }
 
-export function capitalized(text: string): string {
+function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
