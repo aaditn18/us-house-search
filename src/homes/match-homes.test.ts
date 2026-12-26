@@ -247,8 +247,8 @@ test("a wish within a need ranks the Homes meeting both first, and names the wis
   // A missed wish is a missed nice-to-have beside its met need.
   expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
     ["✓ 4 bd"],
-    ["✓ 3+ bd", "✗ 3 bd, 4 wanted"],
-    ["✓ 3+ bd", "✗ 5 bd, 4 wanted"],
+    ["✓ 3+ bd", "✗ 4 bd wanted"],
+    ["✓ 3+ bd", "✗ 4 bd wanted"],
   ]);
 });
 
@@ -274,8 +274,8 @@ test("every kind of Criterion takes a wish the same way: ZIPs, property types an
   // Each meets one wish more than none: the townhouse in 78745 meets two, the condo under $450k one.
   expect(ids(found)).toEqual(["78745-townhouse", "78704-condo"]);
   expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
-    ["✓ Under $500k", "✓ Townhouse", "✗ $30k over $450k"],
-    ["✓ Under $450k", "✓ Condo", "✗ Condo, not townhouse"],
+    ["✓ Under $500k", "✓ Townhouse", "✗ Under $450k wanted"],
+    ["✓ Under $450k", "✓ Condo", "✗ Townhouse wanted"],
   ]);
 });
 
@@ -490,7 +490,7 @@ test("every card lists every Criterion but city, ZIP and Status: met, then misse
   );
 
   // Met must-haves, met nice-to-haves, missed must-haves, missed nice-to-haves, unknown; Criteria order in each.
-  // A met wish reads in its need's place ("4 bd"); a missed one is a missed nice-to-have.
+  // A met wish reads in its need's place ("4 bd"); a missed one is a missed nice-to-have, named by its own label.
   expect(matches.map(({ matchReasons }) => matchReasons)).toEqual([
     ["✓ Under $600k", "✓ 4 bd", "✓ 2,000+ sq ft", "✓ Townhouse", "✗ 1 ba, 2+ wanted"],
   ]);
@@ -499,9 +499,30 @@ test("every card lists every Criterion but city, ZIP and Status: met, then misse
       "✓ 3+ bd",
       "✓ 2+ ba",
       "✗ $30k over $600k",
-      "✗ 3 bd, 4 wanted",
+      "✗ 4 bd wanted",
       "✗ Single-family, not townhouse",
       "? 2,000+ sq ft unknown",
     ],
+  ]);
+});
+
+test("a Home that misses a need lists only the need, even when it meets the need's wish", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const { similar } = forSaleSplit(
+    [
+      home("too-big", "forSale", 500000, day, { squareFeet: sqft(3000) }),
+      home("two-beds", "forSale", 500000, day, { beds: 2, squareFeet: sqft(2000) }),
+    ],
+    {
+      price: { max: 600000 as Dollars, priority: "must" },
+      beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } },
+      // "1,500–2,500 sq ft, ideally 2,000+": 3,000 sq ft misses the need but meets the wish.
+      squareFeet: { min: sqft(1500), max: sqft(2500), priority: "must", ideally: { min: sqft(2000) } },
+    },
+  );
+
+  expect(similar.map(({ id, matchReasons }) => [id, matchReasons])).toEqual([
+    ["two-beds", ["✓ Under $600k", "✓ 2,000+ sq ft", "✗ 2 bd, 3+ wanted"]],
+    ["too-big", ["✓ Under $600k", "✓ 3+ bd", "✗ 3,000 sq ft, 1,500–2,500 wanted", "✗ 4 bd wanted"]],
   ]);
 });

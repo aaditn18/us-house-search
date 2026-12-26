@@ -97,27 +97,31 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
 // Every Criterion but city, ZIP and Status, in five groups, each in Criteria order: met must-haves and met
 // nice-to-haves (✓), missed must-haves and missed nice-to-haves (✗, naming the Home's own fact), then facts the Home
 // has no record of ("? 2,000+ sq ft unknown"). A met wish reads in its need's place ("✓ 4 bd"); a wish missed while
-// its need is met is a missed nice-to-have. With nothing to list, the Home is for sale or rent in the city.
+// its need is met is a missed nice-to-have, by its own label ("✗ 4 bd wanted"). With nothing to list, the Home is for sale or rent in the city.
 function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
   const metMust: string[] = [];
   const metNice: string[] = [];
   const missedMust: string[] = [];
   const missedNice: string[] = [];
   const unknown: string[] = [];
-  const add = ({ label, priority, reason, miss, meets }: Criterion) => {
-    if (!reason) return;
-    const missed = miss ? miss(home) : meets(home) ? null : { words: null };
+  const add = ({ label, priority, reason, miss }: Criterion) => {
+    // Every Criterion with a reason says how a Home misses it.
+    if (!reason || !miss) return;
+    const missed = miss(home);
     if (missed === null) (priority === "must" ? metMust : metNice).push(`✓ ${reason(home)}`);
     else if (missed.words === null) unknown.push(`? ${label} unknown`);
     else (priority === "must" ? missedMust : missedNice).push(`✗ ${missed.words}`);
   };
   for (const criterion of list) {
     const { wish } = criterion;
+    // City, ZIPs and Status have no reason: a card never lists them, or their wishes.
+    if (!criterion.reason) continue;
     if (!wish || !criterion.meets(home)) add(criterion);
     else if (wish.meets(home)) add({ ...wish, priority: criterion.priority });
     else {
       add(criterion);
-      add(wish);
+      // The need already names the Home's fact, so the wish names only what was wanted.
+      missedNice.push(`✗ ${wish.label} wanted`);
     }
   }
   const reasons = [...metMust, ...metNice, ...missedMust, ...missedNice, ...unknown];
