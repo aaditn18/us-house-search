@@ -3,11 +3,25 @@ import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts
 import { HomeCards, ResultsPanel } from "./home-cards.tsx";
 import type { Host } from "./host.ts";
 
-// How old an answer may be and still take the side panel. ChatGPT shows an answer within seconds of the server
-// making it, while a restarted widget's answer is as old as its search.
-// shortcut: two searches under a minute apart and then a reload can let the older one ask again, and a browser clock a
-// minute off the server's stops every request; upgrade to a host-given sign of a replay if ChatGPT ever offers one.
+// How old an answer may be and still take the side panel, only for a chat our server can't name (no ChatGPT ids, or
+// its memory lost on a restart): ChatGPT shows an answer within seconds of the server making it, while a restarted
+// widget's answer is as old as its search.
 const FRESH_MS = 60_000;
+
+/**
+ * Whether this answer is its chat's newest, by our server, which remembers each chat's newest answer; null when the
+ * server can't say, so the caller falls back to the answer's age.
+ */
+async function isNewest(host: Host, searchedAt: number): Promise<boolean | null> {
+  try {
+    const { isError, structuredContent } = await host.callServerTool("is_newest_search", { searchedAt });
+    const newest = (structuredContent as { newest?: unknown } | undefined)?.newest;
+    return !isError && typeof newest === "boolean" ? newest : null;
+  } catch (error) {
+    console.error("Asking the server for the newest search failed:", error);
+    return null;
+  }
+}
 
 type View = { kind: "searching" } | { kind: "failed" } | { kind: "results"; result: SearchResult; homes: Home[] };
 
@@ -29,13 +43,16 @@ export function Widget({ host }: { host: Host }) {
         if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
         if (isError || !structuredContent || !homes) setView({ kind: "failed" });
         else setView({ kind: "results", result: structuredContent as SearchResult, homes });
-        // Only for a new answer: ChatGPT restarts a widget on a reload or a scroll back with its old answer, and asking
-        // then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be granted, so the widget
-        // stays the carousel there.
+        // Only for the chat's newest answer: ChatGPT restarts a widget on a reload or a scroll back with its old
+        // answer, and asking then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be
+        // granted, so the widget stays the carousel there.
         const searchedAt = (_meta as Partial<Searched> | undefined)?.searchedAt;
-        const fresh = typeof searchedAt === "number" && Date.now() - searchedAt < FRESH_MS;
-        if (fresh && host.displayMode().offered.includes("fullscreen")) {
-          host.requestFullscreen().catch((error: unknown) => console.error("The side panel request failed:", error));
+        if (typeof searchedAt === "number" && host.displayMode().offered.includes("fullscreen")) {
+          isNewest(host, searchedAt)
+            .then(async (newest) => {
+              if (newest ?? Date.now() - searchedAt < FRESH_MS) await host.requestFullscreen();
+            })
+            .catch((error: unknown) => console.error("The side panel request failed:", error));
         }
       }),
       host.onToolCancelled(() => setView({ kind: "failed" })),

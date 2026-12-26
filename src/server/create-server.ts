@@ -449,6 +449,10 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       const started = performance.now();
       // On every answer, so a widget ChatGPT restarts with this answer later can tell it isn't new (ADR 0004).
       const searched: Searched = { searchedAt: Date.now() };
+      // Opened for every answer, even one that only asks for a city, since any answer can hold the side panel: the
+      // chat remembers its newest, which is_newest_search compares a widget's answer with.
+      const chat = memory.chat(idsOf(ctx.mcpReq._meta));
+      chat?.answered(searched.searchedAt);
       const entry: Omit<SearchLog, "durationMs"> = {
         event: "search_homes",
         outcome: "failed",
@@ -462,6 +466,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         metaKeys: Object.keys(ctx.mcpReq._meta ?? {}).sort(),
         skipped: 0,
         skippedFields: [],
+        ...(chat ? { chatKnown: chat.known } : {}),
       };
       try {
         const { query } = args;
@@ -507,9 +512,6 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
-        // Opened only once there is a search, so a call that only asks for a city doesn't keep the chat alive.
-        const chat = memory.chat(idsOf(ctx.mcpReq._meta));
-        if (chat) entry.chatKnown = chat.known;
         // An exact repeat of a query and Criteria this chat had rejected is accepted, with or without a reason, so
         // no search is rejected twice.
         const search = { query, criteria };
@@ -617,6 +619,28 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
       }
+    },
+  );
+
+  // The widget asks this before it asks for the side panel, so that only the chat's newest answer takes it: ChatGPT
+  // restarts an earlier search's widget on a reload or a scroll back and hands it its old answer (ADR 0004).
+  registerAppTool(
+    server,
+    "is_newest_search",
+    {
+      title: "Is this the newest search",
+      description: "Only for the US House Search widget: whether its search_homes answer is its chat's newest.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({
+        searchedAt: z.number().int().nonnegative().describe("The searchedAt in the search_homes answer's _meta."),
+      }),
+    },
+    async ({ searchedAt }, ctx) => {
+      // Null when the chat can't be named, or the server has no answer of it (a restart empties the memory).
+      const newestAnswer = memory.chat(idsOf(ctx.mcpReq._meta))?.newestAnswer ?? null;
+      const newest = newestAnswer === null ? null : searchedAt >= newestAnswer;
+      return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
     },
   );
 

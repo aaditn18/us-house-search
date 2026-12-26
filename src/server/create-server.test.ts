@@ -944,7 +944,9 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
 
   const { tools } = await client.listTools();
 
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
+  // The second tool is the widget's own, which the model never sees (ADR 0004).
+  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "is_newest_search"]);
+  expect((tools[1]?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -2180,6 +2182,38 @@ test.each([
     expect((result._meta as { searchedAt?: unknown } | undefined)?.searchedAt).toBe(
       Date.parse("2026-12-27T22:16:05.000Z"),
     );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("only a chat's newest answer is told it is the newest, so an earlier search never takes the side panel back", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const client = await connect();
+    const alex = chat("user-7f3a", "chat-91c2");
+    const answer = async (meta: Record<string, unknown>, at: string, args: Record<string, unknown>) => {
+      vi.setSystemTime(new Date(at));
+      const result = await client.callTool({ name: "search_homes", arguments: args, _meta: meta });
+      return (result._meta as { searchedAt: number }).searchedAt;
+    };
+    const isNewest = async (meta: Record<string, unknown>, searchedAt: number) => {
+      const result = await client.callTool({ name: "is_newest_search", arguments: { searchedAt }, _meta: meta });
+      return (result.structuredContent as { newest: boolean | null }).newest;
+    };
+    const austin = { query: "homes for sale in Austin", criteria: { city: "Austin, TX", status: "forSale" } };
+    const askedForCity = { query: "homes for sale", criteria: { status: "forSale" } };
+
+    // Two answers 20 seconds apart, the second only asking which city: either can hold the panel, so both count.
+    const first = await answer(alex, "2026-12-27T22:16:05.000Z", austin);
+    const second = await answer(alex, "2026-12-27T22:16:25.000Z", askedForCity);
+    // Another chat's answer, made later, says nothing about this one.
+    await answer(chat("user-7f3a", "chat-5d10"), "2026-12-27T22:16:40.000Z", austin);
+
+    expect(await isNewest(alex, first)).toBe(false);
+    expect(await isNewest(alex, second)).toBe(true);
+    // Without ChatGPT's ids the chat can't be named, so the answer is unknown.
+    expect(await isNewest({}, second)).toBeNull();
   } finally {
     vi.useRealTimers();
   }

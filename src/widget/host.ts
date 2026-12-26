@@ -23,6 +23,8 @@ export type Host = {
   onDisplayModeChange: (listener: () => void) => Unsubscribe;
   /** Asks ChatGPT for the side panel; ChatGPT may keep the widget inline, which onDisplayModeChange then says. */
   requestFullscreen: () => Promise<void>;
+  /** Calls one of our server's tools through ChatGPT, which sends the chat's ids with it, as with the model's calls. */
+  callServerTool: (name: string, args: Record<string, unknown>) => Promise<ToolResult>;
 };
 
 function listeners<T extends unknown[]>() {
@@ -84,5 +86,6 @@ export function hostFrom(app: App): Host {
     },
     onDisplayModeChange: modeChanges.add,
     requestFullscreen: async () => report((await app.requestDisplayMode({ mode: "fullscreen" })).mode),
+    callServerTool: (name, args) => app.callServerTool({ name, arguments: args }),
   };
 }

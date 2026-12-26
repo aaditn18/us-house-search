@@ -10,9 +10,23 @@ afterEach(cleanup);
 /**
  * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
  * latest result or cancel. Like ChatGPT, it starts every widget inline, offers inline and fullscreen (the spike's
- * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check).
+ * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check). It passes
+ * a server tool call to a stand-in for our server's is_newest_search, which, like the server, remembers the chat's
+ * newest answer: one delivered here, or a later one another widget got (`newerAnswer`). `chatUnknown` is a chat the
+ * server can't name, and `serverDown` a call that fails.
  */
-function fakeHost({ offered = ["inline", "fullscreen"] }: { offered?: DisplayMode[] } = {}) {
+function fakeHost({
+  offered = ["inline", "fullscreen"],
+  newerAnswer,
+  chatUnknown = false,
+  serverDown = false,
+}: {
+  offered?: DisplayMode[];
+  newerAnswer?: number;
+  chatUnknown?: boolean;
+  serverDown?: boolean;
+} = {}) {
+  let newestAnswer = newerAnswer ?? null;
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
   let cancelled = false;
@@ -45,9 +59,18 @@ function fakeHost({ offered = ["inline", "fullscreen"] }: { offered?: DisplayMod
       requested.push("fullscreen");
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
+    callServerTool: async (name, args) => {
+      if (serverDown) throw new Error("The server can't be reached.");
+      if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
+      const newest = chatUnknown || newestAnswer === null ? null : Number(args.searchedAt) >= newestAnswer;
+      return { structuredContent: { newest } };
+    },
   };
   const deliver = (result: ToolResult) =>
     act(async () => {
+      // The server remembered this answer when it made it.
+      const searchedAt = (result._meta as { searchedAt?: number } | undefined)?.searchedAt;
+      if (searchedAt !== undefined) newestAnswer = Math.max(newestAnswer ?? searchedAt, searchedAt);
       latest = result;
       for (const listener of toolResults) listener(result);
     });
@@ -104,16 +127,32 @@ test("every search result asks ChatGPT for the side panel as it arrives", async 
   expect(requested).toEqual(["fullscreen"]);
 });
 
-test("an earlier search that ChatGPT restarts in the chat doesn't take the side panel back", async () => {
-  // A reload, or scrolling back to it, restarts the widget with its result of ten minutes ago, and the side panel now
-  // belongs to a newer search (ADR 0004).
-  const { host, requested, deliver } = fakeHost();
+test("an earlier search that ChatGPT restarts in the chat doesn't take the side panel back, however recent", async () => {
+  // Two searches 15 seconds apart, then a reload, or a scroll back, restarts the earlier one's widget with its
+  // answer of 20 seconds ago; the side panel belongs to the newer search (ADR 0004).
+  const { host, requested, deliver } = fakeHost({ newerAnswer: Date.now() - 5_000 });
   render(<Widget host={host} />);
 
-  await deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - 10 * 60_000));
+  await deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - 20_000));
 
   expect(requested).toEqual([]);
   expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+});
+
+test.each([
+  ["can't name the chat", { chatUnknown: true }],
+  ["can't be reached", { serverDown: true }],
+])("where the server %s, a new answer still takes the side panel and an old one doesn't", async (_, server) => {
+  const fresh = fakeHost(server);
+  render(<Widget host={fresh.host} />);
+  await fresh.deliver(searchResult([home("4217 Berkman Dr")]));
+  cleanup();
+  const old = fakeHost(server);
+  render(<Widget host={old.host} />);
+  await old.deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - 10 * 60_000));
+
+  expect(fresh.requested).toEqual(["fullscreen"]);
+  expect(old.requested).toEqual([]);
 });
 
 test("a cancelled search says there are no homes to show", async () => {

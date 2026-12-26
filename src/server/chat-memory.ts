@@ -22,6 +22,10 @@ export type Chat = {
   reject: (search: Search) => void;
   /** Remembers the Criteria as the chat's latest accepted. */
   accept: (criteria: Criteria) => void;
+  /** When the chat's newest search_homes answer was made, in milliseconds since the epoch, or null before its first. */
+  newestAnswer: number | null;
+  /** Remembers that search_homes answered at this time, so an older answer is no longer the newest (ADR 0004). */
+  answered: (searchedAt: number) => void;
 };
 
 export type ChatMemory = {
@@ -32,7 +36,7 @@ export type ChatMemory = {
   chat: (ids: ChatIds) => Chat | null;
 };
 
-type Stored = { last: Criteria | null; rejected: Set<string>; searchedAt: number };
+type Stored = { last: Criteria | null; rejected: Set<string>; searchedAt: number; newestAnswer: number | null };
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -51,7 +55,7 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
       for (const [key, stored] of chats) if (time - stored.searchedAt >= lifetime) chats.delete(key);
       const key = hash([user, conversation]);
       const known = chats.get(key);
-      const stored = known ?? { last: null, rejected: new Set<string>(), searchedAt: time };
+      const stored = known ?? { last: null, rejected: new Set<string>(), searchedAt: time, newestAnswer: null };
       stored.searchedAt = time;
       chats.set(key, stored);
       return {
@@ -61,6 +65,10 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
         reject: (search) => stored.rejected.add(hash(search)),
         accept: (criteria) => {
           stored.last = criteria;
+        },
+        newestAnswer: stored.newestAnswer,
+        answered: (searchedAt) => {
+          stored.newestAnswer = Math.max(stored.newestAnswer ?? searchedAt, searchedAt);
         },
       };
     },
