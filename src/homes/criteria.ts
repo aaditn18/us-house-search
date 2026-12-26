@@ -335,7 +335,7 @@ function saleAmount(dollars: number): string {
   return full.format(dollars);
 }
 
-function priceAmount(status: "forSale" | "forRent", dollars: number): string {
+export function priceAmount(status: "forSale" | "forRent", dollars: number): string {
   return status === "forRent" ? full.format(dollars) : saleAmount(dollars);
 }
 

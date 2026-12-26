@@ -13,8 +13,7 @@ export type Matched = { matches: Home[]; similar: Home[] };
 /** Matches Homes against a search's Criteria, and finds Similar Homes for the places left. Pure. */
 export function matchHomes(homes: Home[], criteria: Criteria, places = PLACES): Matched {
   const list = criteriaOf(criteria);
-  const landAsked = criteria.propertyTypes?.types.includes("land") ?? false;
-  const considered = homes.filter((home) => landAsked || !isLandLike(home));
+  const considered = consideredHomes(homes, criteria);
   const musts = list.filter(({ priority }) => priority === "must");
   // A wish is a nice-to-have on its need's fact, so it ranks like any other.
   const wishes = list.flatMap(({ wish }) => (wish ? [wish] : []));
@@ -126,6 +125,12 @@ function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string
   }
   const reasons = [...metMust, ...metNice, ...missedMust, ...missedNice, ...unknown];
   return reasons.length > 0 ? reasons : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
+}
+
+/** The Homes a search looks at: every one, but lots unless the search asks for land. */
+export function consideredHomes(homes: Home[], criteria: Criteria): Home[] {
+  const landAsked = criteria.propertyTypes?.types.includes("land") ?? false;
+  return homes.filter((home) => landAsked || !isLandLike(home));
 }
 
 // With none of the facts a building has, a Home is most likely a bare lot, whatever its listing says.

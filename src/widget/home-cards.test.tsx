@@ -76,6 +76,8 @@ function result(
     staleDays: null,
     change: null,
     cheaperMax: {},
+    headline: null,
+    updatedDaysAgo: null,
   };
   return { result: { ...searched, ...counts }, homes };
 }
@@ -258,4 +260,25 @@ test("the status tag stays on the tile, and the house icon is gone", () => {
   expect(within(tileOf("4217 Berkman Dr, Austin, TX 78723")).getByText("For sale")).toBeDefined();
   expect(within(tileOf("907 W Annie St, Unit 4, Austin, TX 78704")).getByText("For rent")).toBeDefined();
   expect(document.querySelector("svg")).toBeNull();
+});
+
+test.each([
+  [1, "Updated 1 day ago"],
+  [13, "Updated 13 days ago"],
+])("data %i days old says so below the cards", (days, line) => {
+  const { result: searched, homes } = result([forSale, forRent]);
+
+  render(<HomeCards result={{ ...searched, updatedDaysAgo: days }} homes={homes} />);
+
+  const updated = screen.getByText(line);
+  // Below the carousel, not in the line above it.
+  expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(updated)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("a result with no updatedDaysAgo shows no Updated line", () => {
+  render(<HomeCards {...result([forSale, forRent])} />);
+
+  expect(screen.queryByText(/^Updated/)).toBeNull();
 });
