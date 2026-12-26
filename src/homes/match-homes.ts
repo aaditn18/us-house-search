@@ -48,8 +48,8 @@ export function matchHomes(homes: Home[], criteria: Criteria, places = PLACES): 
 /** A Home that misses some must-haves, with each miss and the Criterion it misses, in Criteria order. */
 type Candidate = { home: Home; misses: (Miss & { of: Criterion })[] };
 
-// Homes near the search (spec #22): city, must-have ZIPs and Status always met, at least half the other must-haves met,
-// never far over the maximum price. Step 1 takes near misses of one must-have, in turns across the must-haves missed;
+// Homes close to the search (spec #22): city, must-have ZIPs and Status always met, at least half the other must-haves met,
+// never far over the maximum price. Step 1 takes Homes with one Miss within its limit, in turns across the must-haves missed;
 // step 2 the rest, fewest and smallest misses first. Unknown-only misses come after known ones of the same rank.
 function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, places: number): Candidate[] {
   if (places <= 0) return [];
@@ -76,10 +76,10 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
   const byRank = (a: Candidate, b: Candidate) =>
     Number(unknownOnly(a)) - Number(unknownOnly(b)) || summed(a) - summed(b) || listedTime(b.home) - listedTime(a.home);
 
-  const isNear = ({ misses }: Candidate) => misses.length === 1 && misses[0]?.near === true;
+  const isStepOne = ({ misses }: Candidate) => misses.length === 1 && misses[0]?.withinLimit === true;
   // Step 1: one queue per must-have missed, in Criteria order, each smallest miss first; then one from each in turn.
   const queues = missable
-    .map(({ criterion }) => candidates.filter((one) => isNear(one) && one.misses[0]?.of === criterion).sort(byRank))
+    .map(({ criterion }) => candidates.filter((one) => isStepOne(one) && one.misses[0]?.of === criterion).sort(byRank))
     .filter((queue) => queue.length > 0);
   const stepOne: Candidate[] = [];
   for (let turn = 0; queues.some((queue) => turn < queue.length); turn++) {
@@ -89,7 +89,7 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
     }
   }
   const stepTwo = candidates
-    .filter((one) => !isNear(one))
+    .filter((one) => !isStepOne(one))
     .sort((a, b) => a.misses.length - b.misses.length || byRank(a, b));
   return [...stepOne, ...stepTwo].slice(0, places);
 }
@@ -100,7 +100,8 @@ function similarReasons(home: Home, list: Criterion[], misses: Candidate["misses
   const [firstMet] = matchReasons(home, list, criteria, false);
   const firstMiss = misses.find(({ words }) => words !== null)?.words;
   const reasons = [...(firstMet ? [firstMet] : []), ...(firstMiss ? [`✗ ${firstMiss}`] : [])];
-  return reasons.length > 0 ? reasons : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
+  // Nothing met and nothing known missed: the same fallback a Match gets.
+  return reasons.length > 0 ? reasons : matchReasons(home, list, criteria);
 }
 
 // Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond

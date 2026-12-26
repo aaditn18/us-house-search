@@ -26,7 +26,6 @@ import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 
-// How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const count = new Intl.NumberFormat("en-US");
 
 // Told to the model with every result, so its reply stays short and never contradicts the cards (FOLLOWUPS row 13).
@@ -230,13 +229,13 @@ function countLine(
   const stale = staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
   const fill = (where: string) =>
     similar === 0 ? "" : ` ${count.format(similar)} similar ${similar === 1 ? "home" : "homes"}${where}:`;
-  // The checked Homes are the city's, so a line that counts them names the city even when ZIPs narrow the place.
-  if (matches === 0 && coverage.complete) return `No homes meet all your criteria.${fill(` in ${place}`)}${stale}`;
+  // The stale notice comes first, so "N similar homes:" still introduces the cards. The checked Homes are the city's, so a line that counts them names the city even when ZIPs narrow the place.
+  if (matches === 0 && coverage.complete) return `No homes meet all your criteria.${stale}${fill(` in ${place}`)}`;
   if (matches === 0)
-    return `None of the ${checked} ${city} homes we checked meet all your criteria.${fill("")}${stale}`;
+    return `None of the ${checked} ${city} homes we checked meet all your criteria.${stale}${fill("")}`;
   if (matches < PLACES) {
     const meet = matches === 1 ? "meets" : "meet";
-    return `${count.format(matches)} of the ${checked} ${city} homes we checked ${meet} all your criteria.${fill("")}${stale}`;
+    return `${count.format(matches)} of the ${checked} ${city} homes we checked ${meet} all your criteria.${stale}${fill("")}`;
   }
   const found = `${count.format(matches)} matches in ${place}`;
   const from = coverage.complete
@@ -464,7 +463,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           allLoaded: served.length === kinds.length,
           complete: found.every((one) => isSnapshot(one) && one.complete),
         };
-        // ZIPs narrow the place, so the line names them instead of the city.
+        // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
         const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;
         const counts = { matches: matches.length, similar: similar.length };
         const summary = countLine(city, place, counts, coverage, staleDays);

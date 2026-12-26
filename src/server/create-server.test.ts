@@ -1225,7 +1225,12 @@ async function austinFilledOnDay0() {
 
 async function searchAustin(
   cacheDir: string,
-  settings: { day: number; live?: boolean; rentCast?: Pick<ReturnType<typeof fakeRentCast>, "fetch" | "requests"> },
+  settings: {
+    day: number;
+    live?: boolean;
+    rentCast?: Pick<ReturnType<typeof fakeRentCast>, "fetch" | "requests">;
+    criteria?: Record<string, unknown>;
+  },
 ) {
   const rentCast = settings.rentCast ?? fakeRentCast();
   const logged: LogEntry[] = [];
@@ -1236,7 +1241,13 @@ async function searchAustin(
     fetch: rentCast.fetch,
     now: onDay(settings.day),
   });
-  const result = await (await connect({ provider, logged })).callTool(austin);
+  const search = settings.criteria
+    ? {
+        ...austin,
+        arguments: { ...austin.arguments, criteria: { ...austin.arguments.criteria, ...settings.criteria } },
+      }
+    : austin;
+  const result = await (await connect({ provider, logged })).callTool(search);
   return {
     result,
     logged,
@@ -1354,6 +1365,21 @@ test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot
   // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
   expect(agedOut.requests).toHaveLength(2);
   expect(agedOut.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
+});
+
+test("with old prices and Similar Homes, the line gives the age before the Similar Homes it introduces", async () => {
+  const cacheDir = await austinFilledOnDay0();
+  const unreachable = { requests: [], fetch: () => Promise.reject(new TypeError("fetch failed")) };
+
+  const { summary } = await searchAustin(cacheDir, {
+    day: 20,
+    rentCast: unreachable,
+    criteria: { status: "forSale", price: { max: 600000, priority: "must" } },
+  });
+
+  expect(summary).toBe(
+    "7 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 20 days ago: live data is unavailable. 1 similar home:",
+  );
 });
 
 test.each([
