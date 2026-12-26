@@ -1,0 +1,143 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
+import type { DisplayMode, Host, ToolResult } from "./host.ts";
+import { Widget } from "./widget.tsx";
+
+afterEach(cleanup);
+
+/**
+ * A stand-in for ChatGPT's side of the MCP Apps bridge. Like ChatGPT, it starts every widget inline, offers inline
+ * and fullscreen (the spike's finding), and grants fullscreen when asked.
+ */
+function fakeHost(offered: DisplayMode[] = ["inline", "fullscreen"]) {
+  let mode: DisplayMode = "inline";
+  const toolResults: ((result: ToolResult) => void)[] = [];
+  const modeChanges: (() => void)[] = [];
+  const requested: DisplayMode[] = [];
+  const setMode = (next: DisplayMode) => {
+    mode = next;
+    for (const listener of modeChanges) listener();
+  };
+  const host: Host = {
+    onToolResult: (listener) => toolResults.push(listener),
+    onToolCancelled: () => {},
+    displayMode: () => ({ mode, offered }),
+    onDisplayModeChange: (listener) => modeChanges.push(listener),
+    requestFullscreen: async () => {
+      requested.push("fullscreen");
+      if (offered.includes("fullscreen")) setMode("fullscreen");
+    },
+  };
+  const deliver = (result: ToolResult) =>
+    act(async () => {
+      for (const listener of toolResults) listener(result);
+    });
+  return { host, requested, deliver, setMode: (next: DisplayMode) => act(() => setMode(next)) };
+}
+
+function home(id: string, similar = false): Home {
+  return {
+    id: id as HomeId,
+    status: "forSale",
+    propertyType: "singleFamily",
+    listedDate: "2026-11-02T00:00:00.000Z" as IsoDateTime,
+    price: { dollars: 579000 as Dollars, per: "total" },
+    beds: 3,
+    baths: 2,
+    squareFeet: 1740 as SquareFeet,
+    address: { line: id, city: "Austin", state: "TX", zip: "78723" },
+    location: { lat: 30.30561, lng: -97.69873 },
+    photoUrl: null,
+    mapUrl: null,
+    matchReasons: [],
+    similar,
+  };
+}
+
+// search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes in _meta.
+function searchResult(
+  homes: Home[],
+  summary = "2 matches in Austin, TX, from all 2 of the city's listings.",
+): ToolResult {
+  const structuredContent: Partial<SearchResult> = {
+    query: "3 bed in Austin",
+    summary,
+    chips: [],
+    homes: [],
+    updatedDaysAgo: null,
+  };
+  return { structuredContent, _meta: { homes } };
+}
+
+test("every search result asks ChatGPT for the side panel as it arrives", async () => {
+  const { host, requested, deliver } = fakeHost();
+  render(<Widget host={host} />);
+
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  expect(requested).toEqual(["fullscreen"]);
+});
+
+test("in the side panel, the Results Panel shows every Match and Similar Home the result holds", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+
+  await deliver(searchResult([home("4217 Berkman Dr"), home("1907 Cedar Ave"), home("6604 Shadywood Dr", true)]));
+
+  const panel = screen.getByRole("region", { name: "Results panel" });
+  // The test Homes have no Match Reasons, so the Homes list's items are exactly its cards.
+  expect(within(within(panel).getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(3);
+  expect(within(panel).getByText("Similar")).toBeTruthy();
+});
+
+test("when a newer search takes the side panel, this one shows its carousel in the chat", async () => {
+  const { host, deliver, setMode } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr"), home("1907 Cedar Ave")]));
+
+  // ChatGPT sends the widget back to the chat when a newer one asks for the panel (spike, answer 2b).
+  await setMode("inline");
+
+  expect(screen.queryByRole("region", { name: "Results panel" })).toBeNull();
+  expect(within(screen.getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(2);
+});
+
+test("a search with no Homes shows only its message in the side panel, with its chips above it", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  const summary = "San Francisco, CA isn't cached yet, so there are no Homes to show.";
+  const result = searchResult([], summary);
+  const chips: SearchResult["chips"] = [{ label: "San Francisco, CA", priority: "must" }];
+
+  await deliver({ ...result, structuredContent: { ...(result.structuredContent as object), chips } });
+
+  const panel = screen.getByRole("region", { name: "Results panel" });
+  expect(within(panel).getByText(summary)).toBeTruthy();
+  expect(within(panel).getByRole("list", { name: "Criteria" })).toBeTruthy();
+  expect(within(panel).queryByRole("list", { name: "Homes" })).toBeNull();
+});
+
+test("a rejected call takes the side panel too, with only its message", async () => {
+  const { host, requested, deliver } = fakeHost();
+  render(<Widget host={host} />);
+
+  // A Query Check mismatch, as search_homes returns it: an error with text for the model and no structured content.
+  await deliver({ isError: true });
+
+  expect(requested).toEqual(["fullscreen"]);
+  const panel = screen.getByRole("region", { name: "Results panel" });
+  expect(within(panel).getByText("No homes to show for this request.")).toBeTruthy();
+});
+
+test("where ChatGPT offers no side panel, the widget shows the carousel without asking for one", async () => {
+  const { host, requested, deliver } = fakeHost(["inline"]);
+  render(<Widget host={host} />);
+
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  expect(requested).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Results panel" })).toBeNull();
+  expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+});

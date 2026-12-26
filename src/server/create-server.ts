@@ -551,7 +551,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
-          const result = { city, criteria, summary, ...nothing, change };
+          // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
+          const result = { city, criteria, summary, ...nothing, chips: chipsFor(criteria, uncheckedRequests), change };
           return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
         }
 

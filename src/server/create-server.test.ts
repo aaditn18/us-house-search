@@ -700,6 +700,32 @@ test.each([
   expect(JSON.stringify(logged)).not.toContain("park");
 });
 
+test("a city with no Snapshot still gives the Results Panel the search's chips, so the person can fix it there", async () => {
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    fetch: fakeRentCast().fetch,
+    apiKey: undefined,
+    live: false,
+  });
+  const client = await connect({ provider });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "a charming 2+ bed for rent in San Francisco",
+      criteria: { city: "San Francisco, CA", status: "forRent", beds: { min: 2, priority: "must" } },
+      uncheckedRequests: ["charming"],
+    },
+  });
+
+  expect((result.structuredContent as { chips: unknown[] }).chips).toEqual([
+    { label: "San Francisco, CA", priority: "must" },
+    { label: "For rent", priority: "must" },
+    { label: "2+ bd", priority: "must" },
+    { label: "Can't check: charming", priority: "unchecked" },
+  ]);
+});
+
 test("a fetched Snapshot is saved in the repo's API cache format and serves later servers with live fetching off", async () => {
   const cacheDir = await emptyCacheDir();
   const filler = createRentCastProvider({

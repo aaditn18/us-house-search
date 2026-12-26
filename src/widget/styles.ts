@@ -12,6 +12,12 @@ export const css = `
 }
 body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--text); }
 .home-cards { padding: 4px 0; }
+/* The Results Panel fills ChatGPT's side panel; its two-column grid of cards wraps to one column when narrow. */
+.home-cards.panel { padding: 16px 20px; }
+.grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px;
+  margin: 0; padding: 0; list-style: none;
+}
 .count { margin: 0 0 8px; font-weight: 600; }
 .updated { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }

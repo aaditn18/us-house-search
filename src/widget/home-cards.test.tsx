@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test } from "vitest";
 import type { Chip } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
-import { HomeCards } from "./home-cards.tsx";
+import { HomeCards, type Layout } from "./home-cards.tsx";
 
 afterEach(cleanup);
 
@@ -45,7 +45,7 @@ function result(
   homes: Home[],
   summary = "2 matches in Austin, TX, from all 2 of the city's listings.",
   chips: Chip[] = [],
-): { result: SearchResult; homes: Home[] } {
+): { result: SearchResult; homes: Home[]; layout: Layout } {
   const refs = homes.map(({ id, status, price, beds, baths, squareFeet, matchReasons }, index) => ({
     position: index + 1,
     status,
@@ -79,7 +79,8 @@ function result(
     headline: null,
     updatedDaysAgo: null,
   };
-  return { result: { ...searched, ...counts }, homes };
+  // What a card shows is the same in either layout; these tests render the carousel.
+  return { result: { ...searched, ...counts }, homes, layout: "carousel" };
 }
 
 function card(addressText: string) {
@@ -266,9 +267,9 @@ test.each([
   [1, "Updated 1 day ago"],
   [13, "Updated 13 days ago"],
 ])("data %i days old says so below the cards", (days, line) => {
-  const { result: searched, homes } = result([forSale, forRent]);
+  const { result: searched, homes, layout } = result([forSale, forRent]);
 
-  render(<HomeCards result={{ ...searched, updatedDaysAgo: days }} homes={homes} />);
+  render(<HomeCards result={{ ...searched, updatedDaysAgo: days }} homes={homes} layout={layout} />);
 
   const updated = screen.getByText(line);
   // Below the carousel, not in the line above it.
