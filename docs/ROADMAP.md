@@ -27,7 +27,6 @@ design interview) → `approve design` → spec issue → `approve spec #n` → 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
 | 2 | Open one Home (handoff spike), widened on 2026-12-21 | End-state 6, 7; open decision "Redfin handoff" | A throwaway prototype that finds how the card's one button opens exactly one Home, never a list: asking Redfin's or Zillow's app in ChatGPT, per-home Redfin or Zillow links, allowed photo sources, or our own property page as the fallback; then the button and each Home's `detailsUrl` (FOLLOWUPS rows 1, 14) | The vision calls the handoff untested and it shapes the card's only button. It needs real addresses to prove anything, because the fixture addresses are made up, so it can only show results after #3 | None from us (Redfin and Zillow are reached by ChatGPT or by the person's browser) |
-| 4 | Visible filters and match reasons | End-state 2, 4; Principles "Visible criteria", "Every result explains itself", "Honest about gaps" | The model maps the request to a typed `Criteria` (core filters: location, status, price, beds, baths, sq ft, type) with must-have and nice-to-have; code does the matching and ranking; the widget shows filter chips and at most two "why it matched" bullets, with "unknown" for missing data | This is the product's core promise and its main difference from Zillow and Redfin | None (works on cached listings) |
 | 5 | Side panel and refine by talking | End-state 1, 3, 5 | Fullscreen (side panel) layout with title, count, the in-app smart search bar, editable chips and a two-column grid; the widget re-runs the search itself; "drop the gym, show cheaper ones" updates chips without starting over | Turns the search into the HiringCafe-style experience once the data and criteria underneath are real | None |
 | 6 | Commute to several places | End-state 2, 4; "What makes it different" | Commute chips such as "≤ 25 min by car to my office", several places at once, "✓ 22 min" on cards, honest "unknown" when a time cannot be computed | The first differentiator from the vision, built on top of working filters | A routing API for drive-time areas (isochrones), one request per place, cached |
 | 7 | Nearby and custom places | Filters "Lifestyle and neighborhood" | "Gym within 2 mi", laundry, groceries, parks, schools by distance, any place the person names; "• Gym 1.8 mi" on cards | Second half of the life-based filters; reuses feature 6's place handling | OpenStreetMap place search, cached per city |
@@ -48,29 +47,28 @@ These are listed here so they are not forgotten; each is settled in that feature
 | 7 | OpenStreetMap place search (free, no key) or a paid places API |
 | 10 | School ratings source, since free ratings data is scarce |
 
-## Brief for the next feature: 4, visible filters and match reasons (recommended; the user picks)
+## Brief for the next feature: 5, side panel and refine by talking (recommended; the user picks)
 
-Feature 2 is listed first and is now unblocked, since Homes have real addresses. Feature 4 is recommended first
-because it is the product's core promise and most of feature 3's follow-ups wait on it. If the user starts 2
-instead, rewrite this brief at `/start-feature`.
-Read this at `/start-feature visible filters`, together with `docs/VISION.md` and `CLAUDE.md`.
+Feature 2 is still listed first and unblocked. Feature 5 is recommended first because feature 4 already laid its
+groundwork (per-chat memory, the change since the last search, "cheaper"), and it turns the search into the
+HiringCafe-style experience the vision opens with. If the user starts 2 instead, rewrite this brief at
+`/start-feature`. Read this at `/start-feature side panel`, together with `docs/VISION.md` and `CLAUDE.md`.
 
-- **Goal.** The model turns the request into typed criteria with must-haves and nice-to-haves; code matches and
-  ranks the cached Homes; the widget shows the criteria as chips and up to two "why it matched" bullets per card,
-  with "unknown" for missing data.
-- **Already built (features 1 and 3, specs #1 and #11).** Real RentCast Homes for sale and for rent in Austin, TX and
-  San Francisco, CA, from cached **Snapshots** (one page of 500 per kind) with a 14-day expiry, a request cap of 45 in
-  31 days, and stale results shown with their age; each card shows a map of its Home. `search_homes` still filters
-  nothing and shows the 10 most recently seen Homes.
-- **Follow-ups this feature absorbs.** Rows 5 (criteria from `query`), 6 (match reasons), 12 (branded id, price and
-  square feet), 13 and 25 (stop ChatGPT re-listing and re-filtering the Homes), 17 (never an empty page, close
-  matches), 20 (complete cities by paging) and 23 (the "10 of X" count line).
-- **To settle in the design interview.** The `Criteria` shape and which filters are core; must-have versus
-  nice-to-have; how Homes are ranked inside a group; whether to page cities whole (row 20) now.
-- **External APIs.** None for matching, which runs on the cache. Paging Austin whole (row 20) is about 20 RentCast
-  requests against the cap of 45 in 31 days; each one needs the user's permission.
-- **Done when.** `npm run check` is green, a search such as "3 bed in Austin under $600k" returns only matching
-  Homes with their chips and reasons, and the user has seen them in ChatGPT.
+- **Goal.** A fullscreen side panel with a title, the count, the in-app search bar, editable chips and a two-column
+  grid; "drop the condos, show cheaper ones" updates the chips without starting over.
+- **Already built (features 1, 3 and 4; specs #1, #11 and #22).** Real RentCast Homes in Austin, TX and San Francisco,
+  CA from cached **Snapshots**. ChatGPT fills typed **Criteria**, each a **Must-have** or a **Nice-to-have**, with a
+  **Wish** inside a need, and code checks them against the request. Matches rank by nice-to-haves met, and **Similar
+  Homes** fill the places left. Chips show the Criteria and the **Unchecked Requests**, and every card lists every
+  Criterion as met, missed or unknown. Per-chat memory returns the change from the last search and a `cheaperMax`,
+  and a headline fact and the data's age sit above the cards. The cards are an inline carousel only.
+- **Follow-ups this feature absorbs.** Rows 7 (the side panel and grid), 10 (the widget's search bar sends its text to
+  ChatGPT), 19 ("Show more" from the same Snapshot) and 28 (whether the count line stays on the card).
+- **To settle in the design interview.** How a chip edit reaches the search (through ChatGPT, or the widget calling
+  the tool itself); what the inline carousel keeps once the panel exists; "Show more" paging.
+- **External APIs.** None: everything runs on the cached Snapshots.
+- **Done when.** `npm run check` is green, a search opens in the side panel with its chips and grid, a spoken
+  refinement updates the chips without starting over, and the user has seen it in ChatGPT.
 
 ## Shipped
 
@@ -78,3 +76,4 @@ Read this at `/start-feature visible filters`, together with `docs/VISION.md` an
 |---|---|---|---|
 | 1 Walking skeleton (2026-12-20) | #1 | The whole pipe works in ChatGPT (end-state 3, 4): a `search_homes` MCP tool returns fixture Homes for sale and for rent, shown inline as Home Cards in the Harbor palette that follow ChatGPT's light or dark theme, honest about unknown facts. Bad records are skipped and counted, and each call is logged without the request. The Redfin button moved to #2 | `src/server/create-server.ts`: fixture data and no filtering, until #3 and #4. `src/server/main.ts`: fixture Listings, until #3's RentCast adapter. `src/widget/home-cards.tsx`: a house icon instead of a photo or map, until #3 |
 | 3 Live listings (2026-12-25) | #11 | Real homes in ChatGPT (open decision "Data source", end-state 4): RentCast Listings for sale and for rent in Austin, TX and San Francisco, CA, served from cached **Snapshots** that expire after 14 days, under a cap of 45 RentCast requests in 31 days, with stale results and their age shown when a refresh fails. Each Home Card shows a map of its Home, served through our own server so the Geoapify key stays private. Pays off feature 1's fixture Listings and house icon | `src/server/create-server.ts:159`: no filtering yet, until #4 turns the query into criteria. `src/homes/rentcast-snapshots.ts:96`: two simultaneous first searches of a city both fetch, until live fetching serves more than one person at a time. `src/homes/rentcast-snapshots.ts:150`: the request ledger assumes one process, until the fill script and a live server run together (then a lock file). `src/homes/cached-homes.ts:13`: every map request re-reads the cached Listings, until map requests get frequent. `src/maps/geoapify-maps.ts:127`: two simultaneous first requests for one map both fetch it, until one map is requested by many cards at once |
+| 4 Visible filters and match reasons (2026-12-26) | #22 | The core promise (end-state 2, 4; principles "Visible criteria", "Every result explains itself", "Honest about gaps"): ChatGPT turns the request into typed **Criteria** (city, ZIPs, Status, price, beds, baths, square feet, property type), each a **Must-have** or a **Nice-to-have**, with a **Wish** inside a need ("3+ beds, ideally 4"), and translates vague words such as "the Domain" or "a big house" into them. Code checks the Criteria against the person's words, then matches and ranks every cached Home. Chips show what was applied, and dashed "Can't check" chips show what wasn't. When fewer than 10 Homes match, **Similar Homes** fill the places, tagged "Similar" beside "Good match" Matches. Every card lists every Criterion as met, missed with the Home's own fact, or unknown. This replaces end-state 4's "at most two" bullets, by the user's decision; the vision's wording is theirs to update. Per-chat memory says what changed since the last search and gives "cheaper" a price, and a headline fact and the data's age sit above the cards. Pays off feature 3's "no filtering yet" shortcut | `src/server/chat-memory.ts:41`: chat memory lives in one process and is lost on restart, until the app runs on more than one server. `src/server/chat-memory.ts:49`: every search sweeps all chats, until there are thousands. Still open from #3: `src/homes/rentcast-snapshots.ts:104` and `:158`, `src/homes/cached-homes.ts:13`, `src/maps/geoapify-maps.ts:127` |
