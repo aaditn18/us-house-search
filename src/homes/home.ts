@@ -78,7 +78,9 @@ export type SearchResult = {
   city: string | null;
   /** The Criteria applied, which a refinement edits (ADR 0003), or null when no covered city was named. */
   criteria: Criteria | null;
-  /** The Criteria as the card's chips show them. */
+  /** What the person asked for that no Criterion can check yet (GLOSSARY.md: Unchecked Request). */
+  uncheckedRequests: string[];
+  /** The Criteria and Unchecked Requests as the card's chips show them. */
   chips: Chip[];
   summary: string;
   homes: HomeRef[];

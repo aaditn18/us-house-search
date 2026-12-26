@@ -83,8 +83,10 @@ request). The covered cities are Austin, TX and San Francisco, CA.
 With both map settings, each card shows a map of the Home's location, fetched once from Geoapify and kept in
 `CACHE_DIR/geoapify`; without them, or when a map fails to load, the card shows the street address.
 
-The Homes are real RentCast listings from the cache that meet everything you ask for: the city and its ZIPs, the
-Status (for sale, for rent or either), the price, beds, baths, square feet and property types, newest listed first, at
-most 10. A Home without a fact you asked about isn't shown, and bare lots appear only when you ask for land. Chips
-above the cards show the filters applied, each card names up to two it met, and the line under the chips counts the
-matches and how many of the city's listings were checked.
+The Homes are real RentCast listings from the cache that meet everything you need: the city and its ZIPs, the Status
+(for sale, for rent or either), the price, beds, baths, square feet and property types, at most 10. What you'd only
+like ("ideally a townhouse") never hides a Home: it ranks those meeting more of it first, then the newest listed. A Home
+without a fact you need isn't shown, and bare lots appear only when you ask for land. Chips above the cards show the
+filters applied, outlined and marked "Nice: …" for what you'd like, and dashed "Can't check: …" for what no filter can
+check yet ("charming"). Each card names up to two filters it met, ✓ for a need before • for a nice-to-have, and the
+line under the chips counts the matches and how many of the city's listings were checked.

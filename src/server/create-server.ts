@@ -3,7 +3,7 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
-import { type Criteria, chipsFor, orList, type Range, type StatusCriterion } from "../homes/criteria.ts";
+import { type Criteria, chipsFor, orList, type Priority, type Range, type StatusCriterion } from "../homes/criteria.ts";
 import {
   type Dollars,
   type Home,
@@ -28,10 +28,17 @@ const CARDS_SHOW_THE_HOMES =
 
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
-// A min-max pair, both optional, with min ≤ max: the shape of every range Criterion.
+// must: a Home has to meet it. nice: it only ranks the Homes that meet every must-have.
+const priority = z
+  .enum(["must", "nice"])
+  .describe(
+    "must when the person needs it; nice when they would like it, however they say so ('ideally', 'I'd love').",
+  );
+
+// A min-max pair, both optional, with min ≤ max and a priority: the shape of every range Criterion.
 function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least, most]: [string, string]) {
   return z
-    .object({ min: bound.optional().describe(least), max: bound.optional().describe(most) })
+    .object({ min: bound.optional().describe(least), max: bound.optional().describe(most), priority })
     .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
       message: `criteria.${name}.min must be at most criteria.${name}.max`,
     })
@@ -75,7 +82,7 @@ const criteriaInput = z
       "The largest size wanted, in square feet.",
     ]),
     propertyTypes: z
-      .object({ types: z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length) })
+      .object({ types: z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length), priority })
       .optional()
       .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
   })
@@ -89,15 +96,19 @@ const kindsFor: Record<StatusCriterion, ListingKind[]> = {
   either: ["sale", "rental"],
 };
 
-type Bounds = { min?: number | undefined; max?: number | undefined } | undefined;
+type Bounds = { min?: number | undefined; max?: number | undefined; priority: Priority } | undefined;
 
 // An empty range is no Criterion at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home
 // with the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
 function boundsOf<T extends number>(range: Bounds): Range<T> | undefined {
   const min = range?.min === 0 ? undefined : range?.min;
   const max = range?.max;
-  if (min === undefined && max === undefined) return undefined;
-  return { ...(min === undefined ? {} : { min: min as T }), ...(max === undefined ? {} : { max: max as T }) };
+  if (range === undefined || (min === undefined && max === undefined)) return undefined;
+  return {
+    ...(min === undefined ? {} : { min: min as T }),
+    ...(max === undefined ? {} : { max: max as T }),
+    priority: range.priority,
+  };
 }
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
@@ -109,7 +120,9 @@ function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): C
     ...(bedRange ? { beds: bedRange } : {}),
     ...(bathRange ? { baths: bathRange } : {}),
     ...(sizeRange ? { squareFeet: sizeRange } : {}),
-    ...(propertyTypes ? { propertyTypes: { types: [...new Set(propertyTypes.types)] } } : {}),
+    ...(propertyTypes
+      ? { propertyTypes: { types: [...new Set(propertyTypes.types)], priority: propertyTypes.priority } }
+      : {}),
   };
   const priced = boundsOf<Dollars>(price);
   return status === "either"
@@ -218,20 +231,30 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
     {
       title: "Search homes",
       description: [
-        "Find US homes matching what the person asks for. Turn their request into criteria and pass them every time,",
-        "even when they only refine the last search. Status is either unless the words say for sale or for rent; a",
-        "price needs one Status ('$2,500 a month' means for rent). Beds, baths and squareFeet are ranges, read as the",
-        "person says them: a bare number is exact ('1 bed' is beds.min 1 and beds.max 1); 'at least', 'or more' or",
-        "'3+' sets only min; 'up to' or 'at most' sets only max; 'over 1,500 sq ft' is squareFeet.min 1500.",
-        "propertyTypes lists the types the person accepts ('house' is singleFamily); include land",
-        "only when they ask for land or a lot. zips are 5-digit ZIP codes.",
+        "Find US homes matching what the person asks for. Turn their request into criteria and uncheckedRequests, and",
+        "pass the criteria and uncheckedRequests every time, even when they only refine the last search. Status is",
+        "either unless the words say for sale or for rent; a price needs one Status ('$2,500 a month' means for rent).",
+        "Beds, baths and squareFeet are ranges, read as the person says them: a bare number is exact ('1 bed' is",
+        "beds.min 1 and beds.max 1); 'at least', 'or more' or '3+' sets only min; 'up to' or 'at most' sets only max;",
+        "'over 1,500 sq ft' is squareFeet.min 1500. propertyTypes lists the types the person accepts ('house' is",
+        "singleFamily); include land only when they ask for land or a lot. zips are 5-digit ZIP codes.",
         "Translate vague or undefined words into criteria the app can filter on, by your own judgment: a neighborhood",
-        "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words become",
-        "ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show what",
-        "you chose, so say in your reply how you read such words. Leave out what no criterion can express, and never",
-        "translate words about who lives somewhere (families, ages, religion, race and the like) into criteria. Only",
-        `${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it out`,
-        "when they name none, and tell them when they ask for another city that it isn't covered yet.",
+        "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words",
+        "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
+        "what you chose, so say in your reply how you read such words.",
+        "Price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or says it",
+        "plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if',",
+        "'if possible'): a nice-to-have only ranks the matches. City, zips and status are always must-haves. When",
+        "one fact has both a need and a wish ('3+ beds, ideally 4'), pass the need as the criterion and the wish as an",
+        "uncheckedRequest. Pass what no",
+        "criterion can express as uncheckedRequests in the person's words ('charming', 'near good schools'), at",
+        "most 5.",
+        "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
+        "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
+        "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
+        "uncheckedRequests: leave them out.",
+        `Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it`,
+        "out when they name none, and tell them when they ask for another city that it isn't covered yet.",
       ].join(" "),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { resourceUri: widgetUri } },
@@ -242,6 +265,17 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           .max(500, "query must be 1 to 500 characters")
           .describe("The person's latest message, word for word, such as '3 bed in Austin under $600k'."),
         criteria: criteriaInput,
+        uncheckedRequests: z
+          .array(
+            z
+              .string()
+              .trim()
+              .min(1, "each of uncheckedRequests must have text")
+              .max(60, "each of uncheckedRequests is at most 60 characters"),
+          )
+          .max(5, "uncheckedRequests takes at most 5")
+          .optional()
+          .describe("What the person asked for that no criterion can express, in their words, such as 'charming'."),
       }),
     },
     async (args, ctx) => {
@@ -261,13 +295,14 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
       };
       try {
         const { query } = args;
+        const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
         // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
         const named = args.criteria.city || null;
         const city = (named && coveredCityIn(named)) ?? coveredCityIn(query);
         // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
         const reply = (
           outcome: Outcome,
-          result: Omit<SearchResult, "query" | "homes">,
+          result: Omit<SearchResult, "query" | "uncheckedRequests" | "homes">,
           text = result.summary,
           homes: Home[] = [],
         ) => {
@@ -275,7 +310,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           const widget: WidgetHomes = { homes };
           return {
             content: [{ type: "text" as const, text }],
-            structuredContent: { query, ...result, homes: homes.map(toRef) },
+            structuredContent: { query, uncheckedRequests, ...result, homes: homes.map(toRef) },
             _meta: widget,
           };
         };
@@ -337,14 +372,15 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         const result = {
           city,
           criteria,
-          chips: chipsFor(criteria),
+          chips: chipsFor(criteria, uncheckedRequests),
           summary,
           matches: matches.length,
           checked: coverage.checked,
           sample: !coverage.complete,
           staleDays,
         };
-        return reply("results", result, `${summary} ${CARDS_SHOW_THE_HOMES}`, shown);
+        const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
+        return reply("results", result, `${summary}${unchecked} ${CARDS_SHOW_THE_HOMES}`, shown);
       } finally {
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });

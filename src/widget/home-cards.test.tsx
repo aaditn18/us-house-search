@@ -56,7 +56,15 @@ function result(
     matchReasons,
   }));
   const criteria = { city: "Austin, TX", status: "either" } as const;
-  const searched = { query: "homes in Austin", city: "Austin, TX", criteria, chips, summary, homes: refs };
+  const searched = {
+    query: "homes in Austin",
+    city: "Austin, TX",
+    criteria,
+    uncheckedRequests: [],
+    chips,
+    summary,
+    homes: refs,
+  };
   return { result: { ...searched, matches: homes.length, checked: 2, sample: false, staleDays: null }, homes };
 }
 
@@ -103,6 +111,23 @@ test("shows each Criterion as a chip above the cards, marked as a must-have for 
       .map((chip) => chip.textContent),
   ).toEqual(["Austin, TX", "For sale", "Under $600k"]);
   expect(within(row).getByText("Under $600k").getAttribute("aria-label")).toBe("Under $600k, must-have");
+});
+
+test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and by name", () => {
+  const chips: Chip[] = [
+    { label: "Under $600k", priority: "must" },
+    { label: "Nice: Townhouse", priority: "nice" },
+    { label: "Can't check: charming", priority: "unchecked" },
+  ];
+  render(<HomeCards {...result([forSale], undefined, chips)} />);
+
+  const row = screen.getByRole("list", { name: "Criteria" });
+  const chip = (label: string) => within(row).getByText(label);
+  expect(chip("Under $600k").className).toBe("chip must");
+  expect(chip("Nice: Townhouse").className).toBe("chip nice");
+  expect(chip("Nice: Townhouse").getAttribute("aria-label")).toBe("Nice: Townhouse, nice-to-have");
+  expect(chip("Can't check: charming").className).toBe("chip unchecked");
+  expect(chip("Can't check: charming").getAttribute("aria-label")).toBe("Can't check: charming, not applied");
 });
 
 test("shows a sale price in full and a rent per month", () => {
