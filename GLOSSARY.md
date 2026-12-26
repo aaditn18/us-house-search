@@ -94,9 +94,10 @@ such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".
 _Avoid_: diff, delta
 
 **Chat Memory**:
-What the app keeps for one chat of one person: its latest accepted **Criteria** and the searches the **Query Check**
-rejected, so a refinement's change can be shown and no search is rejected twice. In memory only, and gone 24 hours
-after the chat's last search.
+What the app keeps for one chat of one person: its latest accepted **Criteria**, the searches the **Query Check**
+rejected, and when its newest search was answered, so a refinement's change can be shown, no search is rejected twice,
+and only the newest search holds the **Results Panel**. Every search counts, even one that only asks for a city. In
+memory only, and gone 24 hours after the chat's last search.
 _Avoid_: session, history, conversation state
 
 **Match**:

@@ -1911,7 +1911,11 @@ async function connectWithClock(logged: LogEntry[] = []) {
     const text = (result.content as { text: string }[])[0]?.text ?? "";
     return { result, text, change: (result.structuredContent as { change?: unknown } | undefined)?.change };
   };
-  return { clock, search };
+  const isNewest = async (meta: Record<string, unknown>, searchedAt: number) => {
+    const result = await client.callTool({ name: "is_newest_search", arguments: { searchedAt }, _meta: meta });
+    return (result.structuredContent as { newest: boolean | null }).newest;
+  };
+  return { clock, search, isNewest };
 }
 
 test("a refinement in the same chat returns what changed since its last search, in the result and the tool text", async () => {
@@ -1994,6 +1998,29 @@ test("a chat's memory lasts 24 hours after its last search, then expires", async
   expect(nextMorning.change).toEqual({ added: [], removed: [], changed: [] });
   expect(stillKnown.change).toEqual({ added: [], removed: [], changed: [] });
   expect(dayAfter.change).toBeNull();
+});
+
+test("a widget checking for the newest search never keeps a chat's memory alive", async () => {
+  const { clock, search, isNewest } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+
+  await search(alex, "homes in Austin", { status: "either" });
+  // The person reopens the chat the next day, and ChatGPT restarts its widgets, which each check.
+  clock.now += 23 * HOUR;
+  await isNewest(alex, 0);
+  clock.now += 2 * HOUR;
+  const dayAfter = await search(alex, "homes in Austin", { status: "either" });
+
+  // 25 hours after the last search, so the memory is gone, as if no widget had checked.
+  expect(dayAfter.change).toBeNull();
+});
+
+test("after a server restart, a widget of a chat with ids is told its answer isn't the newest", async () => {
+  // A fresh server has no answer of the chat: every answer this process makes is remembered before it is sent, so the
+  // widget's answer came from before the restart, and ChatGPT keeps the panel with the widget that last held it.
+  const { isNewest } = await connectWithClock();
+
+  expect(await isNewest(chat("user-7f3a", "chat-91c2"), Date.parse("2026-12-26T08:59:00.000Z"))).toBe(false);
 });
 
 test("an exact repeat of a rejected search is accepted, so no search in a chat is rejected twice", async () => {

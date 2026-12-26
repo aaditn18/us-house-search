@@ -10,23 +10,19 @@ afterEach(cleanup);
 /**
  * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
  * latest result or cancel. Like ChatGPT, it starts every widget inline, offers inline and fullscreen (the spike's
- * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check). It passes
- * a server tool call to a stand-in for our server's is_newest_search, which, like the server, remembers the chat's
- * newest answer: one delivered here, or a later one another widget got (`newerAnswer`). `chatUnknown` is a chat the
- * server can't name, and `serverDown` a call that fails.
+ * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check). Our
+ * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
+ * earlier one, null for a chat it can't name; `serverDown` is a call that fails.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
-  newerAnswer,
-  chatUnknown = false,
+  newest = true,
   serverDown = false,
 }: {
   offered?: DisplayMode[];
-  newerAnswer?: number;
-  chatUnknown?: boolean;
+  newest?: boolean | null;
   serverDown?: boolean;
 } = {}) {
-  let newestAnswer = newerAnswer ?? null;
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
   let cancelled = false;
@@ -59,18 +55,14 @@ function fakeHost({
       requested.push("fullscreen");
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
-    callServerTool: async (name, args) => {
+    callServerTool: async (name) => {
       if (serverDown) throw new Error("The server can't be reached.");
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
-      const newest = chatUnknown || newestAnswer === null ? null : Number(args.searchedAt) >= newestAnswer;
       return { structuredContent: { newest } };
     },
   };
   const deliver = (result: ToolResult) =>
     act(async () => {
-      // The server remembered this answer when it made it.
-      const searchedAt = (result._meta as { searchedAt?: number } | undefined)?.searchedAt;
-      if (searchedAt !== undefined) newestAnswer = Math.max(newestAnswer ?? searchedAt, searchedAt);
       latest = result;
       for (const listener of toolResults) listener(result);
     });
@@ -130,7 +122,7 @@ test("every search result asks ChatGPT for the side panel as it arrives", async 
 test("an earlier search that ChatGPT restarts in the chat doesn't take the side panel back, however recent", async () => {
   // Two searches 15 seconds apart, then a reload, or a scroll back, restarts the earlier one's widget with its
   // answer of 20 seconds ago; the side panel belongs to the newer search (ADR 0004).
-  const { host, requested, deliver } = fakeHost({ newerAnswer: Date.now() - 5_000 });
+  const { host, requested, deliver } = fakeHost({ newest: false });
   render(<Widget host={host} />);
 
   await deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - 20_000));
@@ -140,7 +132,7 @@ test("an earlier search that ChatGPT restarts in the chat doesn't take the side 
 });
 
 test.each([
-  ["can't name the chat", { chatUnknown: true }],
+  ["can't name the chat", { newest: null }],
   ["can't be reached", { serverDown: true }],
 ])("where the server %s, a new answer still takes the side panel and an old one doesn't", async (_, server) => {
   const fresh = fakeHost(server);
@@ -154,6 +146,21 @@ test.each([
   expect(fresh.requested).toEqual(["fullscreen"]);
   expect(old.requested).toEqual([]);
 });
+
+test.each([
+  ["59 seconds", 59_000, ["fullscreen"]],
+  ["61 seconds", 61_000, []],
+])(
+  "where the server can't name the chat, an answer %s old asks for the side panel accordingly",
+  async (_, age, asks) => {
+    const { host, requested, deliver } = fakeHost({ newest: null });
+    render(<Widget host={host} />);
+
+    await deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - age));
+
+    expect(requested).toEqual(asks);
+  },
+);
 
 test("a cancelled search says there are no homes to show", async () => {
   const { host, cancel } = fakeHost();
@@ -188,8 +195,8 @@ test("when a newer search takes the side panel, this one shows its carousel in t
   expect(within(screen.getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(2);
 });
 
-test("a search with no Homes shows only its message in the side panel, with its chips above it", async () => {
-  const { host, deliver } = fakeHost();
+test("a search with no Homes takes the side panel too, with only its message and its chips above it", async () => {
+  const { host, requested, deliver } = fakeHost();
   render(<Widget host={host} />);
   const summary = "San Francisco, CA isn't cached yet, so there are no Homes to show.";
   const result = searchResult([], summary);
@@ -201,6 +208,7 @@ test("a search with no Homes shows only its message in the side panel, with its 
   expect(within(panel).getByText(summary)).toBeTruthy();
   expect(within(panel).getByRole("list", { name: "Criteria" })).toBeTruthy();
   expect(within(panel).queryByRole("list", { name: "Homes" })).toBeNull();
+  expect(requested).toEqual(["fullscreen"]);
 });
 
 test("a rejected call takes the side panel too, with only its message", async () => {

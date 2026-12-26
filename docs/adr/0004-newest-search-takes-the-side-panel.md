@@ -19,8 +19,8 @@ and HiringCafe's ChatGPT app behaves the same way.
 ## Consequences
 
 - A result with no Homes to show (asking for a city, a rejected call, not cached, unavailable) takes the panel too
-  and shows only its message, with the **Chips** above it when the search had **Criteria**, so the panel never shows
-  a search older than the chat's newest. Handing the panel straight back was not chosen: it is untested, and a
+  and shows only its message, with the **Chips** above it when the search had **Criteria** and wasn't rejected (a
+  rejected call's Criteria were never applied), so the panel never shows a search older than the chat's newest. Handing the panel straight back was not chosen: it is untested, and a
   rejected call is usually followed at once by ChatGPT's corrected search, so the panel would flicker shut and open.
 - The newest search never shows the inline carousel. With no **Matches**, its **Similar Homes** fill the panel.
 - An earlier search's widget drops back into the chat and shows its Homes as the inline carousel. Widgets in the chat
@@ -31,8 +31,10 @@ and HiringCafe's ChatGPT app behaves the same way.
   offers no MCP Apps view state, and that its own widget state was lost for a chat's first search, so neither can
   remember that a widget already asked; and an age check alone still let an earlier search under a minute old ask
   again. So the server stamps every `search_homes` answer with the time it was made and remembers each chat's newest,
-  and the widget asks it through the widget-only `is_newest_search` tool before asking for the panel. Where the
-  server can't name the chat (no ChatGPT ids, or its memory lost on a restart), an answer under a minute old asks. A
+  and the widget asks it through the widget-only `is_newest_search` tool before asking for the panel. A named chat
+  with no answer in memory (after a server restart, or 24 hours on) gets "not the newest", since every answer is
+  remembered before it is sent; ChatGPT then keeps the panel with the widget that last held it. Only where ChatGPT
+  sends no ids, or the call fails, does an answer under a minute old ask. A
   call the SDK's schema rejects carries no time and stays inline; ChatGPT's corrected search follows at once and takes
   the panel.
 - Edits made in the panel, such as removing a **Chip**, go through a widget-only tool and update the same widget in

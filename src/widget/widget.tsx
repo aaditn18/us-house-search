@@ -3,9 +3,12 @@ import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts
 import { HomeCards, ResultsPanel } from "./home-cards.tsx";
 import type { Host } from "./host.ts";
 
-// How old an answer may be and still take the side panel, only for a chat our server can't name (no ChatGPT ids, or
-// its memory lost on a restart): ChatGPT shows an answer within seconds of the server making it, while a restarted
+// How old an answer may be and still take the side panel, only when our server can't name the chat (ChatGPT sent no
+// ids, or the call failed): ChatGPT shows an answer within seconds of the server making it, while a restarted
 // widget's answer is as old as its search.
+// shortcut: on this path two searches under a minute apart, then a restart within it, can both ask, and the last to
+// ask wins; and a browser clock a minute off the server's stops or allows the request wrongly. Upgrade if ChatGPT ever
+// sends a call without ids (it sent them on every call in the #50 hand check).
 const FRESH_MS = 60_000;
 
 /**

@@ -637,9 +637,11 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       }),
     },
     async ({ searchedAt }, ctx) => {
-      // Null when the chat can't be named, or the server has no answer of it (a restart empties the memory).
-      const newestAnswer = memory.chat(idsOf(ctx.mcpReq._meta))?.newestAnswer ?? null;
-      const newest = newestAnswer === null ? null : searchedAt >= newestAnswer;
+      const ids = idsOf(ctx.mcpReq._meta);
+      const newestAnswer = memory.newestAnswer(ids);
+      // Null only when ChatGPT sends no ids to name the chat. A named chat with no answer in memory had its answers
+      // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
+      const newest = !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer;
       return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
     },
   );
