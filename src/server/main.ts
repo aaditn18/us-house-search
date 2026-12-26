@@ -11,15 +11,20 @@ const settings = readSettings();
 const { port, rentCast, maps } = settings;
 const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 
-const widgetJs = await readFile(widgetBundle, "utf8").catch((error: NodeJS.ErrnoException) => {
+// Fail at startup with a clear message when there is no bundle at all, rather than on the first request.
+await readFile(widgetBundle, "utf8").catch((error: NodeJS.ErrnoException) => {
   if (error.code !== "ENOENT") throw error;
   console.error(
     `No widget bundle at ${fileURLToPath(widgetBundle)}. Run \`npm run build:widget\` (or \`npm run dev\`) first.`,
   );
   process.exit(1);
 });
-// A literal "</script" inside the inlined bundle would end the script tag early.
-const widgetHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${widgetJs.replaceAll("</script", "<\\/script")}</script></body></html>`;
+// Read on every request, so a rebuild by `npm run dev`'s watcher is served without a restart.
+const widgetHtml = async () => {
+  const widgetJs = await readFile(widgetBundle, "utf8");
+  // A literal "</script" inside the inlined bundle would end the script tag early.
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${widgetJs.replaceAll("</script", "<\\/script")}</script></body></html>`;
+};
 
 // One JSON line per call, so the log can be parsed later without a logging library.
 const log = (entry: object) => console.log(JSON.stringify(entry));

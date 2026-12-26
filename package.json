@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build:widget": "esbuild src/widget/main.tsx --bundle --format=esm --jsx=automatic --minify --outfile=dist/widget.js",
-    "dev": "npm run -s build:widget && node --env-file-if-exists=.env --watch src/server/main.ts",
+    "dev": "npm run -s build:widget && trap 'kill 0' EXIT && { npm run -s build:widget -- --watch=forever & node --env-file-if-exists=.env --watch src/server/main.ts; }",
     "fill-snapshots": "node --env-file-if-exists=.env src/server/fill-snapshots.ts",
     "lint": "biome check .",
     "format": "biome check --write .",

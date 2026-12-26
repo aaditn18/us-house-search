@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
-import { McpServer } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
@@ -291,8 +291,8 @@ function countLine(
 export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
   provider: ListingsProvider;
-  /** The widget's complete HTML document. */
-  widgetHtml: string;
+  /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
+  widgetHtml: () => Promise<string>;
   /** Receives one entry per search_homes call. */
   log: (entry: SearchLog) => void;
   /** Map images for the cards, or null when maps are off. */
@@ -348,7 +348,14 @@ const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missi
 const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ provider, widgetHtml, log, maps, memory }: ServerInputs): McpServer {
+export async function createServer({
+  provider,
+  widgetHtml: readWidget,
+  log,
+  maps,
+  memory,
+}: ServerInputs): Promise<McpServer> {
+  const widgetHtml = await readWidget();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
   const csp = { resourceDomains: maps ? [maps.origin] : [] };
@@ -360,16 +367,17 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
     .slice(0, 12);
   const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
 
-  registerAppResource(server, "Home cards", widgetUri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [
-      {
-        uri: widgetUri,
-        mimeType: RESOURCE_MIME_TYPE,
-        text: widgetHtml,
-        _meta: { ui: { csp } },
-      },
-    ],
-  }));
+  // Every fingerprinted address gets the newest build: a chat may still hold the tool list from an older build.
+  server.registerResource(
+    "Home cards",
+    new ResourceTemplate("ui://widget/home-cards-{fingerprint}.html", {
+      list: async () => ({ resources: [{ uri: widgetUri, name: "Home cards", mimeType: RESOURCE_MIME_TYPE }] }),
+    }),
+    { mimeType: RESOURCE_MIME_TYPE },
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
+    }),
+  );
 
   registerAppTool(
     server,

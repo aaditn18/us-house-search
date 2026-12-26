@@ -29,7 +29,7 @@ async function start() {
   return listen(
     createHttpServer({
       provider: await liveProvider(),
-      widgetHtml: "<!doctype html>",
+      widgetHtml: async () => "<!doctype html>",
       log: () => {},
       maps: null,
       memory: createChatMemory(),
@@ -83,7 +83,7 @@ async function startWithMaps(
   const base = await listen(
     createHttpServer({
       provider,
-      widgetHtml: "<!doctype html>",
+      widgetHtml: async () => "<!doctype html>",
       log: (entry) => logged.push(entry),
       maps,
       memory: createChatMemory(),
