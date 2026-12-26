@@ -744,6 +744,139 @@ test("a city with no Snapshot still gives the Results Panel the search's chips, 
   ]);
 });
 
+// The Results Panel's title (ticket #51): the must-haves in the chips' words, so it says what a Match had to meet.
+test.each([
+  ["for sale with no other Criteria", { status: "forSale" }, "Homes for sale in Austin, TX"],
+  ["for rent with no other Criteria", { status: "forRent" }, "Homes for rent in Austin, TX"],
+  [
+    "beds and a sale price",
+    { status: "forSale", beds: { min: 3, priority: "must" }, price: { max: 600000, priority: "must" } },
+    "3+ bed homes for sale in Austin, TX under $600k",
+  ],
+  [
+    "an exact bed count and a rent minimum",
+    { status: "forRent", beds: { min: 1, max: 1, priority: "must" }, price: { min: 2000, priority: "must" } },
+    "1 bed homes for rent in Austin, TX over $2,000/mo",
+  ],
+  [
+    "every kind of must-have",
+    {
+      status: "forSale",
+      beds: { min: 3, priority: "must" },
+      baths: { min: 2, priority: "must" },
+      squareFeet: { min: 1500, priority: "must" },
+      propertyTypes: { types: ["townhouse", "condo"], priority: "must" },
+      zips: { codes: ["78704", "78703"], priority: "must" },
+      price: { min: 400000, max: 650000, priority: "must" },
+    },
+    "3+ bed, 2+ bath, 1,500+ sq ft townhouses or condos for sale in Austin, TX 78704 or 78703 at $400k–$650k",
+  ],
+  [
+    "a rent range, a bath maximum and a size range",
+    {
+      status: "forRent",
+      baths: { max: 1, priority: "must" },
+      squareFeet: { min: 500, max: 900, priority: "must" },
+      price: { min: 1500, max: 2500, priority: "must" },
+    },
+    "Up to 1 bath, 500–900 sq ft homes for rent in Austin, TX at $1,500–$2,500/mo",
+  ],
+  [
+    "single-family homes or land",
+    { status: "forSale", propertyTypes: { types: ["singleFamily", "land"], priority: "must" } },
+    "Single-family homes or land for sale in Austin, TX",
+  ],
+  [
+    "only nice-to-haves and a wish, which rank Homes but never decide a Match",
+    {
+      status: "forSale",
+      beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } },
+      price: { max: 600000, priority: "nice" },
+      propertyTypes: { types: ["townhouse"], priority: "nice" },
+      zips: { codes: ["78704"], priority: "nice" },
+    },
+    "3+ bed homes for sale in Austin, TX",
+  ],
+])("the result's title reads %s as the Results Panel shows it", async (_, criteria, title) => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", ...criteria } },
+  });
+
+  expect(result.isError).toBeFalsy();
+  expect((result.structuredContent as { title: unknown }).title).toBe(title);
+});
+
+test("a result carries its title with its count of Matches and Similar Homes, for sale and for rent", async () => {
+  const client = await connect();
+  const search = async (query: string, criteria: Record<string, unknown>) =>
+    (
+      await client.callTool({
+        name: "search_homes",
+        arguments: { query, criteria: { city: "Austin, TX", ...criteria } },
+      })
+    ).structuredContent as { title: string; matches: number; similar: number };
+
+  const sale = await search("homes for sale in Austin under $600k", {
+    status: "forSale",
+    price: { max: 600000, priority: "must" },
+  });
+  const rent = await search("a rental over $2,000 a month", {
+    status: "forRent",
+    price: { min: 2000, priority: "must" },
+  });
+
+  // The same fake data as the count lines "7 of the 8 … 1 similar home" and "1 of the 2 … 1 similar home".
+  expect({ title: sale.title, matches: sale.matches, similar: sale.similar }).toEqual({
+    title: "Homes for sale in Austin, TX under $600k",
+    matches: 7,
+    similar: 1,
+  });
+  expect({ title: rent.title, matches: rent.matches, similar: rent.similar }).toEqual({
+    title: "Homes for rent in Austin, TX over $2,000/mo",
+    matches: 1,
+    similar: 1,
+  });
+});
+
+test.each([
+  [
+    "a city that isn't cached",
+    "Homes for rent in San Francisco, CA",
+    { query: "homes", criteria: { city: "San Francisco, CA", status: "forRent" } },
+  ],
+  ["a question for the city", null, { query: "homes for sale", criteria: { status: "forSale" } }],
+])("%s has the title %j, and no note since nothing was checked", async (_, title, args) => {
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    fetch: fakeRentCast().fetch,
+    apiKey: undefined,
+    live: false,
+  });
+  const client = await connect({ provider });
+
+  const result = await client.callTool({ name: "search_homes", arguments: args });
+
+  expect(result.structuredContent).toMatchObject({ title, note: null });
+});
+
+// The note under the Results Panel's grid (ticket #51): the coverage and the age the count line gives today.
+test.each([
+  ["every Listing of the city", { body: tenForSale }, "From all 10 of Austin's listings."],
+  ["only part of the city's Listings", { body: tenForSale, total: 1234 }, "From 10 of Austin's 1,234 listings."],
+])("the note under the grid says the search checked %s", async (_, sale, note) => {
+  const client = await connect({ provider: await liveProvider(fakeRentCast({ sale })) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+
+  expect((result.structuredContent as { note: unknown }).note).toBe(note);
+});
+
 test("a fetched Snapshot is saved in the repo's API cache format and serves later servers with live fetching off", async () => {
   const cacheDir = await emptyCacheDir();
   const filler = createRentCastProvider({
@@ -1282,7 +1415,8 @@ const austinSaleTail =
   "Criteria: Austin, TX; For sale. Headline: Matches for sale run from $449k to $615k. Reply in at most three " +
   "sentences: what was found, what couldn't be checked, and what changed " +
   "or how you read vague words; the headline; " +
-  "one next step as a question. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
+  "one next step as a question. Say the Homes and chips are in the panel, where the person can edit the chips, or " +
+  "they can just tell you what to change. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
   "Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
   "area suits or call it safe.";
 
@@ -1385,7 +1519,10 @@ test("an expired Snapshot is served from the cache with its age when live fetchi
         austinSaleTail,
     },
   ]);
-  expect(result.structuredContent).toMatchObject({ staleDays: 15 });
+  expect(result.structuredContent).toMatchObject({
+    staleDays: 15,
+    note: "From all 8 of Austin's listings. Prices from 15 days ago: live data is unavailable.",
+  });
   expect(logged[0]).toMatchObject({ outcome: "results", source: "stale", ageDays: 15 });
 });
 
@@ -2253,7 +2390,10 @@ test("a headline that suggests a change tells ChatGPT to skip its own question",
   expect(headline.fact).toMatch(/^Dropping "Under \$450k" finds \d+ match/);
   const text = (result.content as { text: string }[])[0]?.text;
   expect(text).toContain(`Headline: ${headline.fact} Reply in at most three sentences`);
-  expect(text).toContain("no question of your own: the headline already suggests a change.");
+  expect(text).toContain(
+    "no question of your own: the headline already suggests a change. Say the Homes and chips are in the panel, " +
+      "where the person can edit the chips, or they can just tell you what to change.",
+  );
   const { tools } = await client.listTools();
   expect(tools[0]?.description).toContain(
     "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes",

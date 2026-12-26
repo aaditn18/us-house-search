@@ -296,6 +296,45 @@ const typeNames: Record<PropertyType, string> = {
   land: "land",
 };
 
+/** How a property type reads as the title's noun. */
+const typePlurals: Record<PropertyType, string> = {
+  singleFamily: "single-family homes",
+  condo: "condos",
+  townhouse: "townhouses",
+  multiFamily: "multi-family homes",
+  apartment: "apartments",
+  manufactured: "manufactured homes",
+  land: "land",
+};
+
+/**
+ * The Results Panel's title, such as "3+ bed homes for sale in Austin, TX under $600k": the must-haves only, since they
+ * are what a Match meets; a nice-to-have or a wish only ranks the Homes, and its chip says so.
+ */
+export function titleFor(criteria: Criteria): string {
+  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
+  const must = <V extends { priority: Priority }>(value: V | undefined) => (value?.priority === "must" ? value : null);
+  const sized = (range: Range | undefined, unit: string) => {
+    const need = must(range);
+    return need ? [rangeLabel(need, unit)] : [];
+  };
+  const sizes = [...sized(beds, "bed"), ...sized(baths, "bath"), ...sized(squareFeet, "sq ft")];
+  const lead = sizes.length > 0 ? `${sizes.join(", ")} ` : "";
+  const types = must(propertyTypes);
+  const noun = types ? orList(types.types.map((type) => typePlurals[type])) : "homes";
+  const inZips = must(zips);
+  const place = inZips ? `${city} ${orList(inZips.codes)}` : city;
+  const priced = must(price);
+  const cost = priced ? ` ${pricePhrase(status, priced)}` : "";
+  return capitalized(`${lead}${noun} ${lowercased(statusLabels[status])} in ${place}${cost}`);
+}
+
+// "under $600k", "over $2,000/mo", "at $400k–$650k": the price chip's words, set inside the title's sentence.
+function pricePhrase(status: Status, bounds: Bounds): string {
+  const label = priceLabel(status, bounds);
+  return bounds.min !== undefined && bounds.max !== undefined ? `at ${label}` : lowercased(label);
+}
+
 /** "78704", "78704 or 78745", "single-family, townhouse or condo". */
 export function orList(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;

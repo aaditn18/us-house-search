@@ -34,41 +34,70 @@ export function ResultsPanel({ children }: { children: ReactNode }) {
   );
 }
 
+// "38 matches", or "6 matches · 4 similar" when Similar Homes fill the places the Matches leave.
+function countOf({ matches, similar }: SearchResult): string {
+  const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"}`;
+  return similar === 0 ? found : `${found} · ${count.format(similar)} similar`;
+}
+
 /**
  * The Home Cards from one search_homes result, as the Results Panel or as the inline carousel: the model-facing result
- * (structuredContent) gives the chips and the line, and the full Homes come from the result's _meta, which only the
- * widget receives.
+ * (structuredContent) gives the title, chips, lines and counts, and the full Homes come from the result's _meta, which
+ * only the widget receives.
  */
 export function HomeCards({ result, homes, layout }: { result: SearchResult; homes: Home[]; layout: Layout }) {
-  const cards = (
-    <>
-      {result.chips.length > 0 && (
-        <ul className="chips" aria-label="Criteria">
-          {result.chips.map(({ label, priority }) => (
-            <li key={label} className={`chip ${priority}`} aria-label={`${label}, ${priorityName[priority]}`}>
-              {label}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="count">{result.summary}</p>
-      {/* A result with no Homes is only its message, such as "Which city?" or a city not cached yet. */}
-      {homes.length > 0 && (
-        <ul className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
-          {homes.map((home) => (
-            // The server keeps one Home per property, so a RentCast id is unique within a result.
-            <HomeCard key={home.id} home={home} />
-          ))}
-        </ul>
-      )}
-      {result.updatedDaysAgo !== null && (
-        <p className="updated">
-          Updated {result.updatedDaysAgo} {result.updatedDaysAgo === 1 ? "day" : "days"} ago
-        </p>
-      )}
-    </>
+  const chips = result.chips.length > 0 && (
+    <ul className="chips" aria-label="Criteria">
+      {result.chips.map(({ label, priority }) => (
+        <li key={label} className={`chip ${priority}`} aria-label={`${label}, ${priorityName[priority]}`}>
+          {label}
+        </li>
+      ))}
+    </ul>
   );
-  return layout === "panel" ? <ResultsPanel>{cards}</ResultsPanel> : <section className="home-cards">{cards}</section>;
+  const grid = homes.length > 0 && (
+    <ul className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
+      {homes.map((home) => (
+        // The server keeps one Home per property, so a RentCast id is unique within a result.
+        <HomeCard key={home.id} home={home} />
+      ))}
+    </ul>
+  );
+  const days = result.updatedDaysAgo;
+  const updated = days === null ? null : `Updated ${days} ${days === 1 ? "day" : "days"} ago`;
+
+  if (layout === "carousel") {
+    return (
+      <section className="home-cards">
+        {chips}
+        <p className="summary">{result.summary}</p>
+        {grid}
+        {updated && <p className="updated">{updated}</p>}
+      </section>
+    );
+  }
+  // A result with no Homes is only its message, such as "Which city?" or a city not cached yet.
+  if (homes.length === 0) {
+    return (
+      <ResultsPanel>
+        {chips}
+        <p className="summary">{result.summary}</p>
+      </ResultsPanel>
+    );
+  }
+  // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
+  const note = [result.note, updated].filter((part) => part !== null).join(" ");
+  return (
+    <ResultsPanel>
+      <header className="heading">
+        <h2 className="title">{result.title}</h2>
+        <p className="count">{countOf(result)}</p>
+      </header>
+      {chips}
+      {grid}
+      {note && <p className="note">{note}</p>}
+    </ResultsPanel>
+  );
 }
 
 function HomeCard({ home }: { home: Home }) {
@@ -106,7 +135,9 @@ function HomeCard({ home }: { home: Home }) {
           <ul className="reasons" aria-label="How it fits your criteria">
             {matchReasons.map((reason) => (
               <li key={reason} className={reasonKind(reason)}>
-                {reason}
+                {/* The mark alone takes the accent, as the mockup's ticks do; every mark is one character. */}
+                <span className="mark">{reason.slice(0, 1)}</span>
+                {reason.slice(1)}
               </li>
             ))}
           </ul>

@@ -65,7 +65,9 @@ function result(
     criteria,
     uncheckedRequests: [],
     chips,
+    title: "Homes for sale in Austin, TX",
     summary,
+    note: "From all 2 of Austin's listings.",
     homes: refs,
   };
   const counts = {
@@ -276,6 +278,89 @@ test.each([
   expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(updated)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
+});
+
+// The same result in ChatGPT's side panel, with the counts and data age a test gives it.
+function inPanel(
+  homes: Home[],
+  { matches = homes.length, similar = 0, updatedDaysAgo = null as number | null } = {},
+): { result: SearchResult; homes: Home[]; layout: Layout } {
+  const searched = result(homes, "38 matches in Austin, TX, from 1,000 of the city's 9,612 listings.").result;
+  const title = "3+ bed homes for sale in Austin, TX under $600k";
+  const note = "From 1,000 of Austin's 9,612 listings.";
+  return { result: { ...searched, title, note, matches, similar, updatedDaysAgo }, homes, layout: "panel" };
+}
+
+test.each([
+  [38, 0, "38 matches"],
+  [1, 0, "1 match"],
+  [6, 4, "6 matches · 4 similar"],
+  [0, 1, "0 matches · 1 similar"],
+])(
+  "the Results Panel heads its grid with the title and, at its right, %i Matches and %i Similar Homes",
+  (matches, similar, line) => {
+    render(<HomeCards {...inPanel([forSale, forRent], { matches, similar })} />);
+
+    const panel = within(screen.getByRole("region", { name: "Results panel" }));
+    const title = panel.getByRole("heading", { name: "3+ bed homes for sale in Austin, TX under $600k" });
+    const count = panel.getByText(line);
+    expect(title.compareDocumentPosition(count)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(count.compareDocumentPosition(panel.getByRole("list", { name: "Homes" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  },
+);
+
+test("the Results Panel's note under the grid says how much of the city was checked and how old the data is", () => {
+  render(<HomeCards {...inPanel([forSale, forRent], { updatedDaysAgo: 3 })} />);
+
+  const note = screen.getByText("From 1,000 of Austin's 9,612 listings. Updated 3 days ago");
+  expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(note)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  // The count line the model gets is split between the title's count and the note, so the panel doesn't repeat it.
+  expect(screen.queryByText(/38 matches in Austin/)).toBeNull();
+});
+
+test("in the Results Panel every wide card still lists every Criterion, beside the map on its left", () => {
+  const reasons = ["✓ Under $600k", "✗ 2 bd, 3+ wanted", "? 1,500+ sq ft unknown"];
+  render(
+    <HomeCards
+      {...inPanel([
+        { ...forSale, matchReasons: reasons, mapUrl: berkmanMap },
+        { ...forRent, matchReasons: reasons, similar: true },
+      ])}
+    />,
+  );
+
+  for (const address of ["4217 Berkman Dr, Austin, TX 78723", "907 W Annie St, Unit 4, Austin, TX 78704"]) {
+    const list = card(address).getByRole("list", { name: "How it fits your criteria" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(reasons);
+    // The tile comes first, so the wide card's map sits at its left.
+    expect(tileOf(address).compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+});
+
+test("the carousel in the chat keeps today's count line and has no title", () => {
+  render(<HomeCards {...result([forSale, forRent], "2 matches in Austin, TX, from all 2 of the city's listings.")} />);
+
+  expect(screen.getByText("2 matches in Austin, TX, from all 2 of the city's listings.")).toBeDefined();
+  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.queryByText("From all 2 of Austin's listings.")).toBeNull();
+});
+
+test("a Results Panel with no Homes shows only its message, with no title, count or note", () => {
+  const message = "San Francisco, CA isn't cached yet, so there are no Homes to show.";
+  const { result: searched } = inPanel([], { matches: 0 });
+  render(<HomeCards result={{ ...searched, summary: message, note: null }} homes={[]} layout="panel" />);
+
+  expect(screen.getByText(message)).toBeDefined();
+  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.queryByText(/matches/)).toBeNull();
 });
 
 test("a result with no updatedDaysAgo shows no Updated line", () => {
