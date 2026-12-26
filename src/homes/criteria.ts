@@ -5,7 +5,7 @@ import type { Dollars, Home, PropertyType, SquareFeet } from "./home.ts";
 export type StatusCriterion = "forSale" | "forRent" | "either";
 
 /** A range of a count, a size or a price, both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
-export type Range<T extends number = number> = { min?: T; max?: T };
+export type Range<T extends number = number> = { min?: T; max?: T; priority: Priority };
 
 /** A range of prices: a total for sale, or a rent per month. */
 export type PriceRange = Range<Dollars>;
@@ -22,17 +22,22 @@ export type Criteria = {
   baths?: Range;
   squareFeet?: Range<SquareFeet>;
   /** The property types, any of which a Home may be. */
-  propertyTypes?: { types: PropertyType[] };
+  propertyTypes?: { types: PropertyType[]; priority: Priority };
 } & ({ status: "either"; price?: never } | { status: "forSale" | "forRent"; price?: PriceRange });
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
 
-/** One Criterion as the card's chip shows it, and as the model is told it, such as "Under $600k". */
-export type Chip = { label: string; priority: Priority };
+/**
+ * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Nice: Townhouse", or an
+ * Unchecked Request, such as "Can't check: charming".
+ */
+export type Chip = { label: string; priority: Priority | "unchecked" };
 
-/** One Criterion of a search: its chip, the check matching runs, and how a Match Reason names it. */
-export type Criterion = Chip & {
+/** One Criterion of a search: its words and priority, the check matching runs, and how a Match Reason names it. */
+export type Criterion = {
+  label: string;
+  priority: Priority;
   /** Whether a Home meets it. A fact the Home doesn't have on record never meets it. */
   meets: (home: Home) => boolean;
   /**
@@ -73,10 +78,10 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (baths) list.push(rangeCriterion(rangeLabel(baths, "ba"), baths, (home) => home.baths));
   if (squareFeet) list.push(rangeCriterion(rangeLabel(squareFeet, "sq ft"), squareFeet, (home) => home.squareFeet));
   if (propertyTypes) {
-    const { types } = propertyTypes;
+    const { types, priority } = propertyTypes;
     list.push({
       label: capitalized(orList(types.map((type) => typeNames[type]))),
-      priority: "must",
+      priority,
       // Only a Home of a known type meets it, so the fallback never shows.
       reason: (home) => capitalized(home.propertyType ? typeNames[home.propertyType] : "unknown type"),
       meets: (home) => home.propertyType !== null && types.includes(home.propertyType),
@@ -86,18 +91,24 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
 }
 
 /** The chips for a search's Criteria, in the order the card shows them. */
-export function chipsFor(criteria: Criteria): Chip[] {
-  return criteriaOf(criteria).map(({ label, priority }) => ({ label, priority }));
+export function chipsFor(criteria: Criteria, uncheckedRequests: string[] = []): Chip[] {
+  return [
+    ...criteriaOf(criteria).map(({ label, priority }) => ({
+      label: priority === "nice" ? `Nice: ${label}` : label,
+      priority,
+    })),
+    ...uncheckedRequests.map((request) => ({ label: `Can't check: ${request}`, priority: "unchecked" as const })),
+  ];
 }
 
 function rangeCriterion<T extends number>(
   label: string,
-  { min, max }: Range<T>,
+  { min, max, priority }: Range<T>,
   fact: (home: Home) => T | null,
 ): Criterion {
   return {
     label,
-    priority: "must",
+    priority,
     reason: () => label,
     meets: (home) => {
       const value = fact(home);

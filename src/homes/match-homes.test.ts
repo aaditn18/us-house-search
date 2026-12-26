@@ -54,9 +54,12 @@ test("only Homes of the asked Status match, newest listed first, with undated on
 });
 
 test("a price range keeps Homes priced inside it, both bounds included", () => {
-  const underSixHundred = austin({ status: "forSale", price: { max: 600000 as Dollars } });
-  const fromFiveHundred = austin({ status: "forSale", price: { min: 500000 as Dollars, max: 600000 as Dollars } });
-  const rentFrom = austin({ status: "forRent", price: { min: 2500 as Dollars } });
+  const underSixHundred = austin({ status: "forSale", price: { max: 600000 as Dollars, priority: "must" } });
+  const fromFiveHundred = austin({
+    status: "forSale",
+    price: { min: 500000 as Dollars, max: 600000 as Dollars, priority: "must" },
+  });
+  const rentFrom = austin({ status: "forRent", price: { min: 2500 as Dollars, priority: "must" } });
 
   expect(ids(matchHomes(homes, underSixHundred).matches)).toEqual(["sale-600k", "sale-579k", "sale-undated"]);
   expect(ids(matchHomes(homes, fromFiveHundred).matches)).toEqual(["sale-600k", "sale-579k"]);
@@ -76,11 +79,21 @@ test("beds, baths and square feet keep Homes inside each range, and an unknown f
   ];
   const found = (facts: SaleFacts) => ids(forSale(sized, facts));
 
-  expect(found({ beds: { min: 3 } })).toEqual(["3bd-2ba-1500", "4bd-2.5ba-unsized"]);
-  expect(found({ beds: { max: 3 } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600"]);
-  expect(found({ baths: { min: 2, max: 2 } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600", "unknown-bd-2ba-1800"]);
-  expect(found({ squareFeet: { min: sqft(1500) } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600", "unknown-bd-2ba-1800"]);
-  expect(found({ beds: { min: 3 }, squareFeet: { min: sqft(1500) } })).toEqual(["3bd-2ba-1500"]);
+  expect(found({ beds: { min: 3, priority: "must" } })).toEqual(["3bd-2ba-1500", "4bd-2.5ba-unsized"]);
+  expect(found({ beds: { max: 3, priority: "must" } })).toEqual(["3bd-2ba-1500", "2bd-2ba-1600"]);
+  expect(found({ baths: { min: 2, max: 2, priority: "must" } })).toEqual([
+    "3bd-2ba-1500",
+    "2bd-2ba-1600",
+    "unknown-bd-2ba-1800",
+  ]);
+  expect(found({ squareFeet: { min: sqft(1500), priority: "must" } })).toEqual([
+    "3bd-2ba-1500",
+    "2bd-2ba-1600",
+    "unknown-bd-2ba-1800",
+  ]);
+  expect(found({ beds: { min: 3, priority: "must" }, squareFeet: { min: sqft(1500), priority: "must" } })).toEqual([
+    "3bd-2ba-1500",
+  ]);
 });
 
 test("ZIPs and property types keep the Homes in any of them, and an unknown property type is not met", () => {
@@ -98,8 +111,13 @@ test("ZIPs and property types keep the Homes in any of them, and an unknown prop
   const found = (facts: SaleFacts) => ids(forSale(placed, facts));
 
   expect(found({ zips: ["78704", "78745"] })).toEqual(["townhouse-78704", "condo-78745", "untyped-78704"]);
-  expect(found({ propertyTypes: { types: ["townhouse", "condo"] } })).toEqual(["townhouse-78704", "condo-78745"]);
-  expect(found({ zips: ["78704"], propertyTypes: { types: ["townhouse", "condo"] } })).toEqual(["townhouse-78704"]);
+  expect(found({ propertyTypes: { types: ["townhouse", "condo"], priority: "must" } })).toEqual([
+    "townhouse-78704",
+    "condo-78745",
+  ]);
+  expect(found({ zips: ["78704"], propertyTypes: { types: ["townhouse", "condo"], priority: "must" } })).toEqual([
+    "townhouse-78704",
+  ]);
 });
 
 test("a Home with no beds, baths or square feet on record is left out unless the search includes land", () => {
@@ -122,8 +140,8 @@ test("a Home with no beds, baths or square feet on record is left out unless the
   const found = (facts: SaleFacts) => ids(forSale(lots, facts));
 
   expect(found({})).toEqual(["house", "lot-with-a-shed"]);
-  expect(found({ propertyTypes: { types: ["land"] } })).toEqual(["bare-lot", "lot-with-a-shed"]);
-  expect(found({ propertyTypes: { types: ["singleFamily", "land"] } })).toEqual([
+  expect(found({ propertyTypes: { types: ["land"], priority: "must" } })).toEqual(["bare-lot", "lot-with-a-shed"]);
+  expect(found({ propertyTypes: { types: ["singleFamily", "land"], priority: "must" } })).toEqual([
     "house",
     "bare-lot",
     "lot-with-a-shed",
@@ -138,10 +156,16 @@ test("each Match names its first two met criteria, skipping city, ZIP and Status
   });
   const reasons = (facts: SaleFacts) => forSale([townhouse], facts).map(({ matchReasons }) => matchReasons);
 
-  expect(reasons({ price: { max: 600000 as Dollars }, beds: { min: 3 }, baths: { min: 2 } })).toEqual([
-    ["✓ Under $600k", "✓ 3+ bd"],
+  expect(
+    reasons({
+      price: { max: 600000 as Dollars, priority: "must" },
+      beds: { min: 3, priority: "must" },
+      baths: { min: 2, priority: "must" },
+    }),
+  ).toEqual([["✓ Under $600k", "✓ 3+ bd"]]);
+  expect(reasons({ zips: ["78704"], propertyTypes: { types: ["condo", "townhouse"], priority: "must" } })).toEqual([
+    ["✓ Townhouse"],
   ]);
-  expect(reasons({ zips: ["78704"], propertyTypes: { types: ["condo", "townhouse"] } })).toEqual([["✓ Townhouse"]]);
 });
 
 test("a Match with nothing else to say gets its Status and city", () => {
@@ -155,4 +179,42 @@ test("a Match with nothing else to say gets its Status and city", () => {
     ["sale-579k", ["✓ For sale in Austin, TX"]],
     ["sale-undated", ["✓ For sale in Austin, TX"]],
   ]);
+});
+
+test("nice-to-haves never exclude a Home, and Matches rank by most nice-to-haves met, then newest listed", () => {
+  const ranked = [
+    home("newest-house", "forSale", 580000, "2026-12-10T00:00:00.000Z"),
+    home("townhouse", "forSale", 590000, "2026-12-05T00:00:00.000Z", { propertyType: "townhouse" }),
+    home("big-townhouse", "forSale", 595000, "2026-12-01T00:00:00.000Z", {
+      propertyType: "townhouse",
+      squareFeet: sqft(2200),
+    }),
+    home("older-house", "forSale", 560000, "2026-11-01T00:00:00.000Z"),
+  ];
+
+  const found = forSale(ranked, {
+    price: { max: 600000 as Dollars, priority: "must" },
+    propertyTypes: { types: ["townhouse"], priority: "nice" },
+    squareFeet: { min: sqft(2000), priority: "nice" },
+  });
+
+  expect(ids(found)).toEqual(["big-townhouse", "townhouse", "newest-house", "older-house"]);
+});
+
+test("Match Reasons put met must-haves before met nice-to-haves, at most two, a nice-to-have marked with •", () => {
+  const townhouse = home("townhouse", "forSale", 550000, "2026-12-04T00:00:00.000Z", {
+    propertyType: "townhouse",
+    beds: 3,
+    squareFeet: sqft(2200),
+  });
+  const reasons = (facts: SaleFacts) => forSale([townhouse], facts).map(({ matchReasons }) => matchReasons);
+
+  // Beds come before property types in Criteria order, but the must-have is named first.
+  expect(
+    reasons({ beds: { min: 3, priority: "nice" }, propertyTypes: { types: ["townhouse"], priority: "must" } }),
+  ).toEqual([["✓ Townhouse", "• 3+ bd"]]);
+  // A nice-to-have the Home misses is never named; only nice-to-haves met can fill the second place.
+  expect(
+    reasons({ beds: { min: 4, priority: "nice" }, propertyTypes: { types: ["townhouse"], priority: "nice" } }),
+  ).toEqual([["• Townhouse"]]);
 });

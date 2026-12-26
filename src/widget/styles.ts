@@ -16,9 +16,12 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 /* Must-haves are filled. In dark mode the text is the light tint, since the accent on #123437 is too hard to read. */
 .chip {
-  padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid transparent;
   background: var(--tint); color: light-dark(#0F6E78, #DDF0F1);
 }
+/* Nice-to-haves are outlined, and Unchecked Requests dashed gray; their labels say so too, so color is never needed. */
+.chip.nice { background: transparent; border-color: var(--accent); color: var(--text); }
+.chip.unchecked { background: transparent; border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; }
 .carousel {
   display: flex; gap: 12px; margin: 0; padding: 0 0 8px; list-style: none;
   overflow-x: auto; scroll-snap-type: x mandatory;

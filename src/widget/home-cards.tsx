@@ -16,7 +16,11 @@ function facts({ propertyType, beds, baths, squareFeet }: Home): string {
   return [fact(beds, "bd"), fact(baths, "ba"), fact(squareFeet, "sq ft")].join(" · ");
 }
 
-const priorityName = { must: "must-have", nice: "nice-to-have" } satisfies Record<Chip["priority"], string>;
+const priorityName = {
+  must: "must-have",
+  nice: "nice-to-have",
+  unchecked: "not applied",
+} satisfies Record<Chip["priority"], string>;
 
 /**
  * The inline carousel of Home Cards from one search_homes result: the model-facing result (structuredContent) gives

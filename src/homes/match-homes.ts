@@ -11,17 +11,28 @@ export type Matched = { matches: Home[] };
 export function matchHomes(homes: Home[], criteria: Criteria): Matched {
   const list = criteriaOf(criteria);
   const landAsked = criteria.propertyTypes?.types.includes("land") ?? false;
-  const matches = homes.filter(
-    (home) => (landAsked || !isLandLike(home)) && list.every((criterion) => criterion.meets(home)),
+  const musts = list.filter(({ priority }) => priority === "must");
+  const nices = list.filter(({ priority }) => priority === "nice");
+  // Nice-to-haves never exclude a Home; they only rank the Matches.
+  const matches = homes.filter((home) => (landAsked || !isLandLike(home)) && musts.every(({ meets }) => meets(home)));
+  const niceMet = new Map(matches.map((home) => [home.id, nices.filter(({ meets }) => meets(home)).length]));
+  const ranked = matches.sort(
+    (a, b) => (niceMet.get(b.id) ?? 0) - (niceMet.get(a.id) ?? 0) || listedTime(b) - listedTime(a),
   );
-  const ranked = matches.sort((a, b) => listedTime(b) - listedTime(a));
   return { matches: ranked.map((home) => ({ ...home, matchReasons: matchReasons(home, list, criteria) })) };
 }
 
-// The first met criteria in Criteria order, or, when the search had nothing beyond city, ZIP and Status, those.
+// Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond city,
+// ZIP and Status that the Home meets, those.
 function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
-  const met = list.flatMap(({ reason, meets }) => (reason && meets(home) ? [`✓ ${reason(home)}`] : []));
-  return met.length > 0 ? met.slice(0, MATCH_REASONS) : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
+  const met = (priority: Criterion["priority"], mark: string) =>
+    list.flatMap((criterion) =>
+      criterion.reason && criterion.priority === priority && criterion.meets(home)
+        ? [`${mark} ${criterion.reason(home)}`]
+        : [],
+    );
+  const reasons = [...met("must", "✓"), ...met("nice", "•")];
+  return reasons.length > 0 ? reasons.slice(0, MATCH_REASONS) : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
 }
 
 // With none of the facts a building has, a Home is most likely a bare lot, whatever its listing says.

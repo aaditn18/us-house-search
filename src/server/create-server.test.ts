@@ -72,10 +72,10 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
 const townhouseOrCondo = {
   city: "Austin, TX",
   status: "forSale",
-  beds: { min: 3 },
-  baths: { min: 2 },
-  squareFeet: { min: 1500 },
-  propertyTypes: { types: ["townhouse", "condo"] },
+  beds: { min: 3, priority: "must" },
+  baths: { min: 2, priority: "must" },
+  squareFeet: { min: 1500, priority: "must" },
+  propertyTypes: { types: ["townhouse", "condo"], priority: "must" },
 };
 
 test("search_homes keeps only Homes meeting every bed, bath, size and property type Criterion, with a chip each", async () => {
@@ -108,6 +108,49 @@ test("search_homes keeps only Homes meeting every bed, bath, size and property t
   expect(refs.map(({ matchReasons }) => matchReasons)).toEqual(Array(4).fill(["✓ 3+ bd", "✓ 2+ ba"]));
 });
 
+test("a nice-to-have ranks Matches without excluding any, and an Unchecked Request comes back as a Can't check chip", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "3 bed in Austin under $600k, ideally a townhouse, and charming",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        price: { max: 600000, priority: "must" },
+        beds: { min: 3, max: 3, priority: "must" },
+        propertyTypes: { types: ["townhouse"], priority: "nice" },
+      },
+      uncheckedRequests: ["charming"],
+    },
+  });
+
+  const content = result.structuredContent as {
+    chips: { label: string; priority: string }[];
+    uncheckedRequests: string[];
+    homes: { id: string; matchReasons: string[] }[];
+  };
+  // Of the 18 for sale, six have 3 bd at $600k or less: the two townhouses first, newest first, then the rest.
+  expect(content.homes.map(({ id }) => id)).toEqual([
+    "1008-Brickell-Loop,-Unit-A,-Austin,-TX-78744",
+    "11716-Norwegian-Wood-Dr,-Austin,-TX-78758",
+    "1013-Lucinda-Williams-Dr,-Austin,-TX-78744",
+    "103-Cartwheel-Bnd,-Unit-51,-Austin,-TX-78738",
+    "12609-Dessau-Rd,-Lot-158,-Austin,-TX-78754",
+    "12609-Dessau-Rd,-Lot-375,-Austin,-TX-78754",
+  ]);
+  expect(content.chips.slice(-2)).toEqual([
+    { label: "Nice: Townhouse", priority: "nice" },
+    { label: "Can't check: charming", priority: "unchecked" },
+  ]);
+  expect(content.uncheckedRequests).toEqual(["charming"]);
+  expect(result.content).toContainEqual(
+    expect.objectContaining({ text: expect.stringContaining("Can't check: charming.") }),
+  );
+});
+
 test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
@@ -137,7 +180,7 @@ test("search_homes shows only Homes for sale at or under the price, newest liste
     name: "search_homes",
     arguments: {
       query: "homes for sale in Austin under $600k",
-      criteria: { city: "Austin, TX", status: "forSale", price: { max: 600000 } },
+      criteria: { city: "Austin, TX", status: "forSale", price: { max: 600000, priority: "must" } },
     },
   });
 
@@ -149,7 +192,7 @@ test("search_homes shows only Homes for sale at or under the price, newest liste
     homes: { id: string }[];
   };
   // The applied Criteria come back, so a refinement such as "cheaper" edits them (ADR 0003).
-  expect(content.criteria).toEqual({ city: "Austin, TX", status: "forSale", price: { max: 600000 } });
+  expect(content.criteria).toEqual({ city: "Austin, TX", status: "forSale", price: { max: 600000, priority: "must" } });
   expect(content.homes.map(({ id }) => id)).toEqual([
     "7113-Lancret-Hill-Dr,-Austin,-TX-78745",
     "5309-Avenue-F,-Austin,-TX-78751",
@@ -176,7 +219,7 @@ test("a search with one Match says 1 match", async () => {
     name: "search_homes",
     arguments: {
       query: "a rental over $2,000 a month",
-      criteria: { city: "Austin, TX", status: "forRent", price: { min: 2000 } },
+      criteria: { city: "Austin, TX", status: "forRent", price: { min: 2000, priority: "must" } },
     },
   });
 
@@ -186,12 +229,16 @@ test("a search with one Match says 1 match", async () => {
 });
 
 test.each([
-  ["a sale maximum", { status: "forSale", price: { max: 600000 } }, "Under $600k"],
-  ["a sale range", { status: "forSale", price: { min: 400000, max: 650000 } }, "$400k–$650k"],
-  ["a sale minimum in millions", { status: "forSale", price: { min: 1250000 } }, "Over $1.25M"],
-  ["a sale maximum with no short form", { status: "forSale", price: { max: 598543 } }, "Under $598,543"],
-  ["a rent maximum", { status: "forRent", price: { max: 2500 } }, "Under $2,500/mo"],
-  ["a rent range", { status: "forRent", price: { min: 1500, max: 2500 } }, "$1,500–$2,500/mo"],
+  ["a sale maximum", { status: "forSale", price: { max: 600000, priority: "must" } }, "Under $600k"],
+  ["a sale range", { status: "forSale", price: { min: 400000, max: 650000, priority: "must" } }, "$400k–$650k"],
+  ["a sale minimum in millions", { status: "forSale", price: { min: 1250000, priority: "must" } }, "Over $1.25M"],
+  [
+    "a sale maximum with no short form",
+    { status: "forSale", price: { max: 598543, priority: "must" } },
+    "Under $598,543",
+  ],
+  ["a rent maximum", { status: "forRent", price: { max: 2500, priority: "must" } }, "Under $2,500/mo"],
+  ["a rent range", { status: "forRent", price: { min: 1500, max: 2500, priority: "must" } }, "$1,500–$2,500/mo"],
 ])("the price chip reads %s the way people say it", async (_, criteria, label) => {
   const client = await connect();
 
@@ -208,15 +255,15 @@ test.each([
 });
 
 test.each([
-  ["at least 3 beds", { beds: { min: 3 } }, "3+ bd"],
-  ["at most 2 beds", { beds: { max: 2 } }, "Up to 2 bd"],
-  ["2 to 4 beds", { beds: { min: 2, max: 4 } }, "2–4 bd"],
-  ["exactly 3 beds", { beds: { min: 3, max: 3 } }, "3 bd"],
-  ["at least 2.5 baths", { baths: { min: 2.5 } }, "2.5+ ba"],
-  ["a size range", { squareFeet: { min: 1500, max: 2000 } }, "1,500–2,000 sq ft"],
+  ["at least 3 beds", { beds: { min: 3, priority: "must" } }, "3+ bd"],
+  ["at most 2 beds", { beds: { max: 2, priority: "must" } }, "Up to 2 bd"],
+  ["2 to 4 beds", { beds: { min: 2, max: 4, priority: "must" } }, "2–4 bd"],
+  ["exactly 3 beds", { beds: { min: 3, max: 3, priority: "must" } }, "3 bd"],
+  ["at least 2.5 baths", { baths: { min: 2.5, priority: "must" } }, "2.5+ ba"],
+  ["a size range", { squareFeet: { min: 1500, max: 2000, priority: "must" } }, "1,500–2,000 sq ft"],
   [
     "three property types",
-    { propertyTypes: { types: ["singleFamily", "townhouse", "condo"] } },
+    { propertyTypes: { types: ["singleFamily", "townhouse", "condo"], priority: "must" } },
     "Single-family, townhouse or condo",
   ],
   ["three ZIPs", { zips: ["78704", "78745", "78702"] }, "78704, 78745 or 78702"],
@@ -242,7 +289,12 @@ test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is 
     name: "search_homes",
     arguments: {
       query: "homes",
-      criteria: { city: "Austin, TX", status: "either", beds: { min: 0 }, baths: { min: 0 } },
+      criteria: {
+        city: "Austin, TX",
+        status: "either",
+        beds: { min: 0, priority: "must" },
+        baths: { min: 0, priority: "must" },
+      },
     },
   });
 
@@ -573,7 +625,7 @@ test.each([
       name: "search_homes",
       arguments: {
         query: "homes",
-        criteria: { city: "Austin, TX", status: "either", propertyTypes: { types: [propertyType] } },
+        criteria: { city: "Austin, TX", status: "either", propertyTypes: { types: [propertyType], priority: "must" } },
       },
     });
 
@@ -614,7 +666,15 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "Translate vague or undefined words into criteria the app can filter on, by your own judgment",
   );
   expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
-  expect(tools[0]?.description).toContain("never translate words about who lives somewhere");
+  // Fair housing (FOLLOWUPS row 18): who lives somewhere is never a Criterion or an Unchecked Request.
+  expect(tools[0]?.description).toContain(
+    "Never turn words about who lives somewhere (children, families, ages, religion, race, disability and the like) into criteria or uncheckedRequests",
+  );
+  expect(tools[0]?.description).toContain(
+    "priority nice when they would like it ('ideally', 'preferably', 'bonus if')",
+  );
+  expect(tools[0]?.description).toContain("City, zips and status are always must-haves.");
+  expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
   // Counts read as said: a bare number is exact, and only words like "at least" make it a minimum.
   expect(tools[0]?.description).toContain("a bare number is exact ('1 bed' is beds.min 1 and beds.max 1)");
   expect(tools[0]?.description).toContain("'at least', 'or more' or '3+' sets only min");
@@ -644,28 +704,33 @@ test("the home cards widget is served as an MCP Apps resource", async () => {
 test.each([
   [
     "a price with Status either",
-    { status: "either", price: { max: 600000 } },
+    { status: "either", price: { max: 600000, priority: "must" } },
     "A price needs status forSale or forRent",
   ],
   [
     "a minimum price above the maximum",
-    { status: "forSale", price: { min: 700000, max: 600000 } },
+    { status: "forSale", price: { min: 700000, max: 600000, priority: "must" } },
     "price.min must be at most",
   ],
   ["no Status", {}, "status"],
   ["a Status it doesn't know", { status: "sold" }, "status"],
-  ["a price that isn't positive", { status: "forRent", price: { max: 0 } }, "price"],
+  ["a price that isn't positive", { status: "forRent", price: { max: 0, priority: "must" } }, "price"],
   // A chip shows whole dollars, so a fractional limit would filter on a number the card never states.
-  ["a price with cents", { status: "forSale", price: { max: 599999.5 } }, "whole dollars"],
+  ["a price with cents", { status: "forSale", price: { max: 599999.5, priority: "must" } }, "whole dollars"],
   ["a ZIP that isn't 5 digits", { status: "either", zips: ["7870"] }, "must be 5 digits"],
   ["11 ZIPs", { status: "either", zips: Array.from({ length: 11 }, (_, i) => `787${10 + i}`) }, "at most 10 ZIPs"],
   [
     "more beds as the minimum than the maximum",
-    { status: "either", beds: { min: 4, max: 3 } },
+    { status: "either", beds: { min: 4, max: 3, priority: "must" } },
     "beds.min must be at most",
   ],
-  ["a quarter bath", { status: "either", baths: { min: 2.25 } }, "whole or half baths"],
-  ["a property type it doesn't know", { status: "either", propertyTypes: { types: ["castle"] } }, "propertyTypes"],
+  ["a range without a priority", { status: "either", beds: { min: 3 } }, "priority"],
+  ["a quarter bath", { status: "either", baths: { min: 2.25, priority: "must" } }, "whole or half baths"],
+  [
+    "a property type it doesn't know",
+    { status: "either", propertyTypes: { types: ["castle"], priority: "must" } },
+    "propertyTypes",
+  ],
 ])(
   "search_homes rejects Criteria with %s, with an error the model can act on, and fetches nothing",
   async (_, criteria, message) => {
@@ -682,6 +747,24 @@ test.each([
     expect(rentCast.requests).toEqual([]);
   },
 );
+
+test.each([
+  ["six of them", ["a", "b", "c", "d", "e", "f"], "at most 5"],
+  ["one over 60 characters", ["x".repeat(61)], "at most 60 characters"],
+  ["an empty one", ["  "], "uncheckedRequests"],
+])("search_homes rejects Unchecked Requests with %s, and fetches nothing", async (_, uncheckedRequests, message) => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either" }, uncheckedRequests },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain(message);
+  expect(rentCast.requests).toEqual([]);
+});
 
 test.each([
   ["empty", ""],
