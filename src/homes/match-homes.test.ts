@@ -440,3 +440,28 @@ test("a wished ZIP never limits Similar Homes: only must-have ZIPs do", () => {
 
   expect(ids(similar)).toEqual(["two-beds-elsewhere"]);
 });
+
+test("in step 1, Homes missing only an unknown fact wait until every known Miss within its limit is shown", () => {
+  const sale = (id: string, dollars: number, listedDate: string, squareFeet: number | null) =>
+    home(id, "forSale", dollars, listedDate, { squareFeet: squareFeet === null ? null : sqft(squareFeet) });
+  const { similar } = forSaleSplit(
+    [
+      sale("size-unknown-newer", 500000, "2026-12-20T00:00:00.000Z", null),
+      sale("size-unknown-older", 500000, "2026-12-10T00:00:00.000Z", null),
+      sale("size-5pct-short", 500000, "2026-12-01T00:00:00.000Z", 1900),
+      sale("price-2pct-over", 612000, "2026-12-01T00:00:00.000Z", 2100),
+      sale("price-4pct-over", 624000, "2026-12-01T00:00:00.000Z", 2100),
+      sale("price-8pct-over", 648000, "2026-12-01T00:00:00.000Z", 2100),
+    ],
+    { price: { max: 600000 as Dollars, priority: "must" }, squareFeet: { min: sqft(2000), priority: "must" } },
+  );
+
+  expect(ids(similar)).toEqual([
+    "price-2pct-over",
+    "size-5pct-short",
+    "price-4pct-over",
+    "price-8pct-over",
+    "size-unknown-newer",
+    "size-unknown-older",
+  ]);
+});

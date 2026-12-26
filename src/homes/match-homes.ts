@@ -77,9 +77,11 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
     Number(unknownOnly(a)) - Number(unknownOnly(b)) || summed(a) - summed(b) || listedTime(b.home) - listedTime(a.home);
 
   const isStepOne = ({ misses }: Candidate) => misses.length === 1 && misses[0]?.withinLimit === true;
-  // Step 1: one queue per must-have missed, in Criteria order, each smallest miss first; then one from each in turn.
+  // Step 1: one queue per must-have known to be missed, in Criteria order, each smallest Miss first; then one from
+  // each in turn. Homes whose only Miss is an unknown fact follow them all, newest first (spec #22 Plan Changes).
+  const known = (one: Candidate) => isStepOne(one) && !unknownOnly(one);
   const queues = missable
-    .map(({ criterion }) => candidates.filter((one) => isStepOne(one) && one.misses[0]?.of === criterion).sort(byRank))
+    .map(({ criterion }) => candidates.filter((one) => known(one) && one.misses[0]?.of === criterion).sort(byRank))
     .filter((queue) => queue.length > 0);
   const stepOne: Candidate[] = [];
   for (let turn = 0; queues.some((queue) => turn < queue.length); turn++) {
@@ -91,7 +93,8 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
   const stepTwo = candidates
     .filter((one) => !isStepOne(one))
     .sort((a, b) => a.misses.length - b.misses.length || byRank(a, b));
-  return [...stepOne, ...stepTwo].slice(0, places);
+  const unknownLast = candidates.filter((one) => isStepOne(one) && unknownOnly(one)).sort(byRank);
+  return [...stepOne, ...unknownLast, ...stepTwo].slice(0, places);
 }
 
 // A Similar Home names its first met criterion and its first known miss ("✗ 2 bd, 3+ wanted"); unknown facts are never
