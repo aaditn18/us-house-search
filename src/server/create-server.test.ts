@@ -1223,7 +1223,8 @@ const down = { body: { message: "Service unavailable" }, status: 503 };
 // $335.60, so none stands out 15% below it; with 10 Matches the headline is their price range.
 const austinEitherTail =
   "Criteria: Austin, TX; For sale or rent. Headline: Matches run from $449k to $615k for sale and from $1,450 to " +
-  "$2,200/mo for rent. Reply in at most three sentences: what was found and what couldn't be checked; the headline; " +
+  "$2,200/mo for rent. Reply in at most three sentences: what was found, what couldn't be checked, and what changed " +
+  "or how you read vague words; the headline; " +
   "one next step as a question. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
   "Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
   "area suits or call it safe.";
@@ -2071,12 +2072,17 @@ test("a headline that suggests a change tells ChatGPT to skip its own question",
   const text = (result.content as { text: string }[])[0]?.text;
   expect(text).toContain(`Headline: ${headline.fact} Reply in at most three sentences`);
   expect(text).toContain("no question of your own: the headline already suggests a change.");
+  const { tools } = await client.listTools();
+  expect(tools[0]?.description).toContain(
+    "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes",
+  );
   // The line's colon introduces the cards; in the text, the Criteria start a new sentence.
   expect(text).toMatch(/similar homes? in Austin, TX\. Criteria: /);
 });
 
 test.each([
   ["a day-13 Snapshot from the cache", { day: 13 }, 13],
+  ["a Snapshot exactly one day old", { day: 1 }, 1],
   ["a Snapshot fetched today", { day: 0 }, null],
   ["prices past their expiry, which the stale notice already dates", { day: 15, live: false }, null],
 ])("%s gives updatedDaysAgo %j", async (_, settings, days) => {

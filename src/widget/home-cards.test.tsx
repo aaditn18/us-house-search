@@ -268,7 +268,7 @@ test.each([
   );
 });
 
-test("fresh data, or data the stale notice already dates, shows no Updated line", () => {
+test("a result with no updatedDaysAgo shows no Updated line", () => {
   render(<HomeCards {...result([forSale, forRent])} />);
 
   expect(screen.queryByText(/^Updated/)).toBeNull();

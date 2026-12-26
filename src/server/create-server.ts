@@ -42,9 +42,10 @@ const count = new Intl.NumberFormat("en-US");
 
 // Told to the model with every result, so its reply stays short and never contradicts the cards (spec #22; FOLLOWUPS
 // rows 13 and 25). The next step is a question unless the headline already suggests a change.
-const replyRule = (headline: Headline | null) =>
-  "Reply in at most three sentences: what was found and what couldn't be checked; the headline; " +
-  (headline?.suggestsChange
+const replyRule = (headline: Headline) =>
+  "Reply in at most three sentences: what was found, what couldn't be checked, and what changed or how you read" +
+  " vague words; the headline; " +
+  (headline.suggestsChange
     ? "no question of your own: the headline already suggests a change."
     : "one next step as a question.") +
   " Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
@@ -410,6 +411,8 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
         "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
         "uncheckedRequests: leave them out.",
+        "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes the",
+        "cards show; never call a Similar Home a match; never describe who an area suits or call it safe.",
         `Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it`,
         "out when they name none, and tell them when they ask for another city that it isn't covered yet.",
       ].join(" "),
@@ -591,13 +594,13 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
           staleDays,
           change,
           cheaperMax: cheaperMax(shown),
-          headline: headlineFor(parsed.homes, criteria, matches, shown),
+          headline: headlineFor(parsed.homes, criteria, matches),
           // Data a day old or more says so below the cards, unless the stale notice already gives its age.
           updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
         };
         const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
         const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
-        const headline = result.headline ? ` Headline: ${result.headline.fact}` : "";
+        const headline = ` Headline: ${result.headline.fact}`;
         const text = [
           // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
           `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,

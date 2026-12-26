@@ -35,9 +35,11 @@ const forSale = (rest: Omit<Criteria, "city" | "status">): Criteria => ({
 
 /** The headline exactly as the server works it out: matching first, then the headline over the same Homes. */
 function headline(homes: Home[], criteria: Criteria) {
-  const { matches, similar } = matchHomes(homes, criteria);
-  return headlineFor(homes, criteria, matches, [...matches.slice(0, 10), ...similar]);
+  return headlineFor(homes, criteria, matchHomes(homes, criteria).matches);
 }
+
+const inZip = (id: string, zip: string, dollars: number) =>
+  home(id, "forSale", dollars, { address: { line: `${id} St`, city: "Austin", state: "TX", zip } });
 
 test("with no Matches, the headline names the one must-have whose drop finds the most, with that count", () => {
   // Dropping the price finds the three 4-bed homes; dropping beds finds only the two under $450k.
@@ -134,4 +136,89 @@ test("a headline never suggests dropping the ZIPs, which say where to search", (
   });
 
   expect(headline(homes, criteria)).toEqual({ fact: "No single change finds a match.", suggestsChange: false });
+});
+
+test("a drop is counted the way the search would run it, so dropping Land never promises a bare lot", () => {
+  // A $40k listing with no type, beds, baths or size on record: a lot, considered only while Land is asked for. It
+  // isn't Land on record, so it isn't a Match; dropping Land would turn the lot filter back on and find nothing.
+  const homes = [home("lot", "forSale", 40000, { beds: null, baths: null, squareFeet: null, propertyType: null })];
+  const criteria = forSale({
+    propertyTypes: { types: ["land"], priority: "must" },
+    price: { max: usd(50000), priority: "must" },
+  });
+
+  expect(headline(homes, criteria)).toEqual({ fact: "No single change finds a match.", suggestsChange: false });
+});
+
+test("with fewer than 10 Matches, a loosening that adds 3 wins over a standout", () => {
+  // Five condos under $500k with a standout at $300 a sq ft, and three more within 10% over the max.
+  const condo = (id: string, dollars: number) =>
+    home(id, "forSale", dollars, { propertyType: "condo", squareFeet: sized(1000) });
+  const homes = [
+    ...[400000, 420000, 430000, 440000, 300000].map((dollars, index) => condo(`m${index}`, dollars)),
+    ...[510000, 520000, 540000].map((dollars, index) => condo(`o${index}`, dollars)),
+  ];
+
+  expect(headline(homes, forSale({ price: { max: usd(500000), priority: "must" } }))?.fact).toBe(
+    'Loosening "Under $500k" by up to 10% adds 3 matches.',
+  );
+});
+
+test.each([
+  ["10 Matches, enough already", 10, 3],
+  ["a loosening that adds only 2", 2, 2],
+])("with %s, no loosening is suggested and the price range follows", (_, matchCount, nearCount) => {
+  const homes = [
+    ...Array.from({ length: matchCount }, (_, index) => home(`m${index}`, "forSale", 400000 + index * 1000)),
+    ...Array.from({ length: nearCount }, (_, index) => home(`o${index}`, "forSale", 510000 + index * 1000)),
+  ];
+
+  expect(headline(homes, forSale({ price: { max: usd(500000), priority: "must" } }))?.fact).toMatch(
+    /^Matches for sale run from \$400k to /,
+  );
+});
+
+test("a must-have count loosened by one names how far", () => {
+  // 4+ beds: one Match; three 3-bed homes are one bed short.
+  const homes = [
+    home("a", "forSale", 500000, { beds: 4 }),
+    ...["b", "c", "d"].map((id) => home(id, "forSale", 500000)),
+  ];
+
+  expect(headline(homes, forSale({ beds: { min: 4, priority: "must" } }))?.fact).toBe(
+    'Loosening "4+ bd" by 1 adds 3 matches.',
+  );
+});
+
+test("a rent standout keeps its cents and says per month, and of two standouts the one furthest below wins", () => {
+  // Apartments: $2.00, $2.10, $2.20, $2.30 and $1.40 a sq ft a month, median $2.10, $1.40 is 33% below it.
+  // Townhouses: $3.00, $3.10, $3.20, $3.30 and $2.40, median $3.10, $2.40 is 22% below it.
+  const rent = (id: string, dollars: number, propertyType: PropertyType) =>
+    home(id, "forRent", dollars, { propertyType, squareFeet: sized(1000) });
+  const homes = [
+    ...[2000, 2100, 2200, 2300, 1400].map((dollars, index) => rent(`a${index}`, dollars, "apartment")),
+    ...[3000, 3100, 3200, 3300, 2400].map((dollars, index) => rent(`t${index}`, dollars, "townhouse")),
+  ];
+
+  expect(headline(homes, { city: "Austin, TX", status: "forRent" })?.fact).toBe(
+    "a4 St has the lowest price per square foot of the 5 apartments for rent shown: $1.40 per sq ft a month, 33% below their median of $2.10.",
+  );
+});
+
+test("one Status with one price says at that price, not a range from it to itself", () => {
+  const homes = [home("a", "forSale", 449000), home("b", "forRent", 1450), home("c", "forRent", 2200)];
+
+  expect(headline(homes, { city: "Austin, TX", status: "either" })?.fact).toBe(
+    "Matches run at $449k for sale and from $1,450 to $2,200/mo for rent.",
+  );
+});
+
+test.each([
+  ["every Match in one ZIP", ["78704", "78704", "78704"], "All 3 matches are in 78704."],
+  ["most in one ZIP", ["78704", "78745", "78704"], "Most matches are in 78704: 2 of 3."],
+  ["a tie for the most", ["78704", "78745"], "78704 and 78745 have the most matches, 1 each."],
+])("with one price among the Matches, the ZIP headline handles %s", (_, zips, fact) => {
+  const homes = zips.map((zip, index) => inZip(`h${index}`, zip, 500000));
+
+  expect(headline(homes, forSale({}))?.fact).toBe(fact);
 });
