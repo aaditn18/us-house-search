@@ -110,14 +110,21 @@ test("ZIPs and property types keep the Homes in any of them, and an unknown prop
   ];
   const found = (facts: SaleFacts) => ids(forSale(placed, facts));
 
-  expect(found({ zips: ["78704", "78745"] })).toEqual(["townhouse-78704", "condo-78745", "untyped-78704"]);
+  expect(found({ zips: { codes: ["78704", "78745"], priority: "must" } })).toEqual([
+    "townhouse-78704",
+    "condo-78745",
+    "untyped-78704",
+  ]);
   expect(found({ propertyTypes: { types: ["townhouse", "condo"], priority: "must" } })).toEqual([
     "townhouse-78704",
     "condo-78745",
   ]);
-  expect(found({ zips: ["78704"], propertyTypes: { types: ["townhouse", "condo"], priority: "must" } })).toEqual([
-    "townhouse-78704",
-  ]);
+  expect(
+    found({
+      zips: { codes: ["78704"], priority: "must" },
+      propertyTypes: { types: ["townhouse", "condo"], priority: "must" },
+    }),
+  ).toEqual(["townhouse-78704"]);
 });
 
 test("a Home with no beds, baths or square feet on record is left out unless the search includes land", () => {
@@ -163,9 +170,12 @@ test("each Match names its first two met criteria, skipping city, ZIP and Status
       baths: { min: 2, priority: "must" },
     }),
   ).toEqual([["✓ Under $600k", "✓ 3+ bd"]]);
-  expect(reasons({ zips: ["78704"], propertyTypes: { types: ["condo", "townhouse"], priority: "must" } })).toEqual([
-    ["✓ Townhouse"],
-  ]);
+  expect(
+    reasons({
+      zips: { codes: ["78704"], priority: "must" },
+      propertyTypes: { types: ["condo", "townhouse"], priority: "must" },
+    }),
+  ).toEqual([["✓ Townhouse"]]);
 });
 
 test("a Match with nothing else to say gets its Status and city", () => {
@@ -217,4 +227,46 @@ test("Match Reasons put met must-haves before met nice-to-haves, at most two, a 
   expect(
     reasons({ beds: { min: 4, priority: "nice" }, propertyTypes: { types: ["townhouse"], priority: "nice" } }),
   ).toEqual([["• Townhouse"]]);
+});
+
+test("a wish within a need ranks the Homes meeting both first, and names the wish on their cards", () => {
+  const found = forSale(
+    [
+      home("three-bed", "forSale", 500000, "2026-12-10T00:00:00.000Z", { beds: 3 }),
+      home("four-bed", "forSale", 520000, "2026-12-01T00:00:00.000Z", { beds: 4 }),
+      home("five-bed", "forSale", 540000, "2026-12-05T00:00:00.000Z", { beds: 5 }),
+    ],
+    { beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } } },
+  );
+
+  // "3+ beds, ideally 4": every one meets the need, and the 4-bed meets the wish too.
+  expect(ids(found)).toEqual(["four-bed", "three-bed", "five-bed"]);
+  expect(found.map(({ matchReasons }) => matchReasons)).toEqual([["✓ 4 bd"], ["✓ 3+ bd"], ["✓ 3+ bd"]]);
+});
+
+test("every kind of Criterion takes a wish the same way: ZIPs, property types and price", () => {
+  const found = forSale(
+    [
+      home("78704-condo", "forSale", 450000, "2026-12-10T00:00:00.000Z", {
+        propertyType: "condo",
+        address: { line: "1 A St", city: "Austin", state: "TX", zip: "78704" },
+      }),
+      home("78745-townhouse", "forSale", 480000, "2026-12-01T00:00:00.000Z", {
+        propertyType: "townhouse",
+        address: { line: "2 B St", city: "Austin", state: "TX", zip: "78745" },
+      }),
+    ],
+    {
+      zips: { codes: ["78704", "78745"], priority: "must", ideally: { codes: ["78745"] } },
+      propertyTypes: { types: ["townhouse", "condo"], priority: "must", ideally: { types: ["townhouse"] } },
+      price: { max: 500000 as Dollars, priority: "must", ideally: { max: 450000 as Dollars } },
+    },
+  );
+
+  // Each meets one wish more than none: the townhouse in 78745 meets two, the condo under $450k one.
+  expect(ids(found)).toEqual(["78745-townhouse", "78704-condo"]);
+  expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
+    ["✓ Under $500k", "✓ Townhouse"],
+    ["✓ Under $450k", "✓ Condo"],
+  ]);
 });

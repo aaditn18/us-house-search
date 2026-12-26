@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!**/*.md", "!.claude/skills"]
+    "includes": ["**", "!**/*.md", "!.claude/skills", "!.claude/worktrees"]
   },
   "formatter": {
     "enabled": true,
