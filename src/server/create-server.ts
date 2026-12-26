@@ -292,7 +292,7 @@ export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
-  widgetHtml: () => Promise<string>;
+  readWidgetHtml: () => Promise<string>;
   /** Receives one entry per search_homes call. */
   log: (entry: SearchLog) => void;
   /** Map images for the cards, or null when maps are off. */
@@ -348,14 +348,8 @@ const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missi
 const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export async function createServer({
-  provider,
-  widgetHtml: readWidget,
-  log,
-  maps,
-  memory,
-}: ServerInputs): Promise<McpServer> {
-  const widgetHtml = await readWidget();
+export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
+  const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
   const csp = { resourceDomains: maps ? [maps.origin] : [] };
