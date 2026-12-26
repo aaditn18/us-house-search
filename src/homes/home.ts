@@ -101,6 +101,6 @@ export type SearchResult = {
   staleDays: number | null;
   /** What changed since the chat's last search, or null when the chat has none or ChatGPT sent no chat ids. */
   change: Change | null;
-  /** The max price for "cheaper", for each Status shown: 10% below the median price shown, rounded down. */
+  /** The max price for "cheaper", for each Status a Match shows: 10% below the Matches' median price, rounded down. */
   cheaperMax: CheaperMax;
 };

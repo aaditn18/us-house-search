@@ -8,11 +8,14 @@ export const CHEAPER_ROUNDED_TO: Record<Status, number> = { forSale: 5000, forRe
 /** The max price ChatGPT passes for "cheaper", one per Status shown. */
 export type CheaperMax = Partial<Record<Status, Dollars>>;
 
-/** For each Status among the Homes shown, 10% below their median price, rounded down to $5,000 or $50. Pure. */
+/**
+ * For each Status among the Matches shown, 10% below their median price, rounded down to $5,000 or $50. Similar Homes
+ * never count: they may cost more than the max, and "cheaper" must never raise it (spec #22 Plan Changes). Pure.
+ */
 export function cheaperMax(shown: Home[]): CheaperMax {
   const cheaper: CheaperMax = {};
   for (const status of ["forSale", "forRent"] as const) {
-    const prices = shown.filter((home) => home.status === status).map(({ price }) => price.dollars);
+    const prices = shown.filter((home) => !home.similar && home.status === status).map(({ price }) => price.dollars);
     if (prices.length === 0) continue;
     const step = CHEAPER_ROUNDED_TO[status];
     // Whole percents keep the arithmetic exact, so a result on a step never rounds down a step too far.

@@ -3,7 +3,7 @@ import { cheaperMax } from "./cheaper-max.ts";
 import type { Dollars, Home, HomeId, Status } from "./home.ts";
 
 // A Home with only its Status and price; cheaperMax reads nothing else.
-function home(status: Status, dollars: number): Home {
+function home(status: Status, dollars: number, similar = false): Home {
   return {
     id: `${status}-${dollars}` as HomeId,
     status,
@@ -18,7 +18,7 @@ function home(status: Status, dollars: number): Home {
     photoUrl: null,
     mapUrl: null,
     matchReasons: [],
-    similar: false,
+    similar,
   };
 }
 
@@ -46,4 +46,15 @@ test("with an even count the median is halfway between the middle two, and each 
 
 test("no Homes shown means no cheaper price", () => {
   expect(cheaperMax([])).toEqual({});
+});
+
+test("Similar Homes never count, so cheaper never rises above the price the Matches show", () => {
+  // Matches at $580,000 and $590,000: median $585,000, 10% below is $526,500, down to $525,000. The 8 Similar Homes
+  // over the max, at $660,000 to $730,000, would have made it $620,000.
+  const similarHomes = [660000, 670000, 680000, 690000, 700000, 710000, 720000, 730000].map((dollars) =>
+    home("forSale", dollars, true),
+  );
+  const shown = [home("forSale", 580000), home("forSale", 590000), ...similarHomes, home("forRent", 2400, true)];
+
+  expect(cheaperMax(shown)).toEqual({ forSale: 525000 });
 });
