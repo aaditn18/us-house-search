@@ -58,5 +58,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .price { font-size: 18px; font-weight: 700; }
 .body .facts { margin-top: 2px; font-size: 13px; }
 .body .address { margin-top: 2px; font-size: 13px; color: var(--muted); }
-.reasons { display: flex; gap: 10px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+/* One Criterion per line, so a long list wraps inside the 220px card instead of running off it. */
+.reasons { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.35; }
+.reasons .missed, .reasons .unknown { color: var(--muted); }
 `;

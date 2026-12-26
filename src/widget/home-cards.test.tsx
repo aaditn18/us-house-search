@@ -201,17 +201,26 @@ test("tags a Match Good match and a Similar Home Similar, beside its Status on t
   expect(similarTile.queryByText("Good match")).toBeNull();
 });
 
-test("shows the Match Reasons line only for a Home that has Match Reasons", () => {
-  const matched: Home = { ...forSale, matchReasons: ["✓ 22 min", "• Gym 1.8 mi"] };
-  render(<HomeCards {...result([matched, forRent])} />);
+test("lists every Criterion on the card, one per line, with misses and unknown facts set apart", () => {
+  const reasons = [
+    "✓ Under $600k",
+    "✓ 2+ ba",
+    "✗ $30k over $600k",
+    "✗ Single-family, not townhouse",
+    "? 2,000+ sq ft unknown",
+  ];
+  render(<HomeCards {...result([{ ...forSale, matchReasons: reasons, similar: true }, forRent])} />);
 
-  const reasons = card("4217 Berkman Dr, Austin, TX 78723").getByRole("list", { name: "Why it matched" });
-  expect(
-    within(reasons)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual(["✓ 22 min", "• Gym 1.8 mi"]);
-  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").queryByRole("list", { name: "Why it matched" })).toBeNull();
+  const list = card("4217 Berkman Dr, Austin, TX 78723").getByRole("list", { name: "How it fits your criteria" });
+  const items = within(list).getAllByRole("listitem");
+  expect(items.map((item) => [item.textContent, item.className])).toEqual([
+    ["✓ Under $600k", "met"],
+    ["✓ 2+ ba", "met"],
+    ["✗ $30k over $600k", "missed"],
+    ["✗ Single-family, not townhouse", "missed"],
+    ["? 2,000+ sq ft unknown", "unknown"],
+  ]);
+  expect(card("907 W Annie St, Unit 4, Austin, TX 78704").queryByRole("list")).toBeNull();
 });
 
 const berkmanMap = "https://homes.example.dev/map/4217-Berkman-Dr%2C-Austin%2C-TX-78723";

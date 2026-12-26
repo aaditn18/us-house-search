@@ -86,13 +86,21 @@ function HomeCard({ home }: { home: Home }) {
           {address.line}, {address.city}, {address.state} {address.zip}
         </p>
         {matchReasons.length > 0 && (
-          <ul className="reasons" aria-label="Why it matched">
+          <ul className="reasons" aria-label="How it fits your criteria">
             {matchReasons.map((reason) => (
-              <li key={reason}>{reason}</li>
+              <li key={reason} className={reasonKind(reason)}>
+                {reason}
+              </li>
             ))}
           </ul>
         )}
       </div>
     </li>
   );
+}
+
+// Each Match Reason starts with its mark (see matchReasons in match-homes.ts): ✓ met, ✗ missed, ? unknown.
+function reasonKind(reason: string): "met" | "missed" | "unknown" {
+  if (reason.startsWith("✗")) return "missed";
+  return reason.startsWith("?") ? "unknown" : "met";
 }

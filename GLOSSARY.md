@@ -105,9 +105,9 @@ _Avoid_: close match, near miss, partial match, unconfirmed match
 **Miss**:
 How far a **Similar Home** falls short of one **Must-have**, as a share of its bound, such as $630k against "Under
 $600k". A Miss within step 1's limit (price 10%, beds or baths 1, square feet 10%, a neighboring property type) fills
-places first; an unknown fact is a Miss the card never names.
+places first; an unknown fact is a Miss the card shows as "? … unknown", after every known one.
 _Avoid_: near miss, gap, shortfall
 
 **Match Reason**:
-A very short line on a **Home Card** that says which of the person's criteria the **Home** met or missed.
+A very short line on a **Home Card** that says one of the person's criteria the **Home** met, missed or has no data for.
 _Avoid_: highlight, badge, explanation
