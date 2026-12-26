@@ -13,6 +13,7 @@ export const css = `
 body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--text); }
 .home-cards { padding: 4px 0; }
 .count { margin: 0 0 8px; font-weight: 600; }
+.updated { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 /* Must-haves are filled. In dark mode the text is the light tint, since the accent on #123437 is too hard to read. */
 .chip {

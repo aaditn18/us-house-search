@@ -121,7 +121,7 @@ function matchReasons(home: Home, list: Criterion[], criteria: Criteria, fallbac
 }
 
 // With none of the facts a building has, a Home is most likely a bare lot, whatever its listing says.
-function isLandLike(home: Home): boolean {
+export function isLandLike(home: Home): boolean {
   return home.beds === null && home.baths === null && home.squareFeet === null;
 }
 

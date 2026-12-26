@@ -25,7 +25,8 @@ export function cheaperMax(shown: Home[]): CheaperMax {
   return cheaper;
 }
 
-function median(values: number[]): number {
+/** The middle value, or halfway between the middle two. */
+export function median(values: number[]): number {
   const sorted = values.toSorted((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;

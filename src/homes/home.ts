@@ -1,5 +1,6 @@
 import type { CheaperMax } from "./cheaper-max.ts";
 import type { Change, Chip, Criteria } from "./criteria.ts";
+import type { Headline } from "./headline.ts";
 
 /** Where a Home stands on the market (GLOSSARY.md: Status); sold and off-market arrive with roadmap #9. */
 export type Status = "forSale" | "forRent";
@@ -103,4 +104,8 @@ export type SearchResult = {
   change: Change | null;
   /** The max price for "cheaper", for each Status a Match shows: 10% below the Matches' median price, rounded down. */
   cheaperMax: CheaperMax;
+  /** The one fact ChatGPT's reply adds to the cards, or null when there are no Homes to tell of. */
+  headline: Headline | null;
+  /** The data's age in days when it is a day old or more and not already dated by the stale notice; otherwise null. */
+  updatedDaysAgo: number | null;
 };

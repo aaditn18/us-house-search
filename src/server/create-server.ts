@@ -15,6 +15,7 @@ import {
   type Range,
   type StatusCriterion,
 } from "../homes/criteria.ts";
+import { type Headline, headlineFor } from "../homes/headline.ts";
 import {
   type Dollars,
   type Home,
@@ -39,9 +40,15 @@ import type { ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
 
-// Told to the model with every result, so its reply stays short and never contradicts the cards (FOLLOWUPS row 13).
-const CARDS_SHOW_THE_HOMES =
-  "The cards already show each Home with its map: don't list, tabulate, map or re-filter them.";
+// Told to the model with every result, so its reply stays short and never contradicts the cards (spec #22; FOLLOWUPS
+// rows 13 and 25). The next step is a question unless the headline already suggests a change.
+const replyRule = (headline: Headline | null) =>
+  "Reply in at most three sentences: what was found and what couldn't be checked; the headline; " +
+  (headline?.suggestsChange
+    ? "no question of your own: the headline already suggests a change."
+    : "one next step as a question.") +
+  " Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
+  " reference only when the person asks about that Home; never describe who an area suits or call it safe.";
 
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
@@ -478,6 +485,8 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
           staleDays: null,
           change: null,
           cheaperMax: {},
+          headline: null,
+          updatedDaysAgo: null,
         };
 
         if (named && !city) {
@@ -582,9 +591,18 @@ export function createServer({ provider, widgetHtml, log, maps, memory }: Server
           staleDays,
           change,
           cheaperMax: cheaperMax(shown),
+          headline: headlineFor(parsed.homes, criteria, matches, shown),
+          // Data a day old or more says so below the cards, unless the stale notice already gives its age.
+          updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
         };
+        const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
         const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
-        const text = `${summary}${unchecked}${changeWords(change)} ${CARDS_SHOW_THE_HOMES}`;
+        const headline = result.headline ? ` Headline: ${result.headline.fact}` : "";
+        const text = [
+          // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
+          `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
+          replyRule(result.headline),
+        ].join(" ");
         return reply("results", result, text, shown);
       } finally {
         const requestsUsed = await provider.requestsUsed().catch(() => null);

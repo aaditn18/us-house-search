@@ -76,6 +76,12 @@ A follow-up in the same chat, such as "cheaper" or "drop the condos", that chang
 **Criteria**; the result gives its **Change**.
 _Avoid_: follow-up search, edit, re-search
 
+**Headline**:
+The one fact a result gives ChatGPT's reply, beyond what the cards show, chosen by code: what to drop when nothing
+matches, a small change that adds several **Matches**, a standout price per square foot, the price range, or the ZIP
+with the most **Matches**. Stated as a fact, never as a "best deal".
+_Avoid_: tip, insight, highlight
+
 **Change**:
 What a **Refinement** did to the last search's **Criteria**, in the chips' words: what was added, removed or changed,
 such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".

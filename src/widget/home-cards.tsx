@@ -45,6 +45,11 @@ export function HomeCards({ result, homes }: { result: SearchResult; homes: Home
           <HomeCard key={home.id} home={home} />
         ))}
       </ul>
+      {result.updatedDaysAgo !== null && (
+        <p className="updated">
+          Updated {result.updatedDaysAgo} {result.updatedDaysAgo === 1 ? "day" : "days"} ago
+        </p>
+      )}
     </section>
   );
 }

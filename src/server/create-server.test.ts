@@ -656,13 +656,13 @@ test("search_homes tells the model what it applied, and says so when a Snapshot 
   expect(fromComplete.content).toEqual([
     {
       type: "text",
-      text: "10 matches in Austin, TX, from all 10 of the city's listings. The cards already show each Home with its map: don't list, tabulate, map or re-filter them.",
+      text: "10 matches in Austin, TX, from all 10 of the city's listings. " + austinEitherTail,
     },
   ]);
   expect(fromSample.content).toEqual([
     {
       type: "text",
-      text: "10 matches in Austin, TX, from 10 of the city's 1,236 listings. The cards already show each Home with its map: don't list, tabulate, map or re-filter them.",
+      text: "10 matches in Austin, TX, from 10 of the city's 1,236 listings. " + austinEitherTail,
     },
   ]);
   expect(fromSample.structuredContent).toMatchObject({
@@ -1218,6 +1218,16 @@ const DAY = 24 * 60 * 60 * 1000;
 const day0 = new Date("2026-12-01T09:00:00.000Z");
 const onDay = (days: number) => () => new Date(day0.getTime() + days * DAY);
 const down = { body: { message: "Service unavailable" }, status: 503 };
+// What the tool text adds after the line for an Austin search of either Status on the fake data: the Criteria, the
+// headline and the reply rule. Prices per square foot of the six single-family homes run from $302 to $363, median
+// $335.60, so none stands out 15% below it; with 10 Matches the headline is their price range.
+const austinEitherTail =
+  "Criteria: Austin, TX; For sale or rent. Headline: Matches run from $449k to $615k for sale and from $1,450 to " +
+  "$2,200/mo for rent. Reply in at most three sentences: what was found and what couldn't be checked; the headline; " +
+  "one next step as a question. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
+  "Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
+  "area suits or call it safe.";
+
 const austin = {
   name: "search_homes",
   arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
@@ -1313,7 +1323,9 @@ test("an expired Snapshot is served from the cache with its age when live fetchi
   expect(result.content).toEqual([
     {
       type: "text",
-      text: "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 15 days ago: live data is unavailable. The cards already show each Home with its map: don't list, tabulate, map or re-filter them.",
+      text:
+        "10 matches in Austin, TX, from all 10 of the city's listings. Prices from 15 days ago: live data is unavailable. " +
+        austinEitherTail,
     },
   ]);
   expect(result.structuredContent).toMatchObject({ staleDays: 15 });
@@ -2035,4 +2047,42 @@ test("a refinement to a city that isn't cached still says what changed", async (
       text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale or rent → For rent.",
     },
   ]);
+});
+
+test("a headline that suggests a change tells ChatGPT to skip its own question", async () => {
+  const client = await connect();
+
+  // No 4-bed home for sale under $450k in the fake data; dropping the price finds the 4-bed ones.
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "4 bed in Austin under $450k",
+      criteria: austinWith({
+        status: "forSale",
+        price: { max: 450000, priority: "must" },
+        beds: { min: 4, max: 4, priority: "must" },
+      }),
+    },
+  });
+
+  const { headline } = result.structuredContent as { headline: { fact: string; suggestsChange: boolean } };
+  expect(headline.suggestsChange).toBe(true);
+  expect(headline.fact).toMatch(/^Dropping "Under \$450k" finds \d+ match/);
+  const text = (result.content as { text: string }[])[0]?.text;
+  expect(text).toContain(`Headline: ${headline.fact} Reply in at most three sentences`);
+  expect(text).toContain("no question of your own: the headline already suggests a change.");
+  // The line's colon introduces the cards; in the text, the Criteria start a new sentence.
+  expect(text).toMatch(/similar homes? in Austin, TX\. Criteria: /);
+});
+
+test.each([
+  ["a day-13 Snapshot from the cache", { day: 13 }, 13],
+  ["a Snapshot fetched today", { day: 0 }, null],
+  ["prices past their expiry, which the stale notice already dates", { day: 15, live: false }, null],
+])("%s gives updatedDaysAgo %j", async (_, settings, days) => {
+  const cacheDir = await austinFilledOnDay0();
+
+  const { result } = await searchAustin(cacheDir, { ...settings, rentCast: refreshed() });
+
+  expect((result.structuredContent as { updatedDaysAgo: unknown }).updatedDaysAgo).toBe(days);
 });
