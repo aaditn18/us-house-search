@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Chip } from "../homes/criteria.ts";
 import type { Home, SearchResult, Status } from "../homes/home.ts";
 
 const statusLabel: Record<Status, string> = { forSale: "For sale", forRent: "For rent" };
@@ -10,13 +11,27 @@ function fact(value: number | null, unit: string): string {
   return value === null ? `${unit} unknown` : `${count.format(value)} ${unit}`;
 }
 
-/** The inline carousel of Home Cards from one search_homes result. */
-export function HomeCards({ result }: { result: SearchResult }) {
+const priorityName = { must: "must-have", nice: "nice-to-have" } satisfies Record<Chip["priority"], string>;
+
+/**
+ * The inline carousel of Home Cards from one search_homes result: the model-facing result (structuredContent) gives
+ * the chips and the line, and the full Homes come from the result's _meta, which only the widget receives.
+ */
+export function HomeCards({ result, homes }: { result: SearchResult; homes: Home[] }) {
   return (
     <section className="home-cards">
+      {result.chips.length > 0 && (
+        <ul className="chips" aria-label="Criteria">
+          {result.chips.map(({ label, priority }) => (
+            <li key={label} className={`chip ${priority}`} aria-label={`${label}, ${priorityName[priority]}`}>
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="count">{result.summary}</p>
       <ul className="carousel" aria-label="Homes">
-        {result.homes.map((home) => (
+        {homes.map((home) => (
           // The server keeps one Home per property, so a RentCast id is unique within a result.
           <HomeCard key={home.id} home={home} />
         ))}

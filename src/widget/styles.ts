@@ -13,6 +13,12 @@ export const css = `
 body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); color: var(--text); }
 .home-cards { padding: 4px 0; }
 .count { margin: 0 0 8px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+/* Must-haves are filled. In dark mode the text is the light tint, since the accent on #123437 is too hard to read. */
+.chip {
+  padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--tint); color: light-dark(#0F6E78, #DDF0F1);
+}
 .carousel {
   display: flex; gap: 12px; margin: 0; padding: 0 0 8px; list-style: none;
   overflow-x: auto; scroll-snap-type: x mandatory;

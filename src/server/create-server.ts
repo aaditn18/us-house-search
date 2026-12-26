@@ -3,14 +3,94 @@ import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@model
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { cityNames, coveredCityIn } from "../homes/covered-cities.ts";
-import type { SearchResult } from "../homes/home.ts";
+import { type Criteria, chipsFor, type PriceRange, type StatusCriterion } from "../homes/criteria.ts";
+import type { Dollars, Home, HomeRef, SearchResult, WidgetHomes } from "../homes/home.ts";
+import { matchHomes } from "../homes/match-homes.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
-import type { ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
+import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
 const count = new Intl.NumberFormat("en-US");
+
+// Told to the model with every result, so its reply stays short and never contradicts the cards (FOLLOWUPS row 13).
+const CARDS_SHOW_THE_HOMES =
+  "The cards already show each Home with its map and why it matched: don't list, tabulate, map or re-filter them.";
+
+const dollars = z.number().positive().max(100_000_000);
+
+// The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
+const criteriaInput = z
+  .object({
+    city: z
+      .string()
+      .max(100, "criteria.city must be at most 100 characters")
+      .optional()
+      .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+    status: z
+      .enum(["forSale", "forRent", "either"])
+      .default("either")
+      .describe("forSale or forRent when the words say so, otherwise either."),
+    price: z
+      .object({
+        min: dollars.optional().describe("The lowest price in dollars: a total for sale, or a rent per month."),
+        max: dollars.optional().describe("The highest price in dollars: a total for sale, or a rent per month."),
+      })
+      .refine(({ min, max }) => min === undefined || max === undefined || min <= max, {
+        message: "criteria.price.min must be at most criteria.price.max",
+      })
+      .optional(),
+  })
+  .refine(({ price, status }) => price === undefined || status !== "either", {
+    message: "A price needs status forSale or forRent: a sale price and a monthly rent can't share one range.",
+  })
+  .prefault({});
+
+const kindsFor: Record<StatusCriterion, ListingKind[]> = {
+  forSale: ["sale"],
+  forRent: ["rental"],
+  either: ["sale", "rental"],
+};
+
+// The parsed bounds become Dollars here, at the edge, and an empty range is no Criterion at all.
+function priceOf(price: { min?: number | undefined; max?: number | undefined } | undefined): { price?: PriceRange } {
+  if (price?.min === undefined && price?.max === undefined) return {};
+  return {
+    price: {
+      ...(price.min === undefined ? {} : { min: price.min as Dollars }),
+      ...(price.max === undefined ? {} : { max: price.max as Dollars }),
+    },
+  };
+}
+
+function toRef(home: Home, index: number): HomeRef {
+  const { status, id, address, price, beds, baths, squareFeet, matchReasons } = home;
+  const line = `${address.line}, ${address.city}, ${address.state} ${address.zip}`;
+  return { position: index + 1, status, id, address: line, price, beds, baths, squareFeet, matchReasons };
+}
+
+// ChatGPT's anonymized ids, as OpenAI's Apps SDK reference names them; feature 4's per-chat memory will key on both.
+function idsSent(meta: Record<string, unknown> | undefined): SearchLog["ids"] {
+  const present = (key: string) => typeof meta?.[key] === "string" && meta[key] !== "";
+  return { user: present("openai/subject"), conversation: present("openai/session") };
+}
+
+type Coverage = { checked: number; listings: number; allLoaded: boolean; complete: boolean };
+
+/** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
+function countLine(city: string, matches: number, coverage: Coverage, staleDays: number | null): string {
+  const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"} in ${city}`;
+  const checked = count.format(coverage.checked);
+  const from = coverage.complete
+    ? `from all ${checked} of the city's listings`
+    : coverage.allLoaded
+      ? `from ${checked} of the city's ${count.format(coverage.listings)} listings`
+      : `from ${checked} of the city's listings (only part of them is loaded)`;
+  const stale = staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`;
+  return `${found}, ${from}.${stale}`;
+}
+
 export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
   provider: ListingsProvider;
@@ -37,7 +117,12 @@ export type SearchLog = {
   ageDays: number | null;
   /** RentCast requests the app sent in the cap's 31-day window. */
   requestsUsed: number | null;
+  /** Homes shown. */
   homes: number;
+  /** Every Match, shown or not. */
+  matches: number;
+  /** Whether ChatGPT sent its anonymized user and conversation ids with the call: never their values. */
+  ids: { user: boolean; conversation: boolean };
   skipped: number;
   skippedFields: string[];
   /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
@@ -77,7 +162,13 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
     "search_homes",
     {
       title: "Search homes",
-      description: `Find US homes matching a request written in plain words. Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as city, leave city out when they name none, and tell them when they ask for another city that it isn't covered yet.`,
+      description: [
+        "Find US homes matching what the person asks for. Turn their request into criteria and pass them every time,",
+        "even when they only refine the last search. Status is either unless the words say for sale or for rent; a",
+        "price needs one Status ('$2,500 a month' means for rent). Only",
+        `${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it out`,
+        "when they name none, and tell them when they ask for another city that it isn't covered yet.",
+      ].join(" "),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { resourceUri: widgetUri } },
       inputSchema: z.object({
@@ -85,15 +176,11 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           .string()
           .min(1, "query must be 1 to 500 characters")
           .max(500, "query must be 1 to 500 characters")
-          .describe("The person's request in their own words, such as '3 bed in Austin under $600k'."),
-        city: z
-          .string()
-          .max(100, "city must be at most 100 characters")
-          .optional()
-          .describe("The city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+          .describe("The person's latest message, word for word, such as '3 bed in Austin under $600k'."),
+        criteria: criteriaInput,
       }),
     },
-    async (args) => {
+    async (args, ctx) => {
       const started = performance.now();
       const entry: Omit<SearchLog, "durationMs"> = {
         event: "search_homes",
@@ -102,28 +189,48 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         ageDays: null,
         requestsUsed: null,
         homes: 0,
+        matches: 0,
+        ids: idsSent(ctx.mcpReq._meta),
         skipped: 0,
         skippedFields: [],
       };
       try {
         const { query } = args;
         // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
-        const city = coveredCityIn(args.city ?? "") ?? coveredCityIn(query);
-        const reply = (outcome: Outcome, result: Omit<SearchResult, "query">, text = result.summary) => {
-          Object.assign(entry, { outcome, homes: result.homes.length });
-          return { content: [{ type: "text" as const, text }], structuredContent: { query, ...result } };
+        const city = coveredCityIn(args.criteria.city ?? "") ?? coveredCityIn(query);
+        // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
+        const reply = (
+          outcome: Outcome,
+          result: Omit<SearchResult, "query" | "homes">,
+          text = result.summary,
+          homes: Home[] = [],
+        ) => {
+          Object.assign(entry, { outcome, homes: homes.length, matches: result.matches });
+          const widget: WidgetHomes = { homes };
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: { query, ...result, homes: homes.map(toRef) },
+            _meta: widget,
+          };
         };
-        const nothing = { homes: [], drawnFrom: 0, sample: false, staleDays: null };
+        const nothing = { chips: [], matches: 0, checked: 0, sample: false, staleDays: null };
 
         if (!city) {
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
           return reply("askedForCity", { city: null, summary, ...nothing });
         }
-        const found = await Promise.all([provider.snapshot(city, "sale"), provider.snapshot(city, "rental")]);
+        const criteria: Criteria = { city, status: args.criteria.status, ...priceOf(args.criteria.price) };
+        // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
+        const kinds = kindsFor[criteria.status];
+        const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));
         const errors = found.flatMap((one) => (one.error ? [one.error] : []));
         if (errors.length > 0) entry.errors = errors;
-        const [sale, rental] = [orNull(found[0]), orNull(found[1])];
-        const served = [sale, rental].filter((one): one is Snapshot => one !== null);
+        const snapshotOf = (kind: ListingKind) => {
+          const at = kinds.indexOf(kind);
+          return at < 0 ? null : orNull(found[at] ?? { missing: "notCached" });
+        };
+        const [sale, rental] = [snapshotOf("sale"), snapshotOf("rental")];
+        const served = found.filter(isSnapshot);
         if (served.length === 0) {
           const unavailable = found.some((one) => !isSnapshot(one) && one.missing === "unavailable");
           const summary = unavailable
@@ -145,19 +252,27 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         if (served.some((one) => one.source === "live")) {
           await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
         }
-        const shown = parsed.homes.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
-        // A missing Snapshot counts too: with no rentals cached, the Homes are only part of the city's.
-        const sample = [sale, rental].some((one) => !one?.complete);
+        const { matches } = matchHomes(parsed.homes, criteria);
+        const shown = matches.slice(0, SHOWN).map((home) => ({ ...home, mapUrl: maps?.urlFor(home.id) ?? null }));
         const staleDays = source === "stale" ? ageDays : null;
-        const summary = [
-          `${shown.length} of ${count.format(parsed.homes.length)} Homes in ${city}`,
-          sample ? " (only part of the city's listings)" : "",
-          ", newest first.",
-          staleDays === null ? "" : ` Prices from ${staleDays} days ago: live data is unavailable.`,
-        ].join("");
-        const result = { city, summary, homes: shown, drawnFrom: parsed.homes.length, sample, staleDays };
-        // shortcut: no filtering yet, until roadmap #4 turns the query into criteria and matches them in code.
-        return reply("results", result, `${summary} No other filters yet.`);
+        const coverage = {
+          checked: parsed.homes.length,
+          listings: served.reduce((sum, one) => sum + one.total, 0),
+          // A Snapshot the Status needs but that isn't cached leaves the city's listings only partly loaded.
+          allLoaded: served.length === kinds.length,
+          complete: found.every((one) => isSnapshot(one) && one.complete),
+        };
+        const summary = countLine(city, matches.length, coverage, staleDays);
+        const result = {
+          city,
+          chips: chipsFor(criteria),
+          summary,
+          matches: matches.length,
+          checked: coverage.checked,
+          sample: !coverage.complete,
+          staleDays,
+        };
+        return reply("results", result, `${summary} ${CARDS_SHOW_THE_HOMES}`, shown);
       } finally {
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
