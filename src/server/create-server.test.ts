@@ -248,13 +248,42 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
     "1,500+ sq ft, ideally 2,000+ sq ft",
     "Townhouse or condo, ideally townhouse",
   ]);
-  // "Bonus if it's in 78704" and "ideally 4 beds", with no need on those facts.
-  expect(
-    await chipsOf({
-      zips: { codes: ["78704"], priority: "nice" },
-      beds: { priority: "must", ideally: { min: 4, max: 4 } },
-    }),
-  ).toEqual(["Nice: 78704", "For sale", "Nice: 4 bd"]);
+  // "Ideally 4 beds", with no need on beds, is a plain nice-to-have.
+  expect(await chipsOf({ beds: { priority: "must", ideally: { min: 4, max: 4 } } })).toEqual([
+    "For sale",
+    "Nice: 4 bd",
+  ]);
+});
+
+test("ZIPs wished for with no ZIPs needed read inside the city chip, and the line still names the city", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "3 bed homes for sale in Austin, ideally the Domain",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        beds: { min: 3, max: 3, priority: "must" },
+        zips: { codes: ["78758", "78759"], priority: "nice" },
+      },
+    },
+  });
+
+  const content = result.structuredContent as {
+    summary: string;
+    chips: { label: string; priority: string }[];
+    homes: { id: string }[];
+  };
+  expect(content.chips.slice(0, 2)).toEqual([
+    { label: "Austin, TX, ideally 78758 or 78759", priority: "must" },
+    { label: "For sale", priority: "must" },
+  ]);
+  // Nothing outside the wished ZIPs is hidden: the 78758 townhouse just comes first.
+  expect(content.homes[0]?.id).toBe("11716-Norwegian-Wood-Dr,-Austin,-TX-78758");
+  expect(content.summary).toMatch(/ matches in Austin, TX, from all 18 /);
 });
 
 test("a wish may leave open a bound its need already sets", async () => {

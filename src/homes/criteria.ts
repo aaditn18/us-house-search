@@ -68,17 +68,16 @@ export const statusLabels: Record<StatusCriterion, string> = {
 /** A search's Criteria in the order the card's chips show them and Match Reasons name them. */
 export function criteriaOf(criteria: Criteria): Criterion[] {
   const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
-  const list: Criterion[] = [{ label: city, priority: "must", reason: null, meets: () => true }];
-  if (zips) {
-    list.push(
-      wishful(zips, ({ codes }, priority) => ({
-        label: orList(codes),
-        priority,
-        reason: null,
-        meets: (home) => codes.includes(home.address.zip),
-      })),
-    );
-  }
+  const inZips = ({ codes }: { codes: string[] }, priority: Priority): Criterion => ({
+    label: orList(codes),
+    priority,
+    reason: null,
+    meets: (home) => codes.includes(home.address.zip),
+  });
+  const inCity: Criterion = { label: city, priority: "must", reason: null, meets: () => true };
+  // ZIPs wished for with no ZIPs needed lie within the city, so they are the city's wish ("ideally the Domain").
+  const list: Criterion[] = [zips?.priority === "nice" ? { ...inCity, wish: inZips(zips, "nice") } : inCity];
+  if (zips?.priority === "must") list.push(wishful(zips, inZips));
   list.push({
     label: statusLabels[status],
     priority: "must",
