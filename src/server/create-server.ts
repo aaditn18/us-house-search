@@ -14,7 +14,7 @@ import {
   type WidgetHomes,
 } from "../homes/home.ts";
 import { matchHomes } from "../homes/match-homes.ts";
-import { checkQuery, type MismatchReason, mismatchReasons } from "../homes/query-check.ts";
+import { checkQuery, type Mismatch, type MismatchReason, mismatchReasons } from "../homes/query-check.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
@@ -199,7 +199,7 @@ export type SearchLog = {
    * The field whose stated numbers the Criteria disagree with, and the mismatchReason ChatGPT gave, when either
    * applies: never the request or any number, so the query check's misses can be studied without exposing a search.
    */
-  mismatch?: { field?: "price" | "beds"; reason?: MismatchReason };
+  mismatch?: { field?: Mismatch["field"]; reason?: MismatchReason };
   /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
   errors?: string[];
   durationMs: number;
@@ -342,7 +342,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         }
         const criteria = toCriteria(city, args.criteria);
         // The query check: the Criteria must agree with the prices and bed counts the request states, unless ChatGPT
-        // says why they differ on purpose.
+        // says why they differ on purpose. With a reason it still runs, only so the log can say which field differed.
         const mismatch = checkQuery(query, criteria);
         const reason = args.mismatchReason;
         if (mismatch || reason) {

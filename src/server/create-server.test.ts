@@ -1331,7 +1331,8 @@ test("a mismatch names the field and both numbers, a resend with a mismatchReaso
     { outcome: "mismatch", mismatch: { field: "price" } },
     { outcome: "results", mismatch: { field: "price", reason: "approximate" } },
   ]);
-  for (const entry of logged) {
+  // durationMs is a number too, so it is left out of the search for leaked numbers.
+  for (const { durationMs: _duration, ...entry } of logged) {
     expect(JSON.stringify(entry)).not.toMatch(/600|450|3 bed/);
   }
 });
@@ -1368,3 +1369,69 @@ test("search_homes rejects a mismatchReason outside the fixed list, and fetches 
   expect(JSON.stringify(result.content)).toContain("mismatchReason");
   expect(rentCast.requests).toEqual([]);
 });
+
+const austinWith = (criteria: Record<string, unknown>) => ({ city: "Austin, TX", ...criteria });
+
+test.each([
+  [
+    "a size range",
+    "2,000-3,000 sq ft in Austin",
+    { status: "either", squareFeet: { min: 2000, max: 3000, priority: "must" } },
+  ],
+  [
+    "a hyphenated size",
+    "a 2,000-square-foot home in Austin",
+    { status: "either", squareFeet: { min: 2000, priority: "must" } },
+  ],
+  ["$1.2 mil", "homes in Austin up to $1.2 mil", { status: "forSale", price: { max: 1200000, priority: "must" } }],
+  ["$1.2MM", "homes in Austin up to $1.2MM", { status: "forSale", price: { max: 1200000, priority: "must" } }],
+  ["4 bds", "4 bds in Austin", { status: "either", beds: { min: 4, max: 4, priority: "must" } }],
+  ["3 brs", "3 brs in Austin", { status: "either", beds: { min: 3, max: 3, priority: "must" } }],
+  ["ten bedrooms", "ten bedrooms in Austin", { status: "either", beds: { min: 10, max: 10, priority: "must" } }],
+  ["11 beds, past ten", "11 beds in Austin", { status: "either", beds: { min: 2, max: 2, priority: "must" } }],
+  ["1.5 bedrooms, not a count", "1.5 bedrooms in Austin", { status: "either" }],
+])("the query check reads %s correctly and accepts the matching Criteria", async (_, query, criteria) => {
+  const client = await connect();
+
+  const result = await client.callTool({ name: "search_homes", arguments: { query, criteria: austinWith(criteria) } });
+
+  expect(result.isError ?? false).toBe(false);
+});
+
+test.each([
+  ["3 bed", { min: 2 }, "3 bed in Austin"],
+  ["3 bed", { min: 4 }, "3 bed in Austin"],
+  ["3 bed", { max: 4 }, "3 bed in Austin"],
+  ["3 bed", { max: 2 }, "3 bed in Austin"],
+  ["more than 3 beds", { min: 2 }, "more than 3 beds in Austin"],
+  ["more than 3 beds", { max: 4 }, "more than 3 beds in Austin"],
+  ["fewer than 3 beds", { max: 4 }, "fewer than 3 beds in Austin"],
+  ["fewer than 3 beds", { min: 2 }, "fewer than 3 beds in Austin"],
+  ["4 bds", { min: 3, max: 3 }, "4 bds in Austin"],
+])(
+  "the query check rejects %s sent as beds %j: one past a bound only for more than or fewer than",
+  async (_, beds, query) => {
+    const client = await connect();
+
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query, criteria: austinWith({ status: "either", beds: { ...beds, priority: "must" } }) },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("criteria.beds");
+  },
+);
+
+test.each(prompts.filter(({ mismatchReason }) => mismatchReason).map((prompt) => [prompt.query, prompt]))(
+  "search_homes rejects %j without its mismatchReason, so the reason is what lets it through",
+  async (_, prompt) => {
+    const client = await connect();
+
+    const { mismatchReason: _reason, ...withoutReason } = prompt;
+    const result = await client.callTool({ name: "search_homes", arguments: argumentsOf(withoutReason) });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("criteria.price");
+  },
+);
