@@ -13,7 +13,6 @@ import {
   orList,
   type Priority,
   type Range,
-  type StatusCriterion,
 } from "../homes/criteria.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
 import {
@@ -24,6 +23,7 @@ import {
   type Searched,
   type SearchResult,
   type SquareFeet,
+  type Status,
   type WidgetHomes,
 } from "../homes/home.ts";
 import { matchHomes, PLACES } from "../homes/match-homes.ts";
@@ -33,6 +33,7 @@ import {
   type MismatchReason,
   mismatchReasons,
   reasonDisagrees,
+  SALE_PRICE_FROM,
 } from "../homes/query-check.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
@@ -51,6 +52,12 @@ const replyRule = (headline: Headline) =>
     : "one next step as a question.") +
   " Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
   " reference only when the person asks about that Home; never describe who an area suits or call it safe.";
+
+// How ChatGPT picks the one Status of a search (ADR 0005); the query check rejects a price that contradicts it.
+const statusOrder =
+  "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' mean " +
+  "forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price " +
+  `($${count.format(SALE_PRICE_FROM)} or more is forSale, less is forRent), otherwise forSale.`;
 
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
@@ -113,61 +120,50 @@ const zipList = z
 const typeList = z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length);
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
-const criteriaInput = z
-  .object({
-    city: z
-      .string()
-      .max(100, "criteria.city must be at most 100 characters")
-      .optional()
-      .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
-    zips: z
-      .object({ codes: zipList, priority, ideally: z.object({ codes: zipList }).optional().describe(IDEALLY) })
-      .refine(mustOnly, mustOnlyError("zips"))
-      .refine(({ codes, ideally }) => ideally === undefined || insideList(codes, ideally.codes), withinError("zips"))
-      .optional()
-      .describe(
-        "5-digit ZIP codes the person named, or that cover a neighborhood or area they named; as a must-have, a " +
-          "Home in any qualifies.",
-      ),
-    status: z
-      .enum(["forSale", "forRent", "either"])
-      .describe("forSale or forRent when the words say so, otherwise either."),
-    price: rangeInput("price", dollars, [
-      "The lowest price in dollars: a total for sale, or a rent per month.",
-      "The highest price in dollars: a total for sale, or a rent per month.",
-    ]),
-    beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), [
-      "The fewest bedrooms wanted.",
-      "The most bedrooms wanted; 0 is a studio.",
-    ]),
-    baths: rangeInput(
-      "baths",
-      z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20),
-      ["The fewest bathrooms wanted.", "The most bathrooms wanted."],
+const criteriaInput = z.object({
+  city: z
+    .string()
+    .max(100, "criteria.city must be at most 100 characters")
+    .optional()
+    .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+  zips: z
+    .object({ codes: zipList, priority, ideally: z.object({ codes: zipList }).optional().describe(IDEALLY) })
+    .refine(mustOnly, mustOnlyError("zips"))
+    .refine(({ codes, ideally }) => ideally === undefined || insideList(codes, ideally.codes), withinError("zips"))
+    .optional()
+    .describe(
+      "5-digit ZIP codes the person named, or that cover a neighborhood or area they named; as a must-have, a " +
+        "Home in any qualifies.",
     ),
-    squareFeet: rangeInput("squareFeet", z.number().int("criteria.squareFeet must be whole").min(1).max(100_000), [
-      "The smallest size wanted, in square feet.",
-      "The largest size wanted, in square feet.",
-    ]),
-    propertyTypes: z
-      .object({ types: typeList, priority, ideally: z.object({ types: typeList }).optional().describe(IDEALLY) })
-      .refine(mustOnly, mustOnlyError("propertyTypes"))
-      .refine(
-        ({ types, ideally }) => ideally === undefined || insideList(types, ideally.types),
-        withinError("propertyTypes"),
-      )
-      .optional()
-      .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
-  })
-  .refine(({ price, status }) => price === undefined || status !== "either", {
-    message: "A price needs status forSale or forRent: a sale price and a monthly rent can't share one range.",
-  });
+  status: z.enum(["forSale", "forRent"], { error: statusOrder }).describe(statusOrder),
+  price: rangeInput("price", dollars, [
+    "The lowest price in dollars: a total for sale, or a rent per month.",
+    "The highest price in dollars: a total for sale, or a rent per month.",
+  ]),
+  beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), [
+    "The fewest bedrooms wanted.",
+    "The most bedrooms wanted; 0 is a studio.",
+  ]),
+  baths: rangeInput("baths", z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20), [
+    "The fewest bathrooms wanted.",
+    "The most bathrooms wanted.",
+  ]),
+  squareFeet: rangeInput("squareFeet", z.number().int("criteria.squareFeet must be whole").min(1).max(100_000), [
+    "The smallest size wanted, in square feet.",
+    "The largest size wanted, in square feet.",
+  ]),
+  propertyTypes: z
+    .object({ types: typeList, priority, ideally: z.object({ types: typeList }).optional().describe(IDEALLY) })
+    .refine(mustOnly, mustOnlyError("propertyTypes"))
+    .refine(
+      ({ types, ideally }) => ideally === undefined || insideList(types, ideally.types),
+      withinError("propertyTypes"),
+    )
+    .optional()
+    .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
+});
 
-const kindsFor: Record<StatusCriterion, ListingKind[]> = {
-  forSale: ["sale"],
-  forRent: ["rental"],
-  either: ["sale", "rental"],
-};
+const kindFor: Record<Status, ListingKind> = { forSale: "sale", forRent: "rental" };
 
 // An empty range is no bound at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home with
 // the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
@@ -218,9 +214,7 @@ function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): C
     ...(types ? { propertyTypes: types } : {}),
   };
   const priced = rangeOf<Dollars>(price);
-  return status === "either"
-    ? { city, status, ...facts }
-    : { city, status, ...facts, ...(priced ? { price: priced } : {}) };
+  return { city, status, ...facts, ...(priced ? { price: priced } : {}) };
 }
 
 function toRef(home: Home, index: number): HomeRef {
@@ -258,7 +252,7 @@ function changeWords(change: Change | null): string {
     : ` Changed since the last search: ${parts.join("; ")}.`;
 }
 
-type Coverage = { checked: number; listings: number; allLoaded: boolean; complete: boolean };
+type Coverage = { checked: number; listings: number; complete: boolean };
 
 /** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
 function countLine(
@@ -283,9 +277,7 @@ function countLine(
   const found = `${count.format(matches)} matches in ${place}`;
   const from = coverage.complete
     ? `from all ${checked} of the city's listings`
-    : coverage.allLoaded
-      ? `from ${checked} of the city's ${count.format(coverage.listings)} listings`
-      : `from ${checked} of the city's listings (only part of them is loaded)`;
+    : `from ${checked} of the city's ${count.format(coverage.listings)} listings`;
   return `${found}, ${from}.${stale}`;
 }
 
@@ -331,7 +323,8 @@ export type SearchLog = {
   skipped: number;
   skippedFields: string[];
   /**
-   * The field whose stated numbers the Criteria disagree with, and the mismatchReason ChatGPT gave, when either
+   * The field whose stated numbers the Criteria disagree with (or status, when its price contradicts it), and the
+   * mismatchReason ChatGPT gave, when either
    * applies: never the request or any number, so the query check's misses can be studied without exposing a search.
    */
   mismatch?: { field?: Mismatch["field"]; reason?: MismatchReason };
@@ -346,7 +339,6 @@ export type SearchLog = {
 };
 
 const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missing" in found);
-const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
 export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
@@ -383,10 +375,9 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         "Find US homes matching what the person asks for. Turn their request into criteria and uncheckedRequests, and",
         "pass the criteria and uncheckedRequests every time, even when they only refine the last search: a refinement",
         "('drop the condos', 'make the townhouse a must') resends the last criteria with only that change. For",
-        "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status (after",
-        "a search of both Statuses, use the one the person means, or ask). Each result says",
-        "what changed since the chat's last search: say it in your reply, such as 'max price $600k → $540k'. Status is",
-        "either unless the words say for sale or for rent; a price needs one Status ('$2,500 a month' means for rent).",
+        "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for its Status. Each",
+        "result says what changed since the chat's last search: say it in your reply, such as 'max price $600k →",
+        `$540k'. ${statusOrder}`,
         "Beds, baths and squareFeet are ranges, read as the person says them: a bare number is exact ('1 bed' is",
         "beds.min 1 and beds.max 1); 'at least', 'or more' or '3+' sets only min; 'up to' or 'at most' sets only max;",
         "'over 1,500 sq ft' is squareFeet.min 1500. propertyTypes lists the types the person accepts ('house' is",
@@ -535,24 +526,21 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           chat?.reject(search);
           entry.outcome = "mismatch";
           const { field, message } = mismatch;
-          const reasons = orList([...mismatchReasons]);
-          const fix = `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${reasons}.`;
+          // A Status that contradicts its price is only on purpose when the person said so (ADR 0005).
+          const fix =
+            field === "status"
+              ? "Correct criteria.status, or, if the person's words say otherwise, resend the same criteria with mismatchReason other."
+              : `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${orList([...mismatchReasons])}.`;
           const text = `${message} ${fix}`;
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const change = chat?.last ? changeBetween(chat.last, criteria) : null;
         chat?.accept(criteria);
-        // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
-        const kinds = kindsFor[criteria.status];
-        const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));
-        const errors = found.flatMap((one) => (one.error ? [one.error] : []));
-        if (errors.length > 0) entry.errors = errors;
-        // A kind the Status doesn't need has index -1, so no Snapshot.
-        const snapshotOf = (kind: ListingKind) => orNull(found[kinds.indexOf(kind)] ?? { missing: "notCached" });
-        const [sale, rental] = [snapshotOf("sale"), snapshotOf("rental")];
-        const served = found.filter(isSnapshot);
-        if (served.length === 0) {
-          const unavailable = found.some((one) => !isSnapshot(one) && one.missing === "unavailable");
+        // Only the Snapshot the Status needs, so a search for sale never spends a request on rentals.
+        const found = await provider.snapshot(city, kindFor[criteria.status]);
+        if (found.error) entry.errors = [found.error];
+        if (!isSnapshot(found)) {
+          const unavailable = found.missing === "unavailable";
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
@@ -561,17 +549,12 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
         }
 
-        const parsed = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
-        const ageDays = Math.max(...served.map((one) => one.ageDays));
-        const source: Source = served.some((one) => one.source === "stale")
-          ? "stale"
-          : served.some((one) => one.source === "live")
-            ? "live"
-            : "cache";
+        const { listings, ageDays, source } = found;
+        const parsed = homesFromRentCast({ forSale: [], forRent: [], [criteria.status]: listings });
         Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
-        // A refresh of either kind may have dropped Homes, so their saved maps go too. A failed cleanup only leaves
-        // files behind, so it never fails the search.
-        if (served.some((one) => one.source === "live")) {
+        // A refresh may have dropped Homes, so their saved maps go too. A failed cleanup only leaves files behind, so
+        // it never fails the search.
+        if (source === "live") {
           await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
         }
         const { matches, similar } = matchHomes(parsed.homes, criteria);
@@ -582,10 +565,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         const staleDays = source === "stale" ? ageDays : null;
         const coverage = {
           checked: parsed.homes.length,
-          listings: served.reduce((sum, one) => sum + one.total, 0),
-          // A Snapshot the Status needs but that isn't cached leaves the city's listings only partly loaded.
-          allLoaded: served.length === kinds.length,
-          complete: found.every((one) => isSnapshot(one) && one.complete),
+          listings: found.total,
+          complete: found.complete,
         };
         // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
         const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;

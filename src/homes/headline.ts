@@ -1,5 +1,13 @@
 import { median } from "./cheaper-max.ts";
-import { type Criteria, type Criterion, criteriaOf, priceAmount, similarLimits, statusLabels } from "./criteria.ts";
+import {
+  type Criteria,
+  type Criterion,
+  criteriaOf,
+  perMonth,
+  priceAmount,
+  similarLimits,
+  statusLabels,
+} from "./criteria.ts";
 import type { Home, PropertyType, Status } from "./home.ts";
 import { consideredHomes, matchHomes, PLACES } from "./match-homes.ts";
 
@@ -51,7 +59,7 @@ export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]):
       return { fact, suggestsChange: true };
     }
   }
-  const fact = standoutAmong(matches.slice(0, PLACES)) ?? priceRange(matches) ?? zipWithMost(matches);
+  const fact = standoutAmong(matches.slice(0, PLACES)) ?? priceRange(matches, criteria.status) ?? zipWithMost(matches);
   return { fact, suggestsChange: false };
 }
 
@@ -124,21 +132,13 @@ function standoutAmong(shown: Home[]): string | null {
   );
 }
 
-// "Matches for sale run from $449k to $615k."; with both Statuses, each in its own words, and a Status with one price
-// "at" it. Null when the Matches of every Status have one price, so there is no range to tell.
-function priceRange(matches: Home[]): string | null {
-  const ranges = (["forSale", "forRent"] as const).flatMap((status) => {
-    const prices = matches.filter((home) => home.status === status).map(({ price }) => price.dollars);
-    if (prices.length === 0) return [];
-    const [low, high] = [Math.min(...prices), Math.max(...prices)];
-    const amount = (dollars: number) => `${priceAmount(status, dollars)}${status === "forRent" ? "/mo" : ""}`;
-    const words = low === high ? `at ${amount(low)}` : `from ${priceAmount(status, low)} to ${amount(high)}`;
-    return [{ status, low, high, words }];
-  });
-  if (ranges.every(({ low, high }) => low === high)) return null;
-  const [only] = ranges;
-  if (ranges.length === 1 && only) return `Matches ${statusWords(only.status)} run ${only.words}.`;
-  return `Matches run ${ranges.map(({ status, words }) => `${words} ${statusWords(status)}`).join(" and ")}.`;
+// "Matches for sale run from $449k to $615k.", or null when every Match has one price, so there is no range to tell.
+function priceRange(matches: Home[], status: Status): string | null {
+  const prices = matches.map(({ price }) => price.dollars);
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  if (low === high) return null;
+  const to = `${priceAmount(status, high)}${perMonth(status)}`;
+  return `Matches ${statusWords(status)} run from ${priceAmount(status, low)} to ${to}.`;
 }
 
 function zipWithMost(matches: Home[]): string {

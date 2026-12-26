@@ -103,16 +103,11 @@ test.each([
   expect(headline(homes, forSale({}))?.fact).toMatch(/^Matches for sale run from \$/);
 });
 
-test("the price range covers every Match, each Status in its own words", () => {
-  const homes = [
-    home("a", "forSale", 449000),
-    home("b", "forSale", 615000),
-    home("c", "forRent", 1450),
-    home("d", "forRent", 2200),
-  ];
+test("the price range of rentals reads per month", () => {
+  const homes = [home("c", "forRent", 1450), home("d", "forRent", 2200)];
 
-  expect(headline(homes, { city: "Austin, TX", status: "either" })).toEqual({
-    fact: "Matches run from $449k to $615k for sale and from $1,450 to $2,200/mo for rent.",
+  expect(headline(homes, { city: "Austin, TX", status: "forRent" })).toEqual({
+    fact: "Matches for rent run from $1,450 to $2,200/mo.",
     suggestsChange: false,
   });
 });
@@ -202,14 +197,6 @@ test("a rent standout keeps its cents and says per month, and of two standouts t
 
   expect(headline(homes, { city: "Austin, TX", status: "forRent" })?.fact).toBe(
     "a4 St has the lowest price per square foot of the 5 apartments for rent shown: $1.40 per sq ft a month, 33% below their median of $2.10.",
-  );
-});
-
-test("one Status with one price says at that price, not a range from it to itself", () => {
-  const homes = [home("a", "forSale", 449000), home("b", "forRent", 1450), home("c", "forRent", 2200)];
-
-  expect(headline(homes, { city: "Austin, TX", status: "either" })?.fact).toBe(
-    "Matches run at $449k for sale and from $1,450 to $2,200/mo for rent.",
   );
 });
 

@@ -40,7 +40,7 @@ const forSale = (found: Home[], facts: SaleFacts) =>
 const ids = (found: Home[]) => found.map(({ id }) => id);
 const forSaleSplit = (found: Home[], facts: SaleFacts) =>
   matchHomes(found, { city: "Austin, TX", status: "forSale", ...facts });
-const austin = (rest: { status: "either" } | { status: "forSale" | "forRent"; price?: PriceRange }): Criteria => ({
+const austin = (rest: Omit<Criteria, "city">): Criteria => ({
   city: "Austin, TX",
   ...rest,
 });
@@ -53,7 +53,6 @@ test("only Homes of the asked Status match, newest listed first, with undated on
     "sale-undated",
   ]);
   expect(ids(matchHomes(homes, austin({ status: "forRent" })).matches)).toEqual(["rent-3100", "rent-2400"]);
-  expect(matchHomes(homes, austin({ status: "either" })).matches).toHaveLength(6);
 });
 
 test("a price range keeps Homes priced inside it, both bounds included", () => {
@@ -182,16 +181,14 @@ test("each Match names every met criterion, skipping city, ZIP and Status, and a
 });
 
 test("a Match with nothing else to say gets its Status and city", () => {
-  const either = austin({ status: "either" });
+  const reasons = (status: Status) =>
+    matchHomes(homes, austin({ status })).matches.map(({ id, matchReasons }) => [id, matchReasons]);
 
-  expect(matchHomes(homes, either).matches.map(({ id, matchReasons }) => [id, matchReasons])).toEqual([
+  expect(reasons("forRent")).toEqual([
     ["rent-3100", ["✓ For rent in Austin, TX"]],
-    ["sale-650k", ["✓ For sale in Austin, TX"]],
     ["rent-2400", ["✓ For rent in Austin, TX"]],
-    ["sale-600k", ["✓ For sale in Austin, TX"]],
-    ["sale-579k", ["✓ For sale in Austin, TX"]],
-    ["sale-undated", ["✓ For sale in Austin, TX"]],
   ]);
+  expect(reasons("forSale")[0]).toEqual(["sale-650k", ["✓ For sale in Austin, TX"]]);
 });
 
 test("nice-to-haves never exclude a Home, and Matches rank by most nice-to-haves met, then newest listed", () => {

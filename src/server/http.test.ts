@@ -111,12 +111,12 @@ test("an MCP client over Streamable HTTP can call search_homes at /mcp", async (
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "forSale" } },
   });
   await client.close();
 
   expect(result.isError).toBeFalsy();
-  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(8);
 });
 
 test("any path other than /mcp and the map route is not found", async () => {
@@ -203,7 +203,7 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
   });
   await client.close();
 
@@ -216,7 +216,7 @@ async function searchAustin(base: string) {
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
   });
   await client.close();
 }
