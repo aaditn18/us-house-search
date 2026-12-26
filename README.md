@@ -91,3 +91,7 @@ the need's chip. A Home without a fact you need isn't shown, and bare lots appea
 above the cards show the filters applied, outlined and marked "Nice: …" for what you'd like, and dashed "Can't check: …" for what no filter can
 check yet ("charming"). Each card names up to two filters it met, ✓ for a need before • for a nice-to-have, and the
 line under the chips counts the matches and how many of the city's listings were checked.
+
+Before searching, the app checks ChatGPT's filters against the prices and bed counts your message states. When they
+disagree ("under $600k" sent as $450k), ChatGPT has to correct them, or say why they differ on purpose, such as a
+price worked out from your income.
