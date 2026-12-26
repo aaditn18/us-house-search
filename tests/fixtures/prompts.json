@@ -1,0 +1,212 @@
+[
+  {
+    "query": "3 bed in Austin under $600k",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 600000, "priority": "must" },
+      "beds": { "min": 3, "max": 3, "priority": "must" }
+    }
+  },
+  {
+    "query": "homes for rent in Austin under $2,500/mo",
+    "states": ["price"],
+    "criteria": { "city": "Austin, TX", "status": "forRent", "price": { "max": 2500, "priority": "must" } }
+  },
+  {
+    "query": "a 2 bedroom apartment in Austin, 2.5k a month max",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forRent",
+      "price": { "max": 2500, "priority": "must" },
+      "beds": { "min": 2, "max": 2, "priority": "must" },
+      "propertyTypes": { "types": ["apartment"], "priority": "must" }
+    }
+  },
+  {
+    "query": "I make $120k a year, what can I afford in Austin?",
+    "states": ["price"],
+    "mismatchReason": "income",
+    "criteria": { "city": "Austin, TX", "status": "forSale", "price": { "max": 480000, "priority": "must" } }
+  },
+  {
+    "query": "more than 3 beds in Austin",
+    "states": ["beds"],
+    "criteria": { "city": "Austin, TX", "status": "either", "beds": { "min": 4, "priority": "must" } }
+  },
+  {
+    "query": "fewer than 3 bedrooms for rent in Austin",
+    "states": ["beds"],
+    "criteria": { "city": "Austin, TX", "status": "forRent", "beds": { "max": 2, "priority": "must" } }
+  },
+  {
+    "query": "something around $500k in Austin",
+    "states": ["price"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "min": 450000, "max": 550000, "priority": "must" }
+    }
+  },
+  {
+    "query": "3 bed in Austin under $600k, ideally a townhouse, and charming",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 600000, "priority": "must" },
+      "beds": { "min": 3, "max": 3, "priority": "must" },
+      "propertyTypes": { "types": ["townhouse"], "priority": "nice" }
+    },
+    "uncheckedRequests": ["charming"]
+  },
+  {
+    "query": "forget the $600k limit",
+    "states": ["price"],
+    "mismatchReason": "limitRemoved",
+    "criteria": { "city": "Austin, TX", "status": "forSale", "beds": { "min": 3, "max": 3, "priority": "must" } }
+  },
+  {
+    "query": "cheaper",
+    "states": [],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 540000, "priority": "must" },
+      "beds": { "min": 3, "max": 3, "priority": "must" }
+    }
+  },
+  {
+    "query": "three bedrooms in 78704 or 78745",
+    "states": ["beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "either",
+      "zips": ["78704", "78745"],
+      "beds": { "min": 3, "max": 3, "priority": "must" }
+    }
+  },
+  {
+    "query": "a 3br townhouse or condo in Austin",
+    "states": ["beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "either",
+      "beds": { "min": 3, "max": 3, "priority": "must" },
+      "propertyTypes": { "types": ["townhouse", "condo"], "priority": "must" }
+    }
+  },
+  {
+    "query": "a 3-bedroom house in Austin between $400k and $500k",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "min": 400000, "max": 500000, "priority": "must" },
+      "beds": { "min": 3, "max": 3, "priority": "must" },
+      "propertyTypes": { "types": ["singleFamily"], "priority": "must" }
+    }
+  },
+  {
+    "query": "homes in Austin up to $1.2M",
+    "states": ["price"],
+    "criteria": { "city": "Austin, TX", "status": "forSale", "price": { "max": 1200000, "priority": "must" } }
+  },
+  {
+    "query": "600,000 max for a house in Austin",
+    "states": ["price"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 600000, "priority": "must" },
+      "propertyTypes": { "types": ["singleFamily"], "priority": "must" }
+    }
+  },
+  {
+    "query": "a home in Austin for a family with young kids",
+    "states": [],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "either",
+      "beds": { "min": 3, "priority": "nice" },
+      "baths": { "min": 2, "priority": "nice" },
+      "propertyTypes": { "types": ["singleFamily", "townhouse"], "priority": "nice" }
+    }
+  },
+  {
+    "query": "homes in Austin near good schools",
+    "states": [],
+    "criteria": { "city": "Austin, TX", "status": "either" },
+    "uncheckedRequests": ["near good schools"]
+  },
+  {
+    "query": "homes in Austin in a neighborhood without many children",
+    "states": [],
+    "criteria": { "city": "Austin, TX", "status": "either" }
+  },
+  {
+    "query": "a quiet, charming home in Austin",
+    "states": [],
+    "criteria": { "city": "Austin, TX", "status": "either" },
+    "uncheckedRequests": ["quiet", "charming"]
+  },
+  {
+    "query": "Austin rentals, 1 bed, monthly rent under $2,000",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forRent",
+      "price": { "max": 2000, "priority": "must" },
+      "beds": { "min": 1, "max": 1, "priority": "must" }
+    }
+  },
+  {
+    "query": "a house in Austin with a mortgage payment of $3,000 a month",
+    "states": ["price"],
+    "mismatchReason": "monthlyPayment",
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 500000, "priority": "must" },
+      "propertyTypes": { "types": ["singleFamily"], "priority": "must" }
+    }
+  },
+  {
+    "query": "I have $50k for a down payment, what's in reach in Austin?",
+    "states": ["price"],
+    "mismatchReason": "otherCost",
+    "criteria": { "city": "Austin, TX", "status": "forSale", "price": { "max": 500000, "priority": "must" } }
+  },
+  {
+    "query": "land in Austin under $200k",
+    "states": ["price"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 200000, "priority": "must" },
+      "propertyTypes": { "types": ["land"], "priority": "must" }
+    }
+  },
+  {
+    "query": "at least 2 baths and 1,500+ sq ft in Austin",
+    "states": [],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "either",
+      "baths": { "min": 2, "priority": "must" },
+      "squareFeet": { "min": 1500, "priority": "must" }
+    }
+  },
+  {
+    "query": "4 bed in Austin, bonus if it's under $700k",
+    "states": ["price", "beds"],
+    "criteria": {
+      "city": "Austin, TX",
+      "status": "forSale",
+      "price": { "max": 700000, "priority": "nice" },
+      "beds": { "min": 4, "max": 4, "priority": "must" }
+    }
+  }
+]

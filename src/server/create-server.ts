@@ -14,6 +14,7 @@ import {
   type WidgetHomes,
 } from "../homes/home.ts";
 import { matchHomes } from "../homes/match-homes.ts";
+import { checkQuery, type MismatchReason, mismatchReasons } from "../homes/query-check.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
@@ -169,7 +170,8 @@ export type ServerInputs = {
 };
 
 /** How a search_homes call ended. */
-export type Outcome = "results" | "askedForCity" | "uncoveredCity" | "notCached" | "unavailable" | "failed";
+export type Outcome =
+  "results" | "askedForCity" | "uncoveredCity" | "mismatch" | "notCached" | "unavailable" | "failed";
 
 /**
  * What each search_homes call logs, even when it fails: what happened, where the Homes came from, and counts. Never
@@ -193,6 +195,11 @@ export type SearchLog = {
   metaKeys: string[];
   skipped: number;
   skippedFields: string[];
+  /**
+   * The field whose stated numbers the Criteria disagree with, and the mismatchReason ChatGPT gave, when either
+   * applies: never the request or any number, so the query check's misses can be studied without exposing a search.
+   */
+  mismatch?: { field?: "price" | "beds"; reason?: MismatchReason };
   /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
   errors?: string[];
   durationMs: number;
@@ -249,6 +256,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         "uncheckedRequest. Pass what no",
         "criterion can express as uncheckedRequests in the person's words ('charming', 'near good schools'), at",
         "most 5.",
+        "When the tool says the criteria disagree with a number the person stated, correct them; if the difference is",
+        "on purpose, resend them unchanged with mismatchReason: income ('I make $120k'), monthlyPayment ('$3,000 a",
+        "month' for a home for sale), otherCost (a down payment), limitRemoved ('forget the $600k limit'), approximate",
+        "or other.",
         "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
         "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
@@ -276,6 +287,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           .max(5, "uncheckedRequests takes at most 5")
           .optional()
           .describe("What the person asked for that no criterion can express, in their words, such as 'charming'."),
+        mismatchReason: z
+          .enum(mismatchReasons)
+          .optional()
+          .describe("Only when resending criteria the tool said disagree with a number the person stated, on purpose."),
       }),
     },
     async (args, ctx) => {
@@ -326,6 +341,21 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
+        // The query check: the Criteria must agree with the prices and bed counts the request states, unless ChatGPT
+        // says why they differ on purpose.
+        const mismatch = checkQuery(query, criteria);
+        const reason = args.mismatchReason;
+        if (mismatch || reason) {
+          entry.mismatch = { ...(mismatch ? { field: mismatch.field } : {}), ...(reason ? { reason } : {}) };
+        }
+        if (mismatch && !reason) {
+          entry.outcome = "mismatch";
+          const { field, message } = mismatch;
+          const reasons = orList([...mismatchReasons]);
+          const fix = `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${reasons}.`;
+          const text = `${message} ${fix}`;
+          return { content: [{ type: "text" as const, text }], isError: true };
+        }
         // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
         const kinds = kindsFor[criteria.status];
         const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));

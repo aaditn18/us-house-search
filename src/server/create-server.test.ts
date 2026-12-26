@@ -451,7 +451,7 @@ test.each([
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "2 bed near a park", criteria: { city: "San Francisco, CA", status: "either" } },
+    arguments: { query: "a home near a park", criteria: { city: "San Francisco, CA", status: "either" } },
   });
 
   expect(result.isError).toBeFalsy();
@@ -564,7 +564,7 @@ test("the first live search fetches one whole-city request per listing kind, and
   const client = await connect({ provider: await liveProvider(rentCast) });
   const search = {
     name: "search_homes",
-    arguments: { query: "3 bed under $600k with a yard", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "a home with a yard", criteria: { city: "Austin, TX", status: "either" } },
   };
 
   const first = await client.callTool(search);
@@ -585,7 +585,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "1 bed to rent in Austin", criteria: { city: "Austin, TX", status: "either" } },
+    arguments: { query: "homes to rent in Austin", criteria: { city: "Austin, TX", status: "either" } },
   });
 
   const { homes } = result._meta as { homes: unknown[] };
@@ -700,6 +700,10 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   );
   expect(tools[0]?.description).toContain("City, zips and status are always must-haves.");
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
+  // The query check's way out, for a difference ChatGPT made on purpose.
+  expect(tools[0]?.description).toContain(
+    "When the tool says the criteria disagree with a number the person stated, correct them; if the difference is on purpose",
+  );
   // A refinement re-sends the Unchecked Requests too, so their chips never silently drop out.
   expect(tools[0]?.description).toContain("pass the criteria and uncheckedRequests every time");
   // One range per fact, so a wish beside a need on the same fact is kept as an Unchecked Request.
@@ -1226,4 +1230,141 @@ test("the widget's address changes whenever its contents or its image origin cha
 
   expect(sameAgain).toBe(first);
   expect(new Set([first, newBuild, newOrigin]).size).toBe(3);
+});
+
+// The 25 test prompts: what ChatGPT should send for each, and which numbers its query states.
+type Bounds = { min?: number; max?: number; priority: string };
+type Prompt = {
+  query: string;
+  states: ("price" | "beds")[];
+  mismatchReason?: string;
+  criteria: Record<string, unknown> & { price?: Bounds; beds?: Bounds };
+  uncheckedRequests?: string[];
+};
+const prompts: Prompt[] = JSON.parse(
+  await readFile(new URL("../../tests/fixtures/prompts.json", import.meta.url), "utf8"),
+);
+const argumentsOf = ({ query, criteria, uncheckedRequests, mismatchReason }: Prompt) => ({
+  query,
+  criteria,
+  ...(uncheckedRequests ? { uncheckedRequests } : {}),
+  ...(mismatchReason ? { mismatchReason } : {}),
+});
+
+test.each(prompts.map((prompt) => [prompt.query, prompt]))(
+  "search_homes accepts %j with its expected Criteria",
+  async (_, prompt) => {
+    const client = await connect({
+      provider: await liveProvider(
+        fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } }),
+      ),
+    });
+
+    const result = await client.callTool({ name: "search_homes", arguments: argumentsOf(prompt) });
+
+    expect(result.isError ?? false).toBe(false);
+    expect((result.structuredContent as { criteria: unknown }).criteria).toEqual(prompt.criteria);
+  },
+);
+
+// Each prompt with no mismatchReason, with one stated field moved off what the query says: prices doubled, beds 3 more.
+const moved = (bounds: Bounds, by: (value: number) => number) => ({
+  ...bounds,
+  ...(bounds.min === undefined ? {} : { min: by(bounds.min) }),
+  ...(bounds.max === undefined ? {} : { max: by(bounds.max) }),
+});
+const altered = prompts
+  .filter(({ mismatchReason }) => !mismatchReason)
+  .flatMap((prompt) =>
+    prompt.states.map((field) => {
+      const bounds = prompt.criteria[field];
+      if (!bounds) throw new Error(`${prompt.query} states ${field} but its Criteria have none`);
+      const by = field === "price" ? (value: number) => value * 2 : (value: number) => value + 3;
+      return [
+        `${field} in ${JSON.stringify(prompt.query)}`,
+        field,
+        { ...prompt, criteria: { ...prompt.criteria, [field]: moved(bounds, by) } },
+      ] as const;
+    }),
+  );
+
+test.each(altered)(
+  "search_homes rejects the %s once altered, naming the field, and fetches nothing",
+  async (_, field, prompt) => {
+    const rentCast = fakeRentCast();
+    const client = await connect({ provider: await liveProvider(rentCast) });
+
+    const result = await client.callTool({ name: "search_homes", arguments: argumentsOf(prompt) });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(`criteria.${field}`);
+    expect(rentCast.requests).toEqual([]);
+  },
+);
+
+test("a mismatch names the field and both numbers, a resend with a mismatchReason is accepted, and the log keeps no number", async () => {
+  const logged: LogEntry[] = [];
+  const client = await connect({ logged });
+  const query = "3 bed in Austin under $600k";
+  const criteria = {
+    city: "Austin, TX",
+    status: "forSale",
+    price: { max: 450000, priority: "must" },
+    beds: { min: 3, max: 3, priority: "must" },
+  };
+
+  const rejected = await client.callTool({ name: "search_homes", arguments: { query, criteria } });
+  const resent = await client.callTool({
+    name: "search_homes",
+    arguments: { query, criteria, mismatchReason: "approximate" },
+  });
+
+  expect(rejected.isError).toBe(true);
+  expect(rejected.content).toEqual([
+    {
+      type: "text",
+      text: "The request states $600,000, but criteria.price is under $450,000. Correct criteria.price, or resend the same criteria with a mismatchReason: income, monthlyPayment, otherCost, limitRemoved, approximate or other.",
+    },
+  ]);
+  expect(resent.isError ?? false).toBe(false);
+  expect(logged.map(({ outcome, mismatch }) => ({ outcome, mismatch }))).toEqual([
+    { outcome: "mismatch", mismatch: { field: "price" } },
+    { outcome: "results", mismatch: { field: "price", reason: "approximate" } },
+  ]);
+  for (const entry of logged) {
+    expect(JSON.stringify(entry)).not.toMatch(/600|450|3 bed/);
+  }
+});
+
+test("a bed count that disagrees names both counts", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "three bedrooms in Austin",
+      criteria: { city: "Austin, TX", status: "either", beds: { min: 2, max: 2, priority: "must" } },
+    },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain("The request states 3 beds, but criteria.beds is 2 bd.");
+});
+
+test("search_homes rejects a mismatchReason outside the fixed list, and fetches nothing", async () => {
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "homes in Austin",
+      criteria: { city: "Austin, TX", status: "either" },
+      mismatchReason: "the person changed their mind",
+    },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain("mismatchReason");
+  expect(rentCast.requests).toEqual([]);
 });
