@@ -7,8 +7,14 @@ export type StatusCriterion = "forSale" | "forRent" | "either";
 /** A range of prices, both bounds included: a total for sale, or a rent per month. */
 export type PriceRange = { min?: Dollars; max?: Dollars };
 
-/** A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. All are Must-haves for now. */
-export type Criteria = { city: CoveredCity; status: StatusCriterion; price?: PriceRange };
+/**
+ * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. All are Must-haves for now. A
+ * price needs one Status, since a sale total and a monthly rent can't share a range.
+ */
+export type Criteria = { city: CoveredCity } & (
+  | { status: "either"; price?: never }
+  | { status: "forSale" | "forRent"; price?: PriceRange }
+);
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
@@ -16,7 +22,8 @@ export type Priority = "must" | "nice";
 /** One Criterion as the card's chip shows it, and as the model is told it, such as "Under $600k". */
 export type Chip = { label: string; priority: Priority };
 
-const statusLabels: Record<StatusCriterion, string> = {
+/** How a Status reads on a chip and on a card's tag. */
+export const statusLabels: Record<StatusCriterion, string> = {
   forSale: "For sale",
   forRent: "For rent",
   either: "For sale or rent",

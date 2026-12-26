@@ -26,6 +26,11 @@ The compact view of one **Home** in the results: photo or map, **Status** tag, p
 address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
+**Chip**:
+One **Criterion** of the search as the row above the **Home Cards** shows it, such as "Under $600k", marked as a
+**Must-have** or a **Nice-to-have**.
+_Avoid_: tag, pill, filter button
+
 **Snapshot**:
 The cached **Listings** from one provider search of one city (such as Austin's rental listings), with when they
 were fetched and whether they hold every **Listing** that search matches. A Snapshot that holds only some of them

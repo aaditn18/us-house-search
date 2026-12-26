@@ -16,9 +16,9 @@ const count = new Intl.NumberFormat("en-US");
 
 // Told to the model with every result, so its reply stays short and never contradicts the cards (FOLLOWUPS row 13).
 const CARDS_SHOW_THE_HOMES =
-  "The cards already show each Home with its map and why it matched: don't list, tabulate, map or re-filter them.";
+  "The cards already show each Home with its map: don't list, tabulate, map or re-filter them.";
 
-const dollars = z.number().positive().max(100_000_000);
+const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
 const criteriaInput = z
@@ -30,7 +30,6 @@ const criteriaInput = z
       .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
     status: z
       .enum(["forSale", "forRent", "either"])
-      .default("either")
       .describe("forSale or forRent when the words say so, otherwise either."),
     price: z
       .object({
@@ -44,8 +43,7 @@ const criteriaInput = z
   })
   .refine(({ price, status }) => price === undefined || status !== "either", {
     message: "A price needs status forSale or forRent: a sale price and a monthly rent can't share one range.",
-  })
-  .prefault({});
+  });
 
 const kindsFor: Record<StatusCriterion, ListingKind[]> = {
   forSale: ["sale"],
@@ -103,7 +101,7 @@ export type ServerInputs = {
 };
 
 /** How a search_homes call ended. */
-export type Outcome = "results" | "askedForCity" | "notCached" | "unavailable" | "failed";
+export type Outcome = "results" | "askedForCity" | "uncoveredCity" | "notCached" | "unavailable" | "failed";
 
 /**
  * What each search_homes call logs, even when it fails: what happened, where the Homes came from, and counts. Never
@@ -123,6 +121,8 @@ export type SearchLog = {
   matches: number;
   /** Whether ChatGPT sent its anonymized user and conversation ids with the call: never their values. */
   ids: { user: boolean; conversation: boolean };
+  /** The names of the request's _meta keys, never their values, so the ids' absence can be told from a renaming. */
+  metaKeys: string[];
   skipped: number;
   skippedFields: string[];
   /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
@@ -191,13 +191,15 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         homes: 0,
         matches: 0,
         ids: idsSent(ctx.mcpReq._meta),
+        metaKeys: Object.keys(ctx.mcpReq._meta ?? {}).sort(),
         skipped: 0,
         skippedFields: [],
       };
       try {
         const { query } = args;
         // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
-        const city = coveredCityIn(args.criteria.city ?? "") ?? coveredCityIn(query);
+        const named = args.criteria.city || null;
+        const city = (named && coveredCityIn(named)) ?? coveredCityIn(query);
         // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
         const reply = (
           outcome: Outcome,
@@ -215,20 +217,24 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         };
         const nothing = { chips: [], matches: 0, checked: 0, sample: false, staleDays: null };
 
+        if (named && !city) {
+          entry.outcome = "uncoveredCity";
+          const text = `criteria.city "${named}" isn't covered: pass ${cityNames.join(" or ")}, or tell the person it isn't covered yet.`;
+          return { content: [{ type: "text" as const, text }], isError: true };
+        }
         if (!city) {
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
-          return reply("askedForCity", { city: null, summary, ...nothing });
+          return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
-        const criteria: Criteria = { city, status: args.criteria.status, ...priceOf(args.criteria.price) };
+        const { status, price } = args.criteria;
+        const criteria: Criteria = status === "either" ? { city, status } : { city, status, ...priceOf(price) };
         // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
         const kinds = kindsFor[criteria.status];
         const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));
         const errors = found.flatMap((one) => (one.error ? [one.error] : []));
         if (errors.length > 0) entry.errors = errors;
-        const snapshotOf = (kind: ListingKind) => {
-          const at = kinds.indexOf(kind);
-          return at < 0 ? null : orNull(found[at] ?? { missing: "notCached" });
-        };
+        // A kind the Status doesn't need has index -1, so no Snapshot.
+        const snapshotOf = (kind: ListingKind) => orNull(found[kinds.indexOf(kind)] ?? { missing: "notCached" });
         const [sale, rental] = [snapshotOf("sale"), snapshotOf("rental")];
         const served = found.filter(isSnapshot);
         if (served.length === 0) {
@@ -236,7 +242,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
-          return reply(unavailable ? "unavailable" : "notCached", { city, summary, ...nothing });
+          return reply(unavailable ? "unavailable" : "notCached", { city, criteria, summary, ...nothing });
         }
 
         const parsed = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
@@ -265,6 +271,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         const summary = countLine(city, matches.length, coverage, staleDays);
         const result = {
           city,
+          criteria,
           chips: chipsFor(criteria),
           summary,
           matches: matches.length,

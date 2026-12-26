@@ -16,12 +16,11 @@ function Widget() {
     onAppCreated: (app) => {
       app.addEventListener("toolresult", ({ isError, structuredContent, _meta }) => {
         // Our own server built both parts from parsed values, so they need no second parse here. The full Homes
-        // come in _meta, which ChatGPT keeps from the model.
-        if (isError || !structuredContent) setView({ kind: "failed" });
-        else {
-          const homes = (_meta as WidgetHomes | undefined)?.homes ?? [];
-          setView({ kind: "results", result: structuredContent as SearchResult, homes });
-        }
+        // come in _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
+        const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
+        if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
+        if (isError || !structuredContent || !homes) setView({ kind: "failed" });
+        else setView({ kind: "results", result: structuredContent as SearchResult, homes });
       });
       app.addEventListener("toolcancelled", () => setView({ kind: "failed" }));
     },

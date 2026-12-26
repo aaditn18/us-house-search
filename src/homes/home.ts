@@ -1,4 +1,4 @@
-import type { Chip } from "./criteria.ts";
+import type { Chip, Criteria } from "./criteria.ts";
 
 /** Where a Home stands on the market (GLOSSARY.md: Status); sold and off-market arrive with roadmap #9. */
 export type Status = "forSale" | "forRent";
@@ -68,7 +68,9 @@ export type WidgetHomes = { homes: Home[] };
 export type SearchResult = {
   query: string;
   city: string | null;
-  /** The search's Criteria, as the card's chips show them. */
+  /** The Criteria applied, which a refinement edits (ADR 0003), or null when no covered city was named. */
+  criteria: Criteria | null;
+  /** The Criteria as the card's chips show them. */
   chips: Chip[];
   summary: string;
   homes: HomeRef[];

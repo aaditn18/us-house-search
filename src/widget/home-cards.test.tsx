@@ -55,7 +55,8 @@ function result(
     squareFeet,
     matchReasons,
   }));
-  const searched = { query: "homes in Austin", city: "Austin, TX", chips, summary, homes: refs };
+  const criteria = { city: "Austin, TX", status: "either" } as const;
+  const searched = { query: "homes in Austin", city: "Austin, TX", criteria, chips, summary, homes: refs };
   return { result: { ...searched, matches: homes.length, checked: 2, sample: false, staleDays: null }, homes };
 }
 

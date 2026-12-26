@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Criteria } from "./criteria.ts";
+import type { Criteria, PriceRange } from "./criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, Status } from "./home.ts";
 import { matchHomes } from "./match-homes.ts";
 
@@ -31,7 +31,10 @@ const homes = [
   home("rent-3100", "forRent", 3100, "2026-12-22T00:00:00.000Z"),
 ];
 const ids = (found: Home[]) => found.map(({ id }) => id);
-const austin = (rest: Omit<Criteria, "city">): Criteria => ({ city: "Austin, TX", ...rest });
+const austin = (rest: { status: "either" } | { status: "forSale" | "forRent"; price?: PriceRange }): Criteria => ({
+  city: "Austin, TX",
+  ...rest,
+});
 
 test("only Homes of the asked Status match, newest listed first, with undated ones last", () => {
   expect(ids(matchHomes(homes, austin({ status: "forSale" })).matches)).toEqual([

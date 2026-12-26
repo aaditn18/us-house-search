@@ -1,8 +1,7 @@
 import { useState } from "react";
-import type { Chip } from "../homes/criteria.ts";
+import { type Chip, statusLabels } from "../homes/criteria.ts";
 import type { Home, SearchResult, Status } from "../homes/home.ts";
 
-const statusLabel: Record<Status, string> = { forSale: "For sale", forRent: "For rent" };
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
 
@@ -56,7 +55,7 @@ function HomeCard({ home: { status, price, beds, baths, squareFeet, address, map
         ) : (
           <span className="street">{address.line}</span>
         )}
-        <span className={`tag ${status}`}>{statusLabel[status]}</span>
+        <span className={`tag ${status}`}>{statusLabels[status]}</span>
       </div>
       <div className="body">
         <p className="price">
