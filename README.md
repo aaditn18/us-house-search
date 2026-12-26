@@ -87,10 +87,13 @@ The Homes are real RentCast listings from the cache that meet everything you nee
 (for sale, for rent or either), the price, beds, baths, square feet and property types, at most 10. What you'd only
 like ("ideally a townhouse") never hides a Home: it ranks those meeting more of it first, then the newest listed. A wish
 within a need ("3+ beds, ideally 4", "in 78758 or 78759, ideally 78758") works the same for every filter, and shows in
-the need's chip. A Home without a fact you need isn't shown, and bare lots appear only when you ask for land. Chips
+the need's chip. A Home without a fact you need is never called a match, and bare lots appear only when you ask for land. Chips
 above the cards show the filters applied, outlined and marked "Nice: …" for what you'd like, and dashed "Can't check: …" for what no filter can
-check yet ("charming"). Each card names up to two filters it met, ✓ for a need before • for a nice-to-have, and the
-line under the chips counts the matches and how many of the city's listings were checked.
+check yet ("charming"). When fewer than 10 Homes match, Similar Homes fill the rest: they keep your city, ZIPs and
+for-sale-or-rent choice, meet at least half your other needs and cost at most 25% over your budget. Each card is tagged
+"Good match" or "Similar", and lists every filter: ✓ for those met, needs first, ✗ for those missed with the Home's own
+fact ("✗ 2 bd, 3+ wanted"), and "? … unknown" last for facts the listing doesn't have. The line under the chips counts
+the matches, the similar homes and how many of the city's listings were checked.
 
 Before searching, the app checks ChatGPT's filters against the prices and bed counts your message states. When they
 disagree ("under $600k" sent as $450k), ChatGPT has to correct them, or say why they differ on purpose, such as a

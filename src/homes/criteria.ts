@@ -71,7 +71,7 @@ export type Miss = {
   share: number;
   /** Whether it's within the limit step 1 of Similar Homes allows (GLOSSARY.md: Miss). */
   withinLimit: boolean;
-  /** How a card names it, such as "2 bd, 3+ wanted"; null when the fact is unknown, which a card never names. */
+  /** How a card names it, such as "2 bd, 3+ wanted"; null when the fact is unknown, which a card shows as "? … unknown". */
   words: string | null;
 };
 
