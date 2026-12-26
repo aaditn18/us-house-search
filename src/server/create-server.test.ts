@@ -18,14 +18,14 @@ async function connect(
     provider?: ListingsProvider;
     logged?: LogEntry[];
     maps?: Maps | null;
-    widgetHtml?: string;
+    readWidgetHtml?: () => Promise<string>;
     memory?: ChatMemory;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
-  const server = createServer({
+  const server = await createServer({
     provider: inputs.provider ?? (await liveProvider()),
-    widgetHtml: inputs.widgetHtml ?? widgetHtml,
+    readWidgetHtml: inputs.readWidgetHtml ?? (async () => widgetHtml),
     log: (entry) => logged.push(entry),
     maps: inputs.maps ?? null,
     memory: inputs.memory ?? createChatMemory(),
@@ -1543,12 +1543,45 @@ test("the widget's address changes whenever its contents or its image origin cha
   const first = await widgetUri(await connect({ maps }));
   const sameAgain = await widgetUri(await connect({ maps }));
   const newBuild = await widgetUri(
-    await connect({ maps, widgetHtml: "<!doctype html><div id=root></div><!-- v2 -->" }),
+    await connect({ maps, readWidgetHtml: async () => "<!doctype html><div id=root></div><!-- v2 -->" }),
   );
   const newOrigin = await widgetUri(await connect({ maps: otherMaps }));
 
   expect(sameAgain).toBe(first);
   expect(new Set([first, newBuild, newOrigin]).size).toBe(3);
+});
+
+test("a new widget build is served on the next request, at a new address, without restarting the server", async () => {
+  let bundle = "<!doctype html><div id=root></div><!-- v1 -->";
+  const readWidgetHtml = async () => bundle;
+
+  const before = await connect({ readWidgetHtml });
+  const oldUri = await widgetUri(before);
+  bundle = "<!doctype html><div id=root></div><!-- v2 -->";
+  const after = await connect({ readWidgetHtml });
+  const newUri = await widgetUri(after);
+
+  expect(newUri).not.toBe(oldUri);
+  const [served] = (await after.readResource({ uri: newUri })).contents;
+  expect(served).toEqual(expect.objectContaining({ text: "<!doctype html><div id=root></div><!-- v2 -->" }));
+});
+
+test("a chat still holding an older widget address gets the newest build there, and other addresses are not the widget", async () => {
+  let bundle = "<!doctype html><div id=root></div><!-- v1 -->";
+  const readWidgetHtml = async () => bundle;
+  const oldUri = await widgetUri(await connect({ readWidgetHtml }));
+  bundle = "<!doctype html><div id=root></div><!-- v2 -->";
+  const client = await connect({ readWidgetHtml });
+
+  const [served] = (await client.readResource({ uri: oldUri })).contents;
+
+  expect(served).toEqual({
+    uri: oldUri,
+    mimeType: "text/html;profile=mcp-app",
+    text: "<!doctype html><div id=root></div><!-- v2 -->",
+    _meta: { ui: { csp: { resourceDomains: [] } } },
+  });
+  await expect(client.readResource({ uri: "ui://widget/other.html" })).rejects.toThrow();
 });
 
 // The 25 test prompts: what ChatGPT should send for each, and which numbers its query states.
