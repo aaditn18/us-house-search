@@ -27,7 +27,8 @@ export type Mismatch = { field: "price" | "beds" | "status"; message: string };
  * Checks the prices and bed counts the person's request states against ChatGPT's Criteria. A field the request doesn't
  * mention isn't checked, so "cheaper" passes. A stated number agrees when it equals a bound, lies inside a two-sided
  * range ("around $500k" as $450k–$550k), or is one past a bound in the direction its words say ("more than 3 beds" as
- * 4+, "fewer than 3" as up to 2). Pure.
+ * 4+, "fewer than 3" as up to 2). Then checks the Status against the price: a bound across SALE_PRICE_FROM from it is
+ * a mismatch of criteria.status. Pure.
  */
 export function checkQuery(query: string, criteria: Criteria): Mismatch | null {
   const fields = [

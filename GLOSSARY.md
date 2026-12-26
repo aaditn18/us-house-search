@@ -68,8 +68,9 @@ as a "Can't check" chip so it is never silently dropped.
 _Avoid_: unmapped criterion, unsupported filter, couldNotMap
 
 **Query Check**:
-The code's check that a search's **Criteria** agree with the prices and bed counts the person's request states, so
-ChatGPT can't silently search for a number the person never said.
+The code's check that a search's **Criteria** agree with the prices and bed counts the person's request states, and
+that its **Status** agrees with its price (ADR 0005), so ChatGPT can't silently search for a number the person never
+said, or read a sale price as a rent.
 _Avoid_: validation, sanity check
 
 **Mismatch Reason**:

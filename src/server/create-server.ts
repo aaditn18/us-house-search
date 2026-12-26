@@ -323,7 +323,8 @@ export type SearchLog = {
   skipped: number;
   skippedFields: string[];
   /**
-   * The field whose stated numbers the Criteria disagree with, and the mismatchReason ChatGPT gave, when either
+   * The field whose stated numbers the Criteria disagree with (or status, when its price contradicts it), and the
+   * mismatchReason ChatGPT gave, when either
    * applies: never the request or any number, so the query check's misses can be studied without exposing a search.
    */
   mismatch?: { field?: Mismatch["field"]; reason?: MismatchReason };
@@ -546,8 +547,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         }
 
         const { listings, ageDays, source } = found;
-        const forSale = criteria.status === "forSale";
-        const parsed = homesFromRentCast({ forSale: forSale ? listings : [], forRent: forSale ? [] : listings });
+        const parsed = homesFromRentCast({ forSale: [], forRent: [], [criteria.status]: listings });
         Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
         // A refresh may have dropped Homes, so their saved maps go too. A failed cleanup only leaves files behind, so
         // it never fails the search.

@@ -334,7 +334,7 @@ export function priceAmount(status: Status, dollars: number): string {
   return status === "forRent" ? full.format(dollars) : saleAmount(dollars);
 }
 
-function perMonth(status: Status): string {
+export function perMonth(status: Status): string {
   return status === "forRent" ? "/mo" : "";
 }
 

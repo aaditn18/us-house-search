@@ -87,7 +87,7 @@ With both map settings, each card shows a map of the Home's location, fetched on
 `CACHE_DIR/geoapify`; without them, or when a map fails to load, the card shows the street address.
 
 The Homes are real RentCast listings from the cache that meet everything you need: the city and its ZIPs, the Status
-(for sale, for rent or either), the price, beds, baths, square feet and property types, at most 10. What you'd only
+(for sale or for rent: one per search, from your words, then the price, then for sale), the price, beds, baths, square feet and property types, at most 10. What you'd only
 like ("ideally a townhouse") never hides a Home: it ranks those meeting more of it first, then the newest listed. A wish
 within a need ("3+ beds, ideally 4", "in 78758 or 78759, ideally 78758") works the same for every filter, and shows in
 the need's chip. A Home without a fact you need is never called a match, and bare lots appear only when you ask for land. Chips

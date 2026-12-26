@@ -1787,6 +1787,16 @@ test.each([
     { status: "forRent", price: { max: 30000, priority: "must" } },
     "other",
   ],
+  [
+    "a lot for sale under $20,000, with a mismatchReason",
+    "buy a lot in Austin for under $20,000",
+    {
+      status: "forSale",
+      price: { max: 20000, priority: "must" },
+      propertyTypes: { types: ["land"], priority: "must" },
+    },
+    "other",
+  ],
 ])("%s is accepted", async (_, query, criteria, mismatchReason) => {
   const client = await connect();
 

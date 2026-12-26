@@ -1,5 +1,13 @@
 import { median } from "./cheaper-max.ts";
-import { type Criteria, type Criterion, criteriaOf, priceAmount, similarLimits, statusLabels } from "./criteria.ts";
+import {
+  type Criteria,
+  type Criterion,
+  criteriaOf,
+  perMonth,
+  priceAmount,
+  similarLimits,
+  statusLabels,
+} from "./criteria.ts";
 import type { Home, PropertyType, Status } from "./home.ts";
 import { consideredHomes, matchHomes, PLACES } from "./match-homes.ts";
 
@@ -129,8 +137,8 @@ function priceRange(matches: Home[], status: Status): string | null {
   const prices = matches.map(({ price }) => price.dollars);
   const [low, high] = [Math.min(...prices), Math.max(...prices)];
   if (low === high) return null;
-  const month = status === "forRent" ? "/mo" : "";
-  return `Matches ${statusWords(status)} run from ${priceAmount(status, low)} to ${priceAmount(status, high)}${month}.`;
+  const to = `${priceAmount(status, high)}${perMonth(status)}`;
+  return `Matches ${statusWords(status)} run from ${priceAmount(status, low)} to ${to}.`;
 }
 
 function zipWithMost(matches: Home[]): string {
