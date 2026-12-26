@@ -21,19 +21,9 @@ export type Host = {
   /** The mode the widget is shown in now, and the modes ChatGPT offers it. */
   displayMode: () => { mode: DisplayMode; offered: DisplayMode[] };
   onDisplayModeChange: (listener: () => void) => Unsubscribe;
-  /**
-   * Asks ChatGPT for the side panel, and saves with ChatGPT that this widget asked; ChatGPT may keep the widget
-   * inline, which onDisplayModeChange then says.
-   */
+  /** Asks ChatGPT for the side panel; ChatGPT may keep the widget inline, which onDisplayModeChange then says. */
   requestFullscreen: () => Promise<void>;
-  /**
-   * Whether this widget already asked for the side panel, even before a restart: ChatGPT can restart a widget in the
-   * chat and hand it its tool result again, and asking then would take the panel from a newer search (ADR 0004).
-   */
-  panelRequested: () => boolean;
 };
-
-const PANEL_REQUESTED = "panelRequested";
 
 function listeners<T extends unknown[]>() {
   const all = new Set<(...args: T) => void>();
@@ -93,17 +83,6 @@ export function hostFrom(app: App): Host {
       };
     },
     onDisplayModeChange: modeChanges.add,
-    requestFullscreen: async () => {
-      const viewState = app.getHostCapabilities()?.viewState;
-      // shortcut: a host that can't save view state can't remember the request across a restart, so a restarted
-      // widget asks again; add a check on the result's age if ChatGPT turns out to be such a host.
-      if (viewState && !viewState.readOnly) {
-        await app
-          .setViewState({ [PANEL_REQUESTED]: true })
-          .catch((error: unknown) => console.error("Saving the panel request failed:", error));
-      }
-      report((await app.requestDisplayMode({ mode: "fullscreen" })).mode);
-    },
-    panelRequested: () => app.getHostContext()?.viewState?.[PANEL_REQUESTED] === true,
+    requestFullscreen: async () => report((await app.requestDisplayMode({ mode: "fullscreen" })).mode),
   };
 }

@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
-import type { Home, SearchResult, WidgetHomes } from "../homes/home.ts";
+import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts";
 import { HomeCards, ResultsPanel } from "./home-cards.tsx";
 import type { Host } from "./host.ts";
+
+// How old an answer may be and still take the side panel. ChatGPT shows an answer within seconds of the server
+// making it, while a restarted widget's answer is as old as its search.
+// shortcut: two searches under a minute apart and then a reload can let the older one ask again, and a browser clock a
+// minute off the server's stops every request; upgrade to a host-given sign of a replay if ChatGPT ever offers one.
+const FRESH_MS = 60_000;
 
 type View = { kind: "searching" } | { kind: "failed" } | { kind: "results"; result: SearchResult; homes: Home[] };
 
@@ -23,9 +29,12 @@ export function Widget({ host }: { host: Host }) {
         if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
         if (isError || !structuredContent || !homes) setView({ kind: "failed" });
         else setView({ kind: "results", result: structuredContent as SearchResult, homes });
-        // Once per tool call: a widget ChatGPT restarts gets its result again, and asking then would take the panel
-        // from a newer search. A mode ChatGPT doesn't offer can't be granted, so the widget stays the carousel there.
-        if (!host.panelRequested() && host.displayMode().offered.includes("fullscreen")) {
+        // Only for a new answer: ChatGPT restarts a widget on a reload or a scroll back with its old answer, and asking
+        // then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be granted, so the widget
+        // stays the carousel there.
+        const searchedAt = (_meta as Partial<Searched> | undefined)?.searchedAt;
+        const fresh = typeof searchedAt === "number" && Date.now() - searchedAt < FRESH_MS;
+        if (fresh && host.displayMode().offered.includes("fullscreen")) {
           host.requestFullscreen().catch((error: unknown) => console.error("The side panel request failed:", error));
         }
       }),

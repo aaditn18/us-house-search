@@ -9,21 +9,13 @@ afterEach(cleanup);
 
 /**
  * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
- * latest result or cancel, and remembers that the widget asked for the side panel. Like ChatGPT, it starts every
- * widget inline, offers inline and fullscreen (the spike's finding), and grants fullscreen when asked. A widget it
- * restarts (`restarted`) has already asked for the panel.
+ * latest result or cancel. Like ChatGPT, it starts every widget inline, offers inline and fullscreen (the spike's
+ * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check).
  */
-function fakeHost({
-  offered = ["inline", "fullscreen"],
-  restarted = false,
-}: {
-  offered?: DisplayMode[];
-  restarted?: boolean;
-} = {}) {
+function fakeHost({ offered = ["inline", "fullscreen"] }: { offered?: DisplayMode[] } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
   let cancelled = false;
-  let asked = restarted;
   const toolResults = new Set<(result: ToolResult) => void>();
   const cancels = new Set<() => void>();
   const modeChanges = new Set<() => void>();
@@ -51,10 +43,8 @@ function fakeHost({
     onDisplayModeChange: (listener) => subscribe(modeChanges, listener),
     requestFullscreen: async () => {
       requested.push("fullscreen");
-      asked = true;
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
-    panelRequested: () => asked,
   };
   const deliver = (result: ToolResult) =>
     act(async () => {
@@ -88,10 +78,12 @@ function home(id: string, similar = false): Home {
   };
 }
 
-// search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes in _meta.
+// search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes and the time of
+// the search in _meta. A new result was made just now.
 function searchResult(
   homes: Home[],
   summary = "2 matches in Austin, TX, from all 2 of the city's listings.",
+  searchedAt = Date.now(),
 ): ToolResult {
   const structuredContent: Partial<SearchResult> = {
     query: "3 bed in Austin",
@@ -100,7 +92,7 @@ function searchResult(
     homes: [],
     updatedDaysAgo: null,
   };
-  return { structuredContent, _meta: { homes } };
+  return { structuredContent, _meta: { homes, searchedAt } };
 }
 
 test("every search result asks ChatGPT for the side panel as it arrives", async () => {
@@ -113,11 +105,12 @@ test("every search result asks ChatGPT for the side panel as it arrives", async 
 });
 
 test("an earlier search that ChatGPT restarts in the chat doesn't take the side panel back", async () => {
-  // It asked once already, so the side panel now belongs to a newer search (ADR 0004).
-  const { host, requested, deliver } = fakeHost({ restarted: true });
+  // A reload, or scrolling back to it, restarts the widget with its result of ten minutes ago, and the side panel now
+  // belongs to a newer search (ADR 0004).
+  const { host, requested, deliver } = fakeHost();
   render(<Widget host={host} />);
 
-  await deliver(searchResult([home("4217 Berkman Dr")]));
+  await deliver(searchResult([home("4217 Berkman Dr")], undefined, Date.now() - 10 * 60_000));
 
   expect(requested).toEqual([]);
   expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
@@ -176,7 +169,7 @@ test("a rejected call takes the side panel too, with only its message", async ()
   render(<Widget host={host} />);
 
   // A Query Check mismatch, as search_homes returns it: an error with text for the model and no structured content.
-  await deliver({ isError: true });
+  await deliver({ isError: true, _meta: { searchedAt: Date.now() } });
 
   expect(requested).toEqual(["fullscreen"]);
   const panel = screen.getByRole("region", { name: "Results panel" });

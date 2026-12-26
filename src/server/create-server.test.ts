@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
@@ -2156,4 +2156,31 @@ test.each([
   const { result } = await searchAustin(cacheDir, { ...settings, rentCast: refreshed() });
 
   expect((result.structuredContent as { updatedDaysAgo: unknown }).updatedDaysAgo).toBe(days);
+});
+
+test.each([
+  ["a search with Homes", { query: "homes for sale in Austin", criteria: { city: "Austin, TX", status: "forSale" } }],
+  ["a question for the city", { query: "homes for sale", criteria: { status: "forSale" } }],
+  [
+    "a Query Check mismatch",
+    {
+      query: "Austin under $600,000",
+      criteria: { city: "Austin, TX", status: "forSale", price: { max: 500000, priority: "must" } },
+    },
+  ],
+  ["an uncovered city", { query: "homes in Boston", criteria: { city: "Boston, MA", status: "forSale" } }],
+])("%s carries the time search_homes answered, so only a new answer takes the side panel", async (_, args) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-27T22:16:05.000Z"));
+  try {
+    const client = await connect();
+
+    const result = await client.callTool({ name: "search_homes", arguments: args });
+
+    expect((result._meta as { searchedAt?: unknown } | undefined)?.searchedAt).toBe(
+      Date.parse("2026-12-27T22:16:05.000Z"),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

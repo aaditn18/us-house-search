@@ -21,6 +21,7 @@ import {
   type Home,
   type HomeRef,
   propertyTypes,
+  type Searched,
   type SearchResult,
   type SquareFeet,
   type WidgetHomes,
@@ -446,6 +447,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     },
     async (args, ctx) => {
       const started = performance.now();
+      // On every answer, so a widget ChatGPT restarts with this answer later can tell it isn't new (ADR 0004).
+      const searched: Searched = { searchedAt: Date.now() };
       const entry: Omit<SearchLog, "durationMs"> = {
         event: "search_homes",
         outcome: "failed",
@@ -474,7 +477,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           homes: Home[] = [],
         ) => {
           Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-          const widget: WidgetHomes = { homes };
+          const widget: WidgetHomes & Searched = { homes, ...searched };
           return {
             content: [{ type: "text" as const, text }],
             structuredContent: { query, uncheckedRequests, ...result, homes: homes.map(toRef) },
@@ -497,7 +500,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         if (named && !city) {
           entry.outcome = "uncoveredCity";
           const text = `criteria.city "${named}" isn't covered: pass ${cityNames.join(" or ")}, or tell the person it isn't covered yet.`;
-          return { content: [{ type: "text" as const, text }], isError: true };
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         if (!city) {
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
@@ -524,7 +527,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           chat?.reject(search);
           entry.outcome = "mismatch";
           entry.mismatch = { field: "price", reason };
-          return { content: [{ type: "text" as const, text: disagrees }], isError: true };
+          return { content: [{ type: "text" as const, text: disagrees }], isError: true, _meta: searched };
         }
         if (mismatch && !reason && !repeated) {
           chat?.reject(search);
@@ -533,7 +536,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const reasons = orList([...mismatchReasons]);
           const fix = `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${reasons}.`;
           const text = `${message} ${fix}`;
-          return { content: [{ type: "text" as const, text }], isError: true };
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const change = chat?.last ? changeBetween(chat.last, criteria) : null;
         chat?.accept(criteria);

@@ -25,6 +25,13 @@ and HiringCafe's ChatGPT app behaves the same way.
 - The newest search never shows the inline carousel. With no **Matches**, its **Similar Homes** fill the panel.
 - An earlier search's widget drops back into the chat and shows its Homes as the inline carousel. Widgets in the chat
   can restart and lose in-memory state, so everything the carousel shows comes from its own tool result.
+- Only a new result asks: the server stamps every `search_homes` answer with the time it was made, and a widget asks
+  for the panel only while that answer is under a minute old. ChatGPT restarts a widget on a reload or when the
+  person scrolls back to it, hands it its old answer again, and gives the panel on the next reload to whichever widget
+  asked last, so a restarted earlier search that asked again kept the panel from the newest. The #50 hand check found
+  that ChatGPT offers no MCP Apps view state, and that its own widget state was lost for a chat's first search, so
+  neither can remember that a widget already asked. A call the SDK's schema rejects carries no time and stays inline;
+  ChatGPT's corrected search follows at once and takes the panel.
 - Edits made in the panel, such as removing a **Chip**, go through a widget-only tool and update the same widget in
   place, so they need no new widget. Text typed into the panel's search bar goes as a chat message, and its result
   takes the panel by this rule.
