@@ -19,6 +19,7 @@ function home(id: string, status: Status, dollars: number, listedDate: string | 
     photoUrl: null,
     mapUrl: null,
     matchReasons: [],
+    similar: false,
     ...facts,
   };
 }
@@ -37,6 +38,8 @@ type SaleFacts = Omit<Criteria, "city" | "status" | "price"> & { price?: PriceRa
 const forSale = (found: Home[], facts: SaleFacts) =>
   matchHomes(found, { city: "Austin, TX", status: "forSale", ...facts }).matches;
 const ids = (found: Home[]) => found.map(({ id }) => id);
+const forSaleSplit = (found: Home[], facts: SaleFacts) =>
+  matchHomes(found, { city: "Austin, TX", status: "forSale", ...facts });
 const austin = (rest: { status: "either" } | { status: "forSale" | "forRent"; price?: PriceRange }): Criteria => ({
   city: "Austin, TX",
   ...rest,
@@ -268,5 +271,197 @@ test("every kind of Criterion takes a wish the same way: ZIPs, property types an
   expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
     ["✓ Under $500k", "✓ Townhouse"],
     ["✓ Under $450k", "✓ Condo"],
+  ]);
+});
+
+// "Under $600k, 3+ bd, a house", for sale: three other must-haves, so a Similar Home meets at least one of them.
+const similarSearch = (() => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const sale = (id: string, dollars: number, facts: Partial<Home> = {}) => home(id, "forSale", dollars, day, facts);
+  return {
+    criteria: {
+      city: "Austin, TX",
+      status: "forSale",
+      price: { max: 600000 as Dollars, priority: "must" },
+      beds: { min: 3, priority: "must" },
+      propertyTypes: { types: ["singleFamily"], priority: "must" },
+    } satisfies Criteria,
+    homes: [
+      sale("match", 550000),
+      sale("price-5pct-over", 630000),
+      sale("price-2pct-over", 612000),
+      sale("one-bed-short", 500000, { beds: 2 }),
+      sale("townhouse", 500000, { propertyType: "townhouse" }),
+      sale("condo", 500000, { propertyType: "condo" }),
+      sale("price-20pct-over", 720000),
+      sale("price-30pct-over", 780000),
+      sale("two-misses", 630000, { beds: 2 }),
+      sale("misses-all", 640000, { beds: 1, propertyType: "condo" }),
+      home("for-rent", "forRent", 2000, day),
+    ],
+  };
+})();
+
+test("Similar Homes fill the places after the Matches: one Miss within its limit first, taking turns across kinds of miss", () => {
+  const { matches, similar } = matchHomes(similarSearch.homes, similarSearch.criteria);
+
+  expect(ids(matches)).toEqual(["match"]);
+  expect(ids(similar)).toEqual([
+    // Step 1, one miss within its limit, in turns of price, beds and type, smallest miss first within a kind.
+    "price-2pct-over",
+    "one-bed-short",
+    "townhouse",
+    "price-5pct-over",
+    // Step 2: fewest misses, then smallest summed miss. A condo isn't a house's neighbor, so it's past the limit.
+    "price-20pct-over",
+    "condo",
+    "two-misses",
+  ]);
+  // Never more than 25% over the maximum price, never fewer than half the other must-haves met, never another Status.
+  expect(similar.every(({ similar }) => similar)).toBe(true);
+  expect(matches.every(({ similar }) => !similar)).toBe(true);
+});
+
+test("Similar Homes fill only the places the Matches leave", () => {
+  expect(ids(matchHomes(similarSearch.homes, similarSearch.criteria, 3).similar)).toEqual([
+    "price-2pct-over",
+    "one-bed-short",
+  ]);
+});
+
+test("a Similar Home's card names its first met criterion and its first miss", () => {
+  const { similar } = matchHomes(similarSearch.homes, similarSearch.criteria);
+  const reasons = Object.fromEntries(similar.map(({ id, matchReasons }) => [id, matchReasons]));
+
+  expect(reasons["price-2pct-over"]).toEqual(["✓ 3+ bd", "✗ $12k over $600k"]);
+  expect(reasons["one-bed-short"]).toEqual(["✓ Under $600k", "✗ 2 bd, 3+ wanted"]);
+  expect(reasons.townhouse).toEqual(["✓ Under $600k", "✗ Townhouse, not single-family"]);
+});
+
+test("a Home missing only an unknown fact is similar, after known misses, and its gap gets no bullet", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const { matches, similar } = forSaleSplit(
+    [
+      home("unknown-beds", "forSale", 500000, day, { beds: null }),
+      home("two-beds", "forSale", 500000, day, { beds: 2 }),
+    ],
+    { price: { max: 600000 as Dollars, priority: "must" }, beds: { min: 3, priority: "must" } },
+  );
+
+  expect(ids(matches)).toEqual([]);
+  expect(ids(similar)).toEqual(["two-beds", "unknown-beds"]);
+  expect(similar.map(({ matchReasons }) => matchReasons)).toEqual([
+    ["✓ Under $600k", "✗ 2 bd, 3+ wanted"],
+    ["✓ Under $600k"],
+  ]);
+});
+
+test("a Similar Home never leaves the must-have ZIPs, and property types neighbor only as the spec lists", () => {
+  const sale = (id: string, listedDate: string, facts: Partial<Home>) => home(id, "forSale", 500000, listedDate, facts);
+  const elsewhere = { address: { line: "x", city: "Austin", state: "TX", zip: "78745" } };
+  const { similar } = forSaleSplit(
+    [
+      sale("apartment", "2026-12-20T00:00:00.000Z", { propertyType: "apartment" }),
+      sale("house", "2026-12-10T00:00:00.000Z", { propertyType: "singleFamily" }),
+      sale("condo", "2026-12-05T00:00:00.000Z", { propertyType: "condo" }),
+      sale("townhouse-elsewhere", "2026-12-25T00:00:00.000Z", { propertyType: "townhouse", ...elsewhere }),
+    ],
+    { zips: { codes: ["78704"], priority: "must" }, propertyTypes: { types: ["townhouse"], priority: "must" } },
+  );
+
+  // A house and a condo neighbor a townhouse (step 1, newest first); an apartment doesn't (step 2).
+  expect(ids(similar)).toEqual(["house", "condo", "apartment"]);
+});
+
+test("the limits a Miss stays within in step 1: baths off by 1, square feet within 10%, price within 10%", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const sale = (id: string, dollars: number, facts: Partial<Home>) => home(id, "forSale", dollars, day, facts);
+  const { similar } = forSaleSplit(
+    [
+      sale("one-bath-short", 500000, { baths: 1, squareFeet: sqft(2200) }),
+      sale("two-baths-short", 500000, { baths: 0, squareFeet: sqft(2200) }),
+      sale("size-7pct-short", 500000, { squareFeet: sqft(1850) }),
+      sale("size-12pct-short", 500000, { squareFeet: sqft(1750) }),
+      sale("price-2pct-under", 490000, { squareFeet: sqft(2200) }),
+      sale("price-4pct-under", 480000, { squareFeet: sqft(2200) }),
+      sale("price-14pct-under", 430000, { squareFeet: sqft(2200) }),
+    ],
+    {
+      price: { min: 500000 as Dollars, priority: "must" },
+      baths: { min: 2, priority: "must" },
+      squareFeet: { min: sqft(2000), priority: "must" },
+    },
+  );
+
+  // Step 1 in turns of price, baths and square feet; then step 2, smallest share of its bound first.
+  expect(ids(similar)).toEqual([
+    "price-2pct-under",
+    "one-bath-short",
+    "size-7pct-short",
+    "price-4pct-under",
+    "size-12pct-short",
+    "price-14pct-under",
+    "two-baths-short",
+  ]);
+  expect(similar.map(({ matchReasons }) => matchReasons[1])).toEqual([
+    "✗ $10k under $500k",
+    "✗ 1 ba, 2+ wanted",
+    "✗ 1,850 sq ft, 2,000+ wanted",
+    "✗ $20k under $500k",
+    "✗ 1,750 sq ft, 2,000+ wanted",
+    "✗ $70k under $500k",
+    "✗ 0 ba, 2+ wanted",
+  ]);
+});
+
+test("a studio search ranks the Homes with fewer beds first", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const rent = (id: string, beds: number, listedDate = day) => home(id, "forRent", 1800, listedDate, { beds });
+  const { similar } = matchHomes(
+    [rent("three-bed", 3, "2026-12-20T00:00:00.000Z"), rent("two-bed", 2), rent("one-bed", 1)],
+    {
+      city: "Austin, TX",
+      status: "forRent",
+      price: { max: 2000 as Dollars, priority: "must" },
+      beds: { max: 0, priority: "must" },
+    },
+  );
+
+  expect(ids(similar)).toEqual(["one-bed", "two-bed", "three-bed"]);
+});
+
+test("a wished ZIP never limits Similar Homes: only must-have ZIPs do", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const elsewhere = { beds: 2, address: { line: "x", city: "Austin", state: "TX", zip: "78745" } };
+  const { similar } = forSaleSplit([home("two-beds-elsewhere", "forSale", 500000, day, elsewhere)], {
+    zips: { codes: ["78758", "78759"], priority: "nice" },
+    beds: { min: 3, priority: "must" },
+  });
+
+  expect(ids(similar)).toEqual(["two-beds-elsewhere"]);
+});
+
+test("in step 1, Homes missing only an unknown fact wait until every known Miss within its limit is shown", () => {
+  const sale = (id: string, dollars: number, listedDate: string, squareFeet: number | null) =>
+    home(id, "forSale", dollars, listedDate, { squareFeet: squareFeet === null ? null : sqft(squareFeet) });
+  const { similar } = forSaleSplit(
+    [
+      sale("size-unknown-newer", 500000, "2026-12-20T00:00:00.000Z", null),
+      sale("size-unknown-older", 500000, "2026-12-10T00:00:00.000Z", null),
+      sale("size-5pct-short", 500000, "2026-12-01T00:00:00.000Z", 1900),
+      sale("price-2pct-over", 612000, "2026-12-01T00:00:00.000Z", 2100),
+      sale("price-4pct-over", 624000, "2026-12-01T00:00:00.000Z", 2100),
+      sale("price-8pct-over", 648000, "2026-12-01T00:00:00.000Z", 2100),
+    ],
+    { price: { max: 600000 as Dollars, priority: "must" }, squareFeet: { min: sqft(2000), priority: "must" } },
+  );
+
+  expect(ids(similar)).toEqual([
+    "price-2pct-over",
+    "size-5pct-short",
+    "price-4pct-over",
+    "price-8pct-over",
+    "size-unknown-newer",
+    "size-unknown-older",
   ]);
 });

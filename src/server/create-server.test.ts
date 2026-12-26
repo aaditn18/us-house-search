@@ -35,6 +35,10 @@ async function widgetUri(client: Client): Promise<string> {
   return String((tools[0]?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri);
 }
 
+// The Matches among the Homes shown, which come before any Similar Homes.
+const matchIds = (homes: { id: string; similar?: boolean }[]) =>
+  homes.filter(({ similar }) => !similar).map(({ id }) => id);
+
 test("search_homes gives the widget full Homes in _meta, and the model only a short reference to each Home shown", async () => {
   const client = await connect();
 
@@ -55,6 +59,7 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
     baths: 2.5,
     squareFeet: 1690,
     matchReasons: ["✓ For sale in Austin, TX"],
+    similar: false,
   });
   expect(homes.map(({ position }) => position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   const widget = (result._meta as { homes: Record<string, unknown>[] }).homes;
@@ -88,7 +93,7 @@ test("search_homes keeps only Homes meeting every bed, bath, size and property t
   });
 
   const content = result.structuredContent as { summary: string; chips: { label: string }[]; homes: { id: string }[] };
-  expect(content.homes.map(({ id }) => id)).toEqual([
+  expect(matchIds(content.homes)).toEqual([
     "1008-Brickell-Loop,-Unit-A,-Austin,-TX-78744",
     "1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704",
     "103-Cartwheel-Bnd,-Unit-51,-Austin,-TX-78738",
@@ -102,10 +107,10 @@ test("search_homes keeps only Homes meeting every bed, bath, size and property t
     "1,500+ sq ft",
     "Townhouse or condo",
   ]);
-  expect(content.summary).toBe("4 matches in Austin, TX, from all 18 of the city's listings.");
+  expect(content.summary).toBe("4 of the 18 Austin, TX homes we checked meet all your criteria. 6 similar homes:");
   // The model gets each Home's Match Reasons too: its first two met criteria, in Criteria order.
   const refs = content.homes as unknown as { matchReasons: string[] }[];
-  expect(refs.map(({ matchReasons }) => matchReasons)).toEqual(Array(4).fill(["✓ 3+ bd", "✓ 2+ ba"]));
+  expect(refs.slice(0, 4).map(({ matchReasons }) => matchReasons)).toEqual(Array(4).fill(["✓ 3+ bd", "✓ 2+ ba"]));
 });
 
 test("a nice-to-have ranks Matches without excluding any, and an Unchecked Request comes back as a Can't check chip", async () => {
@@ -133,7 +138,7 @@ test("a nice-to-have ranks Matches without excluding any, and an Unchecked Reque
     homes: { id: string; matchReasons: string[] }[];
   };
   // Of the 18 for sale, six have 3 bd at $600k or less: the two townhouses first, newest first, then the rest.
-  expect(content.homes.map(({ id }) => id)).toEqual([
+  expect(matchIds(content.homes)).toEqual([
     "1008-Brickell-Loop,-Unit-A,-Austin,-TX-78744",
     "11716-Norwegian-Wood-Dr,-Austin,-TX-78758",
     "1013-Lucinda-Williams-Dr,-Austin,-TX-78744",
@@ -196,7 +201,7 @@ test("a wish within a need ranks the Homes meeting it first and reads inside its
   };
   // Of the six real records meeting the need, the 4-bed in 78758 meets both wishes; then those meeting one, newest
   // first; then the rest.
-  expect(content.homes.map(({ id }) => id)).toEqual([
+  expect(matchIds(content.homes)).toEqual([
     "12303-Dellrey-Dr,-Austin,-TX-78758",
     "12609-Dessau-Rd,-Lot-456,-Austin,-TX-78754",
     "11716-Norwegian-Wood-Dr,-Austin,-TX-78758",
@@ -220,7 +225,8 @@ test("a wish within a need ranks the Homes meeting it first and reads inside its
     { label: "Under $700k", priority: "must" },
     { label: "3+ bd, ideally 4 bd", priority: "must" },
   ]);
-  expect(content.summary).toBe("6 matches in 78754 or 78758, from all 18 of the city's listings.");
+  // The 18 checked are the whole city's, so the line names the city though the ZIPs narrow the place.
+  expect(content.summary).toBe("6 of the 18 Austin, TX homes we checked meet all your criteria.");
 });
 
 test("every Criterion takes a wish the same way, and a wish with no need is a plain nice-to-have", async () => {
@@ -255,6 +261,86 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
   ]);
 });
 
+// The real Austin records for sale, searched with the Criteria given; complete unless total says how many there are.
+async function searchRealAustin(criteria: Record<string, unknown>, total?: number) {
+  const sale = { body: realAustin.forSale, ...(total === undefined ? {} : { total }) };
+  const client = await connect({ provider: await liveProvider(fakeRentCast({ sale, rental: { body: [] } })) });
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes for sale in Austin", criteria: { city: "Austin, TX", status: "forSale", ...criteria } },
+  });
+  return result.structuredContent as {
+    summary: string;
+    matches: number;
+    similar: number;
+    homes: { id: string; similar: boolean; matchReasons: string[] }[];
+  };
+}
+
+test("fewer than 10 Matches: Similar Homes fill the places, near misses first, and the line says how many", async () => {
+  // "A 3+ bed house under $600k": three must-haves besides city and Status, so a Similar Home meets at least one.
+  const content = await searchRealAustin({
+    price: { max: 600000, priority: "must" },
+    beds: { min: 3, priority: "must" },
+    propertyTypes: { types: ["singleFamily"], priority: "must" },
+  });
+
+  expect(content.summary).toBe("1 of the 18 Austin, TX homes we checked meets all your criteria. 9 similar homes:");
+  expect({ matches: content.matches, similar: content.similar }).toEqual({ matches: 1, similar: 9 });
+  expect(content.homes.map(({ id, similar }) => [id.split(",")[0], similar])).toEqual([
+    ["1013-Lucinda-Williams-Dr", false],
+    // Step 1, one near miss each, in turns: $24.5k over, then the townhouses, newest first.
+    ["1002-Walter-St", true],
+    ["1008-Brickell-Loop", true],
+    ["11716-Norwegian-Wood-Dr", true],
+    // Step 2: one far miss each (a condo, manufactured or multi-family home), newest first; then two misses.
+    ["103-Cartwheel-Bnd", true],
+    ["12609-Dessau-Rd", true],
+    ["12303-Dellrey-Dr", true],
+    ["12609-Dessau-Rd", true],
+    ["12609-Dessau-Rd", true],
+    ["10608-Plains-Trl", true],
+  ]);
+  // Over $750k (25% past $600k) never shows: not the $899k townhouse, not the $1.2M multi-family.
+  expect(content.homes.map(({ id }) => id)).not.toContain("1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704");
+  expect(content.homes.slice(1, 3).map(({ matchReasons }) => matchReasons)).toEqual([
+    ["✓ 3+ bd", "✗ $24.5k over $600k"],
+    ["✓ Under $600k", "✗ Townhouse, not single-family"],
+  ]);
+});
+
+test.each([
+  [
+    "no Matches",
+    { price: { max: 300000, priority: "must" }, beds: { min: 3, priority: "must" } },
+    undefined,
+    "No homes meet all your criteria. 1 similar home in 78744:",
+  ],
+  [
+    "no Matches, with only part of the city loaded",
+    { price: { max: 300000, priority: "must" }, beds: { min: 3, priority: "must" } },
+    1234,
+    "None of the 18 Austin, TX homes we checked meet all your criteria. 1 similar home:",
+  ],
+  [
+    "nothing similar either",
+    { price: { max: 200000, priority: "must" } },
+    undefined,
+    "No homes meet all your criteria.",
+  ],
+  [
+    "some Matches and nothing similar",
+    // The $405k house misses both, so it meets fewer than half and isn't similar.
+    { price: { max: 350000, priority: "must" }, propertyTypes: { types: ["townhouse"], priority: "must" } },
+    undefined,
+    "1 of the 18 Austin, TX homes we checked meets all your criteria.",
+  ],
+])("the line reads as the spec gives it with %s", async (_, facts, total, line) => {
+  const content = await searchRealAustin({ zips: { codes: ["78744"], priority: "must" }, ...facts }, total);
+
+  expect(content.summary).toBe(line);
+});
+
 test("ZIPs wished for with no ZIPs needed read inside the city chip, and the line still names the city", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
@@ -283,7 +369,7 @@ test("ZIPs wished for with no ZIPs needed read inside the city chip, and the lin
   ]);
   // Nothing outside the wished ZIPs is hidden: the 78758 townhouse just comes first.
   expect(content.homes[0]?.id).toBe("11716-Norwegian-Wood-Dr,-Austin,-TX-78758");
-  expect(content.summary).toMatch(/ matches in Austin, TX, from all 18 /);
+  expect(content.summary).toMatch(/ of the 18 Austin, TX homes we checked /);
 });
 
 test("a wish may leave open a bound its need already sets", async () => {
@@ -307,7 +393,7 @@ test("a wish may leave open a bound its need already sets", async () => {
   expect(content.chips.at(-1)?.label).toBe("1,500–2,500 sq ft, ideally 2,000+ sq ft");
 });
 
-test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
+test("with ZIPs, search_homes keeps only Homes in them, and the line counts the city's Homes it checked", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
 
@@ -320,12 +406,12 @@ test("with ZIPs, search_homes keeps only Homes in them, and the line names the Z
   });
 
   const content = result.structuredContent as { summary: string; chips: { label: string }[]; homes: { id: string }[] };
-  expect(content.homes.map(({ id }) => id)).toEqual([
+  expect(matchIds(content.homes)).toEqual([
     "1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704",
     "1006-Baylor-St,-Unit-201,-Austin,-TX-78703",
   ]);
   expect(content.chips.map(({ label }) => label).slice(0, 2)).toEqual(["Austin, TX", "78704 or 78703"]);
-  expect(content.summary).toBe("2 matches in 78704 or 78703, from all 18 of the city's listings.");
+  expect(content.summary).toBe("2 of the 18 Austin, TX homes we checked meet all your criteria. 1 similar home:");
 });
 
 test("search_homes shows only Homes for sale at or under the price, newest listed first, with chips and a count line", async () => {
@@ -349,7 +435,7 @@ test("search_homes shows only Homes for sale at or under the price, newest liste
   };
   // The applied Criteria come back, so a refinement such as "cheaper" edits them (ADR 0003).
   expect(content.criteria).toEqual({ city: "Austin, TX", status: "forSale", price: { max: 600000, priority: "must" } });
-  expect(content.homes.map(({ id }) => id)).toEqual([
+  expect(matchIds(content.homes)).toEqual([
     "7113-Lancret-Hill-Dr,-Austin,-TX-78745",
     "5309-Avenue-F,-Austin,-TX-78751",
     "1407-Manor-Rd,-Unit-12,-Austin,-TX-78722",
@@ -358,7 +444,7 @@ test("search_homes shows only Homes for sale at or under the price, newest liste
     "4217-Berkman-Dr,-Austin,-TX-78723",
     "6611-Shadywood-Dr,-Austin,-TX-78745",
   ]);
-  expect(content.summary).toBe("7 matches in Austin, TX, from all 8 of the city's listings.");
+  expect(content.summary).toBe("7 of the 8 Austin, TX homes we checked meet all your criteria. 1 similar home:");
   expect(content.chips).toEqual([
     { label: "Austin, TX", priority: "must" },
     { label: "For sale", priority: "must" },
@@ -368,7 +454,7 @@ test("search_homes shows only Homes for sale at or under the price, newest liste
   expect(rentCast.requests.map(({ url }) => url.pathname)).toEqual(["/v1/listings/sale"]);
 });
 
-test("a search with one Match says 1 match", async () => {
+test("a search with one Match says it meets all the criteria", async () => {
   const client = await connect();
 
   const result = await client.callTool({
@@ -380,7 +466,7 @@ test("a search with one Match says 1 match", async () => {
   });
 
   expect((result.structuredContent as { summary: string }).summary).toBe(
-    "1 match in Austin, TX, from all 2 of the city's listings.",
+    "1 of the 2 Austin, TX homes we checked meets all your criteria. 1 similar home:",
   );
 });
 
@@ -455,7 +541,7 @@ test("a minimum of 0 beds or baths filters on nothing, so a Home whose count is 
   });
 
   const content = result.structuredContent as { chips: { label: string }[]; homes: { id: string }[] };
-  expect(content.homes.map(({ id }) => id)).toEqual(["4217-Berkman-Dr,-Austin,-TX-78723"]);
+  expect(matchIds(content.homes)).toEqual(["4217-Berkman-Dr,-Austin,-TX-78723"]);
   expect(content.chips.map(({ label }) => label)).toEqual(["Austin, TX", "For sale or rent"]);
 });
 
@@ -643,7 +729,9 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
 
 test("a city with only its sale Snapshot cached is shown as only part of the city's listings", async () => {
   const cacheDir = await emptyCacheDir();
-  const filler = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: fakeRentCast().fetch });
+  // The 18 real sale records: 16 with a fact on record match, more than the 10 places, so the line counts them.
+  const fetch = fakeRentCast({ sale: { body: realAustin.forSale } }).fetch;
+  const filler = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch });
   await filler.snapshot("Austin, TX", "sale");
   const client = await connect({ provider: createRentCastProvider({ cacheDir, apiKey: undefined, live: false }) });
 
@@ -653,7 +741,7 @@ test("a city with only its sale Snapshot cached is shown as only part of the cit
   });
 
   expect(result.structuredContent).toMatchObject({
-    summary: "8 matches in Austin, TX, from 8 of the city's listings (only part of them is loaded).",
+    summary: "16 matches in Austin, TX, from 18 of the city's listings (only part of them is loaded).",
   });
 });
 
@@ -739,6 +827,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     photoUrl: null,
     mapUrl: null,
     matchReasons: ["✓ For rent in Austin, TX"],
+    similar: false,
   });
   expect(homes).toContainEqual({
     id: "2013-Arborside-Dr,-Austin,-TX-78754",
@@ -754,6 +843,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     photoUrl: null,
     mapUrl: null,
     matchReasons: ["✓ For rent in Austin, TX"],
+    similar: false,
   });
 });
 
@@ -1083,6 +1173,7 @@ test("each search_homes call is logged with counts and timing, never with the re
       requestsUsed: 2,
       homes: 10,
       matches: 10,
+      similar: 0,
       ids: { user: false, conversation: false },
       metaKeys: [],
       skipped: 0,
@@ -1140,7 +1231,12 @@ async function austinFilledOnDay0() {
 
 async function searchAustin(
   cacheDir: string,
-  settings: { day: number; live?: boolean; rentCast?: Pick<ReturnType<typeof fakeRentCast>, "fetch" | "requests"> },
+  settings: {
+    day: number;
+    live?: boolean;
+    rentCast?: Pick<ReturnType<typeof fakeRentCast>, "fetch" | "requests">;
+    criteria?: Record<string, unknown>;
+  },
 ) {
   const rentCast = settings.rentCast ?? fakeRentCast();
   const logged: LogEntry[] = [];
@@ -1151,7 +1247,13 @@ async function searchAustin(
     fetch: rentCast.fetch,
     now: onDay(settings.day),
   });
-  const result = await (await connect({ provider, logged })).callTool(austin);
+  const search = settings.criteria
+    ? {
+        ...austin,
+        arguments: { ...austin.arguments, criteria: { ...austin.arguments.criteria, ...settings.criteria } },
+      }
+    : austin;
+  const result = await (await connect({ provider, logged })).callTool(search);
   return {
     result,
     logged,
@@ -1186,11 +1288,11 @@ test("an expired Snapshot is refreshed when live fetching is on, and the refresh
   const nextDay = await searchAustin(cacheDir, { day: 16, live: false });
 
   expect(requests).toHaveLength(2);
-  expect(summary).toBe("3 matches in Austin, TX, from all 3 of the city's listings.");
+  expect(summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
   expect(logged[0]).toMatchObject({ outcome: "results", source: "live", ageDays: 0 });
   // The next day, with live fetching off, the cache holds the refreshed Snapshot, a day old.
   expect(nextDay.requests).toEqual([]);
-  expect(nextDay.summary).toBe("3 matches in Austin, TX, from all 3 of the city's listings.");
+  expect(nextDay.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
   expect(nextDay.logged[0]).toMatchObject({ source: "cache", ageDays: 1 });
 });
 
@@ -1268,7 +1370,22 @@ test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot
   });
   // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
   expect(agedOut.requests).toHaveLength(2);
-  expect(agedOut.summary).toBe("3 matches in Austin, TX, from all 3 of the city's listings.");
+  expect(agedOut.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
+});
+
+test("with old prices and Similar Homes, the line gives the age before the Similar Homes it introduces", async () => {
+  const cacheDir = await austinFilledOnDay0();
+  const unreachable = { requests: [], fetch: () => Promise.reject(new TypeError("fetch failed")) };
+
+  const { summary } = await searchAustin(cacheDir, {
+    day: 20,
+    rentCast: unreachable,
+    criteria: { status: "forSale", price: { max: 600000, priority: "must" } },
+  });
+
+  expect(summary).toBe(
+    "7 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 20 days ago: live data is unavailable. 1 similar home:",
+  );
 });
 
 test.each([
