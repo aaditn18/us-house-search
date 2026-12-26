@@ -2,10 +2,13 @@ import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
   type Bounds,
+  type Change,
   type Criteria,
+  changeBetween,
   chipsFor,
   orList,
   type Priority,
@@ -32,6 +35,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import type { ChatMemory } from "./chat-memory.ts";
 
 // How many Homes one result shows; the side panel's "Show more" is roadmap #5 (FOLLOWUPS row 19).
 const SHOWN = 10;
@@ -218,10 +222,33 @@ function toRef(home: Home, index: number): HomeRef {
   return { position: index + 1, status, id, address: line, price, beds, baths, squareFeet, matchReasons };
 }
 
-// ChatGPT's anonymized ids, as OpenAI's Apps SDK reference names them; feature 4's per-chat memory will key on both.
+// ChatGPT's anonymized ids, as OpenAI's Apps SDK reference names them, which the per-chat memory keys on.
+function idsOf(meta: Record<string, unknown> | undefined): { user: string | null; conversation: string | null } {
+  const text = (key: string) => {
+    const value = meta?.[key];
+    return typeof value === "string" && value !== "" ? value : null;
+  };
+  return { user: text("openai/subject"), conversation: text("openai/session") };
+}
+
+// Whether each id arrived, never its value.
 function idsSent(meta: Record<string, unknown> | undefined): SearchLog["ids"] {
-  const present = (key: string) => typeof meta?.[key] === "string" && meta[key] !== "";
-  return { user: present("openai/subject"), conversation: present("openai/session") };
+  const { user, conversation } = idsOf(meta);
+  return { user: user !== null, conversation: conversation !== null };
+}
+
+// The change from the chat's last search, for the tool text: nothing when the chat has no last search.
+function changeWords(change: Change | null): string {
+  if (!change) return "";
+  const { added, removed, changed } = change;
+  const parts = [
+    ...changed.map(({ from, to }) => `${from} → ${to}`),
+    ...added.map((words) => `added ${words}`),
+    ...removed.map((words) => `removed ${words}`),
+  ];
+  return parts.length === 0
+    ? " Same criteria as the last search."
+    : ` Changed since the last search: ${parts.join("; ")}.`;
 }
 
 type Coverage = { checked: number; listings: number; allLoaded: boolean; complete: boolean };
@@ -248,6 +275,8 @@ export type ServerInputs = {
   log: (entry: SearchLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
+  /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
+  memory: ChatMemory;
 };
 
 /** How a search_homes call ended. */
@@ -281,6 +310,11 @@ export type SearchLog = {
    * applies: never the request or any number, so the query check's misses can be studied without exposing a search.
    */
   mismatch?: { field?: Mismatch["field"]; reason?: MismatchReason };
+  /**
+   * Whether the chat had searched before, within the memory's lifetime, when ChatGPT sent both ids: it shows the
+   * conversation id stays the same within a chat and differs between chats. Nothing the memory holds is logged.
+   */
+  chatKnown?: boolean;
   /** Why a Snapshot couldn't be fetched or refreshed, such as "Austin, TX sale: RentCast answered 503." */
   errors?: string[];
   durationMs: number;
@@ -290,7 +324,7 @@ const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missi
 const orNull = (found: Snapshot | NoSnapshot) => (isSnapshot(found) ? found : null);
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export function createServer({ provider, widgetHtml, log, maps }: ServerInputs): McpServer {
+export function createServer({ provider, widgetHtml, log, maps, memory }: ServerInputs): McpServer {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
   const csp = { resourceDomains: maps ? [maps.origin] : [] };
@@ -320,7 +354,10 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
       title: "Search homes",
       description: [
         "Find US homes matching what the person asks for. Turn their request into criteria and uncheckedRequests, and",
-        "pass the criteria and uncheckedRequests every time, even when they only refine the last search. Status is",
+        "pass the criteria and uncheckedRequests every time, even when they only refine the last search: a refinement",
+        "('drop the condos', 'make the garage a must') resends the last criteria with only that change. For 'cheaper',",
+        "resend the last criteria with price.max set to the last result's cheaperMax for that Status. Each result says",
+        "what changed since the chat's last search: say it in your reply, such as 'max price $600k → $540k'. Status is",
         "either unless the words say for sale or for rent; a price needs one Status ('$2,500 a month' means for rent).",
         "Beds, baths and squareFeet are ranges, read as the person says them: a bare number is exact ('1 bed' is",
         "beds.min 1 and beds.max 1); 'at least', 'or more' or '3+' sets only min; 'up to' or 'at most' sets only max;",
@@ -393,6 +430,8 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         skipped: 0,
         skippedFields: [],
       };
+      const chat = memory.chat(idsOf(ctx.mcpReq._meta));
+      if (chat) entry.chatKnown = chat.known;
       try {
         const { query } = args;
         const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
@@ -414,7 +453,15 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
             _meta: widget,
           };
         };
-        const nothing = { chips: [], matches: 0, checked: 0, sample: false, staleDays: null };
+        const nothing = {
+          chips: [],
+          matches: 0,
+          checked: 0,
+          sample: false,
+          staleDays: null,
+          change: null,
+          cheaperMax: {},
+        };
 
         if (named && !city) {
           entry.outcome = "uncoveredCity";
@@ -426,6 +473,9 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
+        // An exact repeat of a search this chat had rejected is accepted, so no search is rejected twice.
+        const search = [query, criteria, args.mismatchReason ?? null];
+        const repeated = chat?.rejectedBefore(search) ?? false;
         // The query check: the Criteria must agree with the prices and bed counts the request states, unless ChatGPT
         // says why they differ on purpose. With a reason it still runs, only so the log can say which field differed.
         const mismatch = checkQuery(query, criteria);
@@ -435,12 +485,14 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         }
         // A reason explains a price ChatGPT worked out, or one the person dropped; it never stands in for the price.
         const disagrees = reason ? reasonDisagrees(reason, criteria) : null;
-        if (reason && disagrees) {
+        if (reason && disagrees && !repeated) {
+          chat?.reject(search);
           entry.outcome = "mismatch";
           entry.mismatch = { field: "price", reason };
           return { content: [{ type: "text" as const, text: disagrees }], isError: true };
         }
-        if (mismatch && !reason) {
+        if (mismatch && !reason && !repeated) {
+          chat?.reject(search);
           entry.outcome = "mismatch";
           const { field, message } = mismatch;
           const reasons = orList([...mismatchReasons]);
@@ -448,6 +500,8 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           const text = `${message} ${fix}`;
           return { content: [{ type: "text" as const, text }], isError: true };
         }
+        const change = chat?.last ? changeBetween(chat.last, criteria) : null;
+        chat?.accept(criteria);
         // Only the Snapshots the Status needs, so a search for sale never spends a request on rentals.
         const kinds = kindsFor[criteria.status];
         const found = await Promise.all(kinds.map((kind) => provider.snapshot(city, kind)));
@@ -462,7 +516,7 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
-          return reply(unavailable ? "unavailable" : "notCached", { city, criteria, summary, ...nothing });
+          return reply(unavailable ? "unavailable" : "notCached", { city, criteria, summary, ...nothing, change });
         }
 
         const parsed = homesFromRentCast({ forSale: sale?.listings ?? [], forRent: rental?.listings ?? [] });
@@ -500,9 +554,12 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
           checked: coverage.checked,
           sample: !coverage.complete,
           staleDays,
+          change,
+          cheaperMax: cheaperMax(shown),
         };
         const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
-        return reply("results", result, `${summary}${unchecked} ${CARDS_SHOW_THE_HOMES}`, shown);
+        const text = `${summary}${unchecked}${changeWords(change)} ${CARDS_SHOW_THE_HOMES}`;
+        return reply("results", result, text, shown);
       } finally {
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });

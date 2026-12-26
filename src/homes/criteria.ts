@@ -45,6 +45,8 @@ export type Chip = { label: string; priority: Priority | "unchecked" };
 
 /** One Criterion of a search: its words and priority, the check matching runs, and how a Match Reason names it. */
 export type Criterion = {
+  /** The part of the Criteria it comes from. */
+  field: keyof Criteria;
   label: string;
   priority: Priority;
   /** Whether a Home meets it. A fact the Home doesn't have on record never meets it. */
@@ -69,16 +71,18 @@ export const statusLabels: Record<StatusCriterion, string> = {
 export function criteriaOf(criteria: Criteria): Criterion[] {
   const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
   const inZips = ({ codes }: { codes: string[] }, priority: Priority): Criterion => ({
+    field: "zips",
     label: orList(codes),
     priority,
     reason: null,
     meets: (home) => codes.includes(home.address.zip),
   });
-  const inCity: Criterion = { label: city, priority: "must", reason: null, meets: () => true };
+  const inCity: Criterion = { field: "city", label: city, priority: "must", reason: null, meets: () => true };
   // ZIPs wished for with no ZIPs needed lie within the city, so they are the city's wish ("ideally the Domain").
   const list: Criterion[] = [zips?.priority === "nice" ? { ...inCity, wish: inZips(zips, "nice") } : inCity];
   if (zips?.priority === "must") list.push(wishful(zips, inZips));
   list.push({
+    field: "status",
     label: statusLabels[status],
     priority: "must",
     reason: null,
@@ -87,6 +91,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (price)
     list.push(
       rangeCriterion(
+        "price",
         price,
         (bounds) => priceLabel(status, bounds),
         (home) => home.price.dollars,
@@ -95,6 +100,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (beds)
     list.push(
       rangeCriterion(
+        "beds",
         beds,
         (bounds) => rangeLabel(bounds, "bd"),
         (home) => home.beds,
@@ -103,6 +109,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (baths)
     list.push(
       rangeCriterion(
+        "baths",
         baths,
         (bounds) => rangeLabel(bounds, "ba"),
         (home) => home.baths,
@@ -111,6 +118,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (squareFeet) {
     list.push(
       rangeCriterion(
+        "squareFeet",
         squareFeet,
         (bounds) => rangeLabel(bounds, "sq ft"),
         (home) => home.squareFeet,
@@ -120,6 +128,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (propertyTypes) {
     list.push(
       wishful(propertyTypes, ({ types }, priority) => ({
+        field: "propertyTypes",
         label: capitalized(orList(types.map((type) => typeNames[type]))),
         priority,
         // Only a Home of a known type meets it, so the fallback never shows.
@@ -134,12 +143,44 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
 /** The chips for a search's Criteria, in the order the card shows them. A wish reads inside its need's chip. */
 export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
   return [
-    ...criteriaOf(criteria).map(({ label, priority, wish }) => {
-      const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
-      return { label: priority === "nice" ? `Nice: ${words}` : words, priority };
-    }),
+    ...criteriaOf(criteria).map(({ label, priority, wish }) => ({ label: chipLabel(label, priority, wish), priority })),
     ...uncheckedRequests.map((request) => ({ label: `Can't check: ${request}`, priority: "unchecked" as const })),
   ];
+}
+
+/**
+ * What changed from one search's Criteria to the next, in the chips' words: "Under $600k" to "Under $540k", a
+ * priority change such as "2+ bd" to "Nice: 2+ bd", an added "2+ ba" or a removed "Condo".
+ */
+export type Change = { added: string[]; removed: string[]; changed: { from: string; to: string }[] };
+
+/** The change from the previous Criteria to these, each fact paired with its own. */
+export function changeBetween(previous: Criteria, criteria: Criteria): Change {
+  const [before, after] = [wordsByField(previous), wordsByField(criteria)];
+  const change: Change = { added: [], removed: [], changed: [] };
+  for (const [field, to] of after) {
+    const from = before.get(field);
+    if (from === undefined) change.added.push(to);
+    else if (from !== to) change.changed.push({ from, to });
+  }
+  for (const [field, from] of before) if (!after.has(field)) change.removed.push(from);
+  return change;
+}
+
+// Each fact's chip words. A ZIP wished for with no ZIP needed shares the city's chip, so it is split back out here.
+function wordsByField(criteria: Criteria): Map<Criterion["field"], string> {
+  const words = new Map<Criterion["field"], string>();
+  for (const { field, label, priority, wish } of criteriaOf(criteria)) {
+    const own = wish?.field === field ? wish : undefined;
+    words.set(field, chipLabel(label, priority, own));
+    if (wish && !own) words.set(wish.field, chipLabel(wish.label, wish.priority));
+  }
+  return words;
+}
+
+function chipLabel(label: string, priority: Priority, wish?: Criterion): string {
+  const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
+  return priority === "nice" ? `Nice: ${words}` : words;
 }
 
 // The one rule for every kind of Criterion: the wish is built the same way as its need, from ideally, as a
@@ -151,6 +192,7 @@ function wishful<V>(value: Wishful<V>, make: (value: V, priority: Priority) => C
 
 // A range Criterion over one of a Home's facts, with its wish; a Home without the fact on record never meets it.
 function rangeCriterion<T extends number>(
+  field: Criterion["field"],
   range: Range<T>,
   labelOf: (bounds: Bounds<T>) => string,
   fact: (home: Home) => T | null,
@@ -158,6 +200,7 @@ function rangeCriterion<T extends number>(
   return wishful(range, ({ min, max }, priority) => {
     const label = labelOf({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) });
     return {
+      field,
       label,
       priority,
       reason: () => label,

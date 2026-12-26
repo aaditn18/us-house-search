@@ -65,7 +65,18 @@ function result(
     summary,
     homes: refs,
   };
-  return { result: { ...searched, matches: homes.length, checked: 2, sample: false, staleDays: null }, homes };
+  return {
+    result: {
+      ...searched,
+      matches: homes.length,
+      checked: 2,
+      sample: false,
+      staleDays: null,
+      change: null,
+      cheaperMax: {},
+    },
+    homes,
+  };
 }
 
 function card(addressText: string) {
