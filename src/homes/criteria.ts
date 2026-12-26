@@ -316,7 +316,8 @@ export function titleFor(criteria: Criteria): string {
   const must = <V extends { priority: Priority }>(value: V | undefined) => (value?.priority === "must" ? value : null);
   const sized = (range: Range | undefined, unit: string) => {
     const need = must(range);
-    return need ? [rangeLabel(need, unit)] : [];
+    // Lower case inside the sentence; the title's first word is capitalized at the end.
+    return need ? [lowercased(rangeLabel(need, unit))] : [];
   };
   const sizes = [...sized(beds, "bed"), ...sized(baths, "bath"), ...sized(squareFeet, "sq ft")];
   const lead = sizes.length > 0 ? `${sizes.join(", ")} ` : "";

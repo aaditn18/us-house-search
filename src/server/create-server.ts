@@ -265,12 +265,17 @@ const staleNotice = (staleDays: number | null) =>
  * The note under the Results Panel's grid, such as "From 1,000 of Austin's 9,612 listings.": the part of the count
  * line beyond the count, now that the count sits beside the title (roadmap #15).
  */
-function coverageNote(city: CoveredCity, { checked, listings, complete }: Coverage, staleDays: number | null): string {
-  const name = city.split(",")[0];
-  const from = complete
-    ? `From all ${count.format(checked)} of ${name}'s listings.`
-    : `From ${count.format(checked)} of ${name}'s ${count.format(listings)} listings.`;
-  return `${from}${staleNotice(staleDays)}`;
+function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number | null): string {
+  const from = coveredFrom(coverage, `${city.split(",")[0]}'s`);
+  return `${from.charAt(0).toUpperCase()}${from.slice(1)}.${staleNotice(staleDays)}`;
+}
+
+// "from all 18 of the city's listings", or "from 1,000 of Austin's 9,612 listings" for a Sample: one wording for the
+// model's count line and the panel's note, so the two never describe a search differently.
+function coveredFrom({ checked, listings, complete }: Coverage, owner: string): string {
+  return complete
+    ? `from all ${count.format(checked)} of ${owner} listings`
+    : `from ${count.format(checked)} of ${owner} ${count.format(listings)} listings`;
 }
 
 /** The line above the cards, which the model also gets, such as "37 matches in Austin, TX, from 1,000 of …". */
@@ -294,10 +299,7 @@ function countLine(
     return `${count.format(matches)} of the ${checked} ${city} homes we checked ${meet} all your criteria.${stale}${fill("")}`;
   }
   const found = `${count.format(matches)} matches in ${place}`;
-  const from = coverage.complete
-    ? `from all ${checked} of the city's listings`
-    : `from ${checked} of the city's ${count.format(coverage.listings)} listings`;
-  return `${found}, ${from}.${stale}`;
+  return `${found}, ${coveredFrom(coverage, "the city's")}.${stale}`;
 }
 
 export type ServerInputs = {

@@ -782,6 +782,11 @@ test.each([
     "Up to 1 bath, 500–900 sq ft homes for rent in Austin, TX at $1,500–$2,500/mo",
   ],
   [
+    "a maximum after the first size, in lower case mid-sentence",
+    { status: "forSale", beds: { min: 3, priority: "must" }, baths: { max: 2, priority: "must" } },
+    "3+ bed, up to 2 bath homes for sale in Austin, TX",
+  ],
+  [
     "single-family homes or land",
     { status: "forSale", propertyTypes: { types: ["singleFamily", "land"], priority: "must" } },
     "Single-family homes or land for sale in Austin, TX",

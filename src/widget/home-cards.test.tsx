@@ -314,7 +314,7 @@ test.each([
 test("the Results Panel's note under the grid says how much of the city was checked and how old the data is", () => {
   render(<HomeCards {...inPanel([forSale, forRent], { updatedDaysAgo: 3 })} />);
 
-  const note = screen.getByText("From 1,000 of Austin's 9,612 listings. Updated 3 days ago");
+  const note = screen.getByText("From 1,000 of Austin's 9,612 listings. Updated 3 days ago.");
   expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(note)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );

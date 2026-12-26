@@ -86,11 +86,12 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
     );
   }
   // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
-  const note = [result.note, updated].filter((part) => part !== null).join(" ");
+  const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
   return (
     <ResultsPanel>
       <header className="heading">
-        <h2 className="title">{result.title}</h2>
+        {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
+        {result.title && <h2 className="title">{result.title}</h2>}
         <p className="count">{countOf(result)}</p>
       </header>
       {chips}
