@@ -77,11 +77,12 @@ request). The covered cities are Austin, TX and San Francisco, CA.
    Keep the same domain between runs: ChatGPT derives the widget's sandbox origin from the exact MCP URL.
 3. In ChatGPT, turn on developer mode, then add a custom MCP server with the URL `https://<your-static-domain>/mcp`
    (with the `/mcp` path and no trailing slash).
-4. Ask ChatGPT for homes, for example "Find me a 3 bed in Austin under $600k". The answer shows the app's cards.
+4. Ask ChatGPT for homes, for example "homes for sale in Austin under $600k". The answer shows the app's cards.
 5. After changing the tool's name, description or inputs, refresh the server in ChatGPT's settings so it re-reads them.
 
 With both map settings, each card shows a map of the Home's location, fetched once from Geoapify and kept in
 `CACHE_DIR/geoapify`; without them, or when a map fails to load, the card shows the street address.
 
-The Homes are real RentCast listings from the cache: the 10 most recently seen in the city you name. No other
-filters are applied yet.
+The Homes are real RentCast listings from the cache that match the city, the Status (for sale, for rent or either)
+and the price you ask for, newest listed first, at most 10. Chips above the cards show the filters applied, and the
+line under them counts the matches and how many of the city's listings were checked.

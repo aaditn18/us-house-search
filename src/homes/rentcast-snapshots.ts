@@ -13,7 +13,15 @@ export type Source = "cache" | "live" | "stale";
  * The cached Listings from one provider search of one city (GLOSSARY.md: Snapshot), with its age in whole days.
  * A stale Snapshot carries why it couldn't be refreshed, when a request was tried and failed or was refused.
  */
-export type Snapshot = { listings: unknown; complete: boolean; source: Source; ageDays: number; error?: string };
+export type Snapshot = {
+  listings: unknown;
+  /** How many Listings RentCast says the search matches, from its X-Total-Count header. */
+  total: number;
+  complete: boolean;
+  source: Source;
+  ageDays: number;
+  error?: string;
+};
 
 /** Why there is no Snapshot: none is cached and live fetching is off, or a request failed or was refused. */
 export type NoSnapshot = { missing: "notCached" | "unavailable"; error?: string };
@@ -179,5 +187,5 @@ async function readSaved(file: string): Promise<SavedResponse | null> {
 }
 
 function toSnapshot(saved: SavedResponse, source: Source, ageDays: number): Snapshot {
-  return { listings: saved.body, complete: saved.total <= LIMIT, source, ageDays };
+  return { listings: saved.body, total: saved.total, complete: saved.total <= LIMIT, source, ageDays };
 }

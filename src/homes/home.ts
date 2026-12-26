@@ -1,3 +1,5 @@
+import type { Chip, Criteria } from "./criteria.ts";
+
 /** Where a Home stands on the market (GLOSSARY.md: Status); sold and off-market arrive with roadmap #9. */
 export type Status = "forSale" | "forRent";
 
@@ -39,16 +41,43 @@ export type Home = {
 };
 
 /**
+ * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without
+ * the data to re-list or map the Homes the cards already show.
+ */
+export type HomeRef = {
+  /** Where the Home sits among those shown, from 1. */
+  position: number;
+  status: Status;
+  id: HomeId;
+  /** The address on one line, such as "4217 Berkman Dr, Austin, TX 78723". */
+  address: string;
+  price: Home["price"];
+  beds: number | null;
+  baths: number | null;
+  squareFeet: SquareFeet | null;
+  matchReasons: string[];
+};
+
+/** What search_homes gives only the widget, in the result's _meta: the full Homes it shows. */
+export type WidgetHomes = { homes: Home[] };
+
+/**
  * What search_homes returns as structured content, and what the widget renders. The summary is the line the model
- * also gets, such as "10 of 987 Homes in Austin, TX, newest first", so the widget and the chat say the same thing.
+ * also gets, such as "37 matches in Austin, TX, from 1,000 of the city's 9,612 listings.", so both say the same thing.
  */
 export type SearchResult = {
   query: string;
   city: string | null;
+  /** The Criteria applied, which a refinement edits (ADR 0003), or null when no covered city was named. */
+  criteria: Criteria | null;
+  /** The Criteria as the card's chips show them. */
+  chips: Chip[];
   summary: string;
-  homes: Home[];
-  /** How many Homes the shown ones were picked from. */
-  drawnFrom: number;
+  homes: HomeRef[];
+  /** Every Match, of which homes are the first shown. */
+  matches: number;
+  /** How many of the city's Homes were checked. */
+  checked: number;
   /** Whether those are only part of the city's Listings (GLOSSARY.md: Sample). */
   sample: boolean;
   /** The age in days of prices served past their expiry, or null when they are fresh. */

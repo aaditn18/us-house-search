@@ -1,11 +1,11 @@
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { SearchResult } from "../homes/home.ts";
+import type { Home, SearchResult, WidgetHomes } from "../homes/home.ts";
 import { HomeCards } from "./home-cards.tsx";
 import { css } from "./styles.ts";
 
-type View = { kind: "searching" } | { kind: "failed" } | { kind: "results"; result: SearchResult };
+type View = { kind: "searching" } | { kind: "failed" } | { kind: "results"; result: SearchResult; homes: Home[] };
 
 /** Connects to ChatGPT through the MCP Apps bridge (ADR 0001) and renders each search_homes result. */
 function Widget() {
@@ -14,10 +14,13 @@ function Widget() {
     appInfo: { name: "us-house-search", version: "0.0.0" },
     capabilities: {},
     onAppCreated: (app) => {
-      app.addEventListener("toolresult", ({ isError, structuredContent }) => {
-        // Our own server built this content from a parsed SearchResult, so it needs no second parse here.
-        if (isError || !structuredContent) setView({ kind: "failed" });
-        else setView({ kind: "results", result: structuredContent as SearchResult });
+      app.addEventListener("toolresult", ({ isError, structuredContent, _meta }) => {
+        // Our own server built both parts from parsed values, so they need no second parse here. The full Homes
+        // come in _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
+        const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
+        if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
+        if (isError || !structuredContent || !homes) setView({ kind: "failed" });
+        else setView({ kind: "results", result: structuredContent as SearchResult, homes });
       });
       app.addEventListener("toolcancelled", () => setView({ kind: "failed" }));
     },
@@ -36,7 +39,7 @@ function Widget() {
       ) : view.kind === "searching" ? (
         <p>Searching homes…</p>
       ) : (
-        <HomeCards result={view.result} />
+        <HomeCards result={view.result} homes={view.homes} />
       )}
     </>
   );

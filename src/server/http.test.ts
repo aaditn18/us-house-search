@@ -98,7 +98,7 @@ test("an MCP client over Streamable HTTP can call search_homes at /mcp", async (
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "homes in Austin", city: "Austin, TX" },
+    arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "either" } },
   });
   await client.close();
 
@@ -188,7 +188,10 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
 
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
-  await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+  await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+  });
   await client.close();
 
   expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
@@ -198,7 +201,10 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
 async function searchAustin(base: string) {
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
-  await client.callTool({ name: "search_homes", arguments: { query: "homes", city: "Austin, TX" } });
+  await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "either" } },
+  });
   await client.close();
 }
 
