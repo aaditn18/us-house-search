@@ -51,7 +51,9 @@ const criteriaInput = z
       .min(1)
       .max(10, "criteria.zips takes at most 10 ZIPs")
       .optional()
-      .describe("5-digit ZIP codes the person named; a Home in any of them qualifies."),
+      .describe(
+        "5-digit ZIP codes the person named, or that cover a neighborhood or area they named; a Home in any qualifies.",
+      ),
     status: z
       .enum(["forSale", "forRent", "either"])
       .describe("forSale or forRent when the words say so, otherwise either."),
@@ -219,9 +221,14 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         "Find US homes matching what the person asks for. Turn their request into criteria and pass them every time,",
         "even when they only refine the last search. Status is either unless the words say for sale or for rent; a",
         "price needs one Status ('$2,500 a month' means for rent). Beds, baths and squareFeet are ranges: '3 bed' is",
-        "beds.min 3, 'under 2,000 sq ft' is squareFeet.max 2000, 'exactly 2 baths' is min and max 2. propertyTypes",
-        "lists the types the person accepts ('house' is singleFamily); include land only when they ask for land or a",
-        "lot. zips are the 5-digit ZIP codes they name. Only",
+        "beds.min 3, not exactly 3; 'over 1,500 sq ft' is squareFeet.min 1500; min and max are equal only when the",
+        "person says exactly. propertyTypes lists the types the person accepts ('house' is singleFamily); include land",
+        "only when they ask for land or a lot. zips are 5-digit ZIP codes.",
+        "Translate vague or undefined words into criteria the app can filter on, by your own judgment: a neighborhood",
+        "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words become",
+        "ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show what",
+        "you chose, so say in your reply how you read such words. Leave out what no criterion can express, and never",
+        "translate words about who lives somewhere (families, ages, religion, race and the like) into criteria. Only",
         `${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it out`,
         "when they name none, and tell them when they ask for another city that it isn't covered yet.",
       ].join(" "),

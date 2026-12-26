@@ -609,6 +609,13 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   expect(tools.map((tool) => tool.name)).toEqual(["search_homes"]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
+  // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
+  expect(tools[0]?.description).toContain(
+    "Translate vague or undefined words into criteria the app can filter on, by your own judgment",
+  );
+  expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
+  expect(tools[0]?.description).toContain("never translate words about who lives somewhere");
+  expect(tools[0]?.description).toContain("'3 bed' is beds.min 3, not exactly 3");
   expect(tools[0]?.inputSchema.properties?.criteria).toMatchObject({
     type: "object",
     properties: { city: { type: "string" }, status: { enum: ["forSale", "forRent", "either"] } },
