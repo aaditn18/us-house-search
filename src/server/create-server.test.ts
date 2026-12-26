@@ -1006,8 +1006,8 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   // Every search has one Status: the person's words, then the price against $25,000, then for sale (ADR 0005).
   expect(tools[0]?.description).toContain(
     "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' " +
-      "mean forRent; 'buy' or 'for sale' mean forSale), otherwise the price ($25,000 or more is forSale, less is " +
-      "forRent), otherwise forSale.",
+      "mean forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price ($25,000 or " +
+      "more is forSale, less is forRent), otherwise forSale.",
   );
   expect(await widgetUri(client)).toMatch(/^ui:\/\/widget\/home-cards-[0-9a-f]{12}\.html$/);
 });
@@ -1033,8 +1033,8 @@ test.each([
     "Status either",
     { status: "either" },
     "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' " +
-      "mean forRent; 'buy' or 'for sale' mean forSale), otherwise the price ($25,000 or more is forSale, less is " +
-      "forRent), otherwise forSale.",
+      "mean forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price ($25,000 or " +
+      "more is forSale, less is forRent), otherwise forSale.",
   ],
   [
     "a minimum price above the maximum",
@@ -1740,7 +1740,7 @@ test("homes under $600,000 sent as for rent are rejected, telling ChatGPT the se
   expect(result.content).toEqual([
     {
       type: "text",
-      text: "criteria.status is forRent, but criteria.price has a bound of $600,000: a price of $25,000 or more is for sale. Correct criteria.status, or resend the same criteria with a mismatchReason: income, monthlyPayment, otherCost, limitRemoved, approximate or other.",
+      text: "criteria.status is forRent, but criteria.price has a bound of $600,000: a price of $25,000 or more is for sale. Correct criteria.status, or, if the person's words say otherwise, resend the same criteria with mismatchReason other.",
     },
   ]);
   expect(rentCast.requests).toEqual([]);

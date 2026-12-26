@@ -56,8 +56,8 @@ const replyRule = (headline: Headline) =>
 // How ChatGPT picks the one Status of a search (ADR 0005); the query check rejects a price that contradicts it.
 const statusOrder =
   "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' mean " +
-  `forRent; 'buy' or 'for sale' mean forSale), otherwise the price ($${count.format(SALE_PRICE_FROM)} or more is ` +
-  "forSale, less is forRent), otherwise forSale.";
+  "forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price " +
+  `($${count.format(SALE_PRICE_FROM)} or more is forSale, less is forRent), otherwise forSale.`;
 
 const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
 
@@ -526,8 +526,11 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           chat?.reject(search);
           entry.outcome = "mismatch";
           const { field, message } = mismatch;
-          const reasons = orList([...mismatchReasons]);
-          const fix = `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${reasons}.`;
+          // A Status that contradicts its price is only on purpose when the person said so (ADR 0005).
+          const fix =
+            field === "status"
+              ? "Correct criteria.status, or, if the person's words say otherwise, resend the same criteria with mismatchReason other."
+              : `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${orList([...mismatchReasons])}.`;
           const text = `${message} ${fix}`;
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
