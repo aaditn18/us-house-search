@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { cachedHomes } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
+import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
 import { featuresOff, readSettings } from "./settings.ts";
 
@@ -29,6 +30,7 @@ await mapImages?.prune().catch((error: unknown) => console.error("Map cleanup fa
 createHttpServer({
   provider: createRentCastProvider(rentCast),
   maps: mapImages,
+  memory: createChatMemory(),
   widgetHtml,
   log,
 }).listen(port, () => {

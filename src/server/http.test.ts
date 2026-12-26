@@ -9,6 +9,7 @@ import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests
 import { cachedHomes } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
+import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
 
 const servers: ReturnType<typeof createHttpServer>[] = [];
@@ -26,7 +27,13 @@ async function listen(server: ReturnType<typeof createHttpServer>) {
 
 async function start() {
   return listen(
-    createHttpServer({ provider: await liveProvider(), widgetHtml: "<!doctype html>", log: () => {}, maps: null }),
+    createHttpServer({
+      provider: await liveProvider(),
+      widgetHtml: "<!doctype html>",
+      log: () => {},
+      maps: null,
+      memory: createChatMemory(),
+    }),
   );
 }
 
@@ -74,7 +81,13 @@ async function startWithMaps(
     now,
   });
   const base = await listen(
-    createHttpServer({ provider, widgetHtml: "<!doctype html>", log: (entry) => logged.push(entry), maps }),
+    createHttpServer({
+      provider,
+      widgetHtml: "<!doctype html>",
+      log: (entry) => logged.push(entry),
+      maps,
+      memory: createChatMemory(),
+    }),
   );
   return { base, cacheDir, geoapify, logged };
 }
