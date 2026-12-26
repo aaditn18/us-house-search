@@ -26,6 +26,11 @@ design interview) → `approve design` → spec issue → `approve spec #n` → 
 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
+| 11 | Rebuild the widget on change (FOLLOWUPS row 29), promoted by the user on 2026-12-26 | Development speed; every ChatGPT hand check | `npm run dev` rebuilds the widget on every change (for example esbuild in watch mode beside the server), not only at startup, so ChatGPT never shows a widget older than the code | The user's order: first, because twice in feature 4 a hand check showed an old widget until `npm run dev` restarted | None |
+| 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order: second. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
+| 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood and "within X mi of an address" (both need geocoding, since RentCast Listings carry no neighborhood), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10 | The user's order: third. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
+| 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order: fourth | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
+| 15 | Does the count line stay on the card (FOLLOWUPS row 28), promoted by the user on 2026-12-26 | End-state 1, 3 | Decide whether "37 matches in Austin, TX, from 1,000 of the city's 9,612 listings" stays on the card, and build the decision | The user's order: fifth. The row says the answer depends on feature 5's side panel, which comes later, so settle at its start whether to decide now or move it after 5 | None |
 | 2 | Open one Home (handoff spike), widened on 2026-12-21 | End-state 6, 7; open decision "Redfin handoff" | A throwaway prototype that finds how the card's one button opens exactly one Home, never a list: asking Redfin's or Zillow's app in ChatGPT, per-home Redfin or Zillow links, allowed photo sources, or our own property page as the fallback; then the button and each Home's `detailsUrl` (FOLLOWUPS rows 1, 14) | The vision calls the handoff untested and it shapes the card's only button. It needs real addresses to prove anything, because the fixture addresses are made up, so it can only show results after #3 | None from us (Redfin and Zillow are reached by ChatGPT or by the person's browser) |
 | 5 | Side panel and refine by talking | End-state 1, 3, 5 | Fullscreen (side panel) layout with title, count, the in-app smart search bar, editable chips and a two-column grid; the widget re-runs the search itself; "drop the gym, show cheaper ones" updates chips without starting over | Turns the search into the HiringCafe-style experience once the data and criteria underneath are real | None |
 | 6 | Commute to several places | End-state 2, 4; "What makes it different" | Commute chips such as "≤ 25 min by car to my office", several places at once, "✓ 22 min" on cards, honest "unknown" when a time cannot be computed | The first differentiator from the vision, built on top of working filters | A routing API for drive-time areas (isochrones), one request per place, cached |
@@ -47,28 +52,25 @@ These are listed here so they are not forgotten; each is settled in that feature
 | 7 | OpenStreetMap place search (free, no key) or a paid places API |
 | 10 | School ratings source, since free ratings data is scarce |
 
-## Brief for the next feature: 5, side panel and refine by talking (recommended; the user picks)
+## Brief for the next feature: 11, rebuild the widget on change (the user's order)
 
-Feature 2 is still listed first and unblocked. Feature 5 is recommended first because feature 4 already laid its
-groundwork (per-chat memory, the change since the last search, "cheaper"), and it turns the search into the
-HiringCafe-style experience the vision opens with. If the user starts 2 instead, rewrite this brief at
-`/start-feature`. Read this at `/start-feature side panel`, together with `docs/VISION.md` and `CLAUDE.md`.
+On 2026-12-26 the user promoted five follow-ups to come next, in this order: rows 29, 30, 26, 27 and 28, as features
+11 to 15. Feature 5 (side panel) and the rest follow them. Read this at `/start-feature widget rebuild`, together with
+`docs/VISION.md` and `CLAUDE.md`.
 
-- **Goal.** A fullscreen side panel with a title, the count, the in-app search bar, editable chips and a two-column
-  grid; "drop the condos, show cheaper ones" updates the chips without starting over.
-- **Already built (features 1, 3 and 4; specs #1, #11 and #22).** Real RentCast Homes in Austin, TX and San Francisco,
-  CA from cached **Snapshots**. ChatGPT fills typed **Criteria**, each a **Must-have** or a **Nice-to-have**, with a
-  **Wish** inside a need, and code checks them against the request. Matches rank by nice-to-haves met, and **Similar
-  Homes** fill the places left. Chips show the Criteria and the **Unchecked Requests**, and every card lists every
-  Criterion as met, missed or unknown. Per-chat memory returns the change from the last search and a `cheaperMax`,
-  and a headline fact and the data's age sit above the cards. The cards are an inline carousel only.
-- **Follow-ups this feature absorbs.** Rows 7 (the side panel and grid), 10 (the widget's search bar sends its text to
-  ChatGPT), 19 ("Show more" from the same Snapshot) and 28 (whether the count line stays on the card).
-- **To settle in the design interview.** How a chip edit reaches the search (through ChatGPT, or the widget calling
-  the tool itself); what the inline carousel keeps once the panel exists; "Show more" paging.
-- **External APIs.** None: everything runs on the cached Snapshots.
-- **Done when.** `npm run check` is green, a search opens in the side panel with its chips and grid, a spoken
-  refinement updates the chips without starting over, and the user has seen it in ChatGPT.
+- **Goal.** While `npm run dev` runs, a change under `src/widget/` rebuilds `dist/widget.js` and the server serves the
+  new build, so a ChatGPT hand check never shows an older widget than the code.
+- **Already built.** `npm run dev` runs `build:widget` (esbuild) once, then `node --watch src/server/main.ts`.
+  `--watch` restarts the server only when a module it imports changes, and the widget's bundle is read as a file, so
+  a widget change shows only after `npm run dev` restarts. The widget's resource address carries a fingerprint of its
+  HTML, so ChatGPT fetches a new build instead of its cached one.
+- **Follow-ups this feature absorbs.** Row 29.
+- **To settle in the design interview.** esbuild's own watch mode beside the server, or one script running both; how
+  the server picks up a new bundle (a restart, or reading it on each request); whether ChatGPT also needs a tool
+  refresh to see it. It changes `package.json` scripts only, not the harness.
+- **External APIs.** None.
+- **Done when.** `npm run check` is green, and with `npm run dev` running, a change to a widget style shows in
+  ChatGPT without restarting it.
 
 ## Shipped
 
