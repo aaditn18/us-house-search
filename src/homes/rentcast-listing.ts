@@ -1,11 +1,26 @@
 import { z } from "zod";
-import type { Home, Status } from "./home.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, PropertyType, SquareFeet, Status } from "./home.ts";
 
 // A fact RentCast may leave out of a record; we keep it as null so the card can say "unknown".
 const optionalFact = z
   .number()
   .nullish()
   .transform((value) => value ?? null);
+
+// A date RentCast may leave out or garble: kept as null, never a reason to skip the record. Both date fields share it,
+// so they stay equally lenient.
+const optionalDate = z.iso.datetime().nullish().catch(null);
+
+// RentCast's property types, as its listings schema spells them.
+const propertyTypes = new Map<string, PropertyType>([
+  ["Single Family", "singleFamily"],
+  ["Condo", "condo"],
+  ["Townhouse", "townhouse"],
+  ["Multi-Family", "multiFamily"],
+  ["Apartment", "apartment"],
+  ["Manufactured", "manufactured"],
+  ["Land", "land"],
+]);
 
 // The fields we use from one RentCast listing record. Sale and rental listings share this schema
 // (developers.rentcast.io, property listings schema); `price` is the sale price or the monthly rent.
@@ -22,14 +37,18 @@ const listing = z.object({
   bathrooms: optionalFact,
   squareFootage: optionalFact,
   price: z.number(),
+  // A type we don't know, none, or one that isn't text, is unknown rather than a reason to skip the record.
+  propertyType: z
+    .string()
+    .nullish()
+    .catch(null)
+    .transform((type) => (type ? propertyTypes.get(type) : undefined) ?? null),
+  listedDate: optionalDate.transform((date) => date ?? null),
   // RentCast's listing status (such as "Active"), not a Home's Status, which comes from the endpoint.
   // Read only to require it: a record without one is skipped. The request asks for Active ones only (ADR 0002).
   status: z.string().min(1),
   // When RentCast last saw the Listing active. A record without a readable date sorts last instead of being skipped.
-  lastSeenDate: z.iso
-    .datetime()
-    .nullish()
-    .catch(null)
+  lastSeenDate: optionalDate
     // 0 (1970), not -Infinity, so two undated records compare as equal rather than NaN.
     .transform((date) => (date ? Date.parse(date) : 0)),
 });
@@ -61,7 +80,7 @@ export function homesFromRentCast({ forSale, forRent }: RentCastListings): Parse
   });
   // A stable sort keeps sales before rentals on a tie, so the first Listing kept per id is the one that wins.
   parsed.sort((a, b) => b.seen - a.seen);
-  const byId = new Map<string, Home>();
+  const byId = new Map<HomeId, Home>();
   for (const { home } of parsed) if (!byId.has(home.id)) byId.set(home.id, home);
   return {
     homes: [...byId.values()],
@@ -77,14 +96,17 @@ function tagged(response: unknown, status: Status) {
     .map((record) => ({ record, status }));
 }
 
+// The parse above is where these values cross the trust boundary, so this is the one place they get their brands.
 function toHome(record: z.infer<typeof listing>, status: Status): Home {
   return {
-    id: record.id,
+    id: record.id as HomeId,
     status,
-    price: { dollars: record.price, per: status === "forRent" ? "month" : "total" },
+    propertyType: record.propertyType,
+    listedDate: record.listedDate as IsoDateTime | null,
+    price: { dollars: record.price as Dollars, per: status === "forRent" ? "month" : "total" },
     beds: record.bedrooms,
     baths: record.bathrooms,
-    squareFeet: record.squareFootage,
+    squareFeet: record.squareFootage as SquareFeet | null,
     // The unit (addressLine2) keeps two apartments in one building apart.
     address: {
       line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),

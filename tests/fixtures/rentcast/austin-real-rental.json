@@ -1,0 +1,1051 @@
+[
+  {
+    "id": "1010-W-23rd-St,-Apt-10,-Austin,-TX-78705",
+    "formattedAddress": "1010 W 23rd St, Apt 10, Austin, TX 78705",
+    "addressLine1": "1010 W 23rd St",
+    "addressLine2": "Apt 10",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.28743,
+    "longitude": -97.749061,
+    "propertyType": "Apartment",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 394,
+    "lotSize": 828,
+    "yearBuilt": 1975,
+    "status": "Active",
+    "price": 1195,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2019-10-26T02:49:18.360Z",
+    "lastSeenDate": "2026-12-25T03:38:34.474Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2025-04-24": {
+        "event": "Rental Listing",
+        "price": 1250,
+        "listingType": "Standard",
+        "listedDate": "2025-04-24T00:00:00.000Z",
+        "removedDate": "2025-04-25T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-06-26": {
+        "event": "Rental Listing",
+        "price": 1000,
+        "listingType": "Standard",
+        "listedDate": "2025-06-26T00:00:00.000Z",
+        "removedDate": "2025-06-27T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-11-27": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2025-11-27T00:00:00.000Z",
+        "removedDate": "2025-11-28T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-01-08": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-01-08T00:00:00.000Z",
+        "removedDate": "2026-01-09T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-01-28": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-01-28T00:00:00.000Z",
+        "removedDate": "2026-01-29T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-02-24": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-02-24T00:00:00.000Z",
+        "removedDate": "2026-02-25T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-03-24": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-03-24T00:00:00.000Z",
+        "removedDate": "2026-03-25T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-06-16": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-06-16T00:00:00.000Z",
+        "removedDate": "2026-06-17T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-06-30": {
+        "event": "Rental Listing",
+        "price": 1095,
+        "listingType": "Standard",
+        "listedDate": "2026-06-30T00:00:00.000Z",
+        "removedDate": "2026-08-10T00:00:00.000Z",
+        "daysOnMarket": 41
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 1195,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "1010-W-23rd-St,-Apt-13,-Austin,-TX-78705",
+    "formattedAddress": "1010 W 23rd St, Apt 13, Austin, TX 78705",
+    "addressLine1": "1010 W 23rd St",
+    "addressLine2": "Apt 13",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.28743,
+    "longitude": -97.749061,
+    "propertyType": "Apartment",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 400,
+    "status": "Active",
+    "price": 1195,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2021-10-19T02:54:07.600Z",
+    "lastSeenDate": "2026-12-25T03:36:42.650Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2025-08-19": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2025-08-19T00:00:00.000Z",
+        "removedDate": "2025-08-20T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-08-28": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2025-08-28T00:00:00.000Z",
+        "removedDate": "2025-08-29T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-12-22": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2025-12-22T00:00:00.000Z",
+        "removedDate": "2025-12-23T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-01-29": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-01-29T00:00:00.000Z",
+        "removedDate": "2026-01-30T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-02-13": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-02-13T00:00:00.000Z",
+        "removedDate": "2026-02-14T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-05-11": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2026-05-11T00:00:00.000Z",
+        "removedDate": "2026-05-12T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-07-07": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2026-07-07T00:00:00.000Z",
+        "removedDate": "2026-07-08T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-08-11": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2026-08-11T00:00:00.000Z",
+        "removedDate": "2026-08-12T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-12-03": {
+        "event": "Rental Listing",
+        "price": 1195,
+        "listingType": "Standard",
+        "listedDate": "2026-12-03T00:00:00.000Z",
+        "removedDate": "2026-12-21T00:00:00.000Z",
+        "daysOnMarket": 18
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 1195,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "1011-W-23rd-St,-Apt-203,-Austin,-TX-78705",
+    "formattedAddress": "1011 W 23rd St, Apt 203, Austin, TX 78705",
+    "addressLine1": "1011 W 23rd St",
+    "addressLine2": "Apt 203",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.287007,
+    "longitude": -97.748941,
+    "propertyType": "Apartment",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 450,
+    "lotSize": 6534,
+    "yearBuilt": 1972,
+    "status": "Active",
+    "price": 950,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2020-11-08T03:28:33.498Z",
+    "lastSeenDate": "2026-12-25T03:37:38.776Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2025-07-17": {
+        "event": "Rental Listing",
+        "price": 795,
+        "listingType": "Standard",
+        "listedDate": "2025-07-17T00:00:00.000Z",
+        "removedDate": "2025-07-18T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-08-18": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-08-18T00:00:00.000Z",
+        "removedDate": "2025-08-19T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-09-19": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-09-19T00:00:00.000Z",
+        "removedDate": "2025-09-20T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-09-30": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-09-30T00:00:00.000Z",
+        "removedDate": "2025-10-01T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-10-13": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-10-13T00:00:00.000Z",
+        "removedDate": "2025-10-14T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-10-21": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-10-21T00:00:00.000Z",
+        "removedDate": "2025-10-22T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-11-03": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2025-11-03T00:00:00.000Z",
+        "removedDate": "2025-11-04T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-12-09": {
+        "event": "Rental Listing",
+        "price": 850,
+        "listingType": "Standard",
+        "listedDate": "2025-12-09T00:00:00.000Z",
+        "removedDate": "2026-02-26T00:00:00.000Z",
+        "daysOnMarket": 79
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 950,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "1000-W-26th-St,-Apt-113,-Austin,-TX-78705",
+    "formattedAddress": "1000 W 26th St, Apt 113, Austin, TX 78705",
+    "addressLine1": "1000 W 26th St",
+    "addressLine2": "Apt 113",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.291138,
+    "longitude": -97.747833,
+    "propertyType": "Condo",
+    "bedrooms": 0,
+    "bathrooms": 1,
+    "squareFootage": 400,
+    "lotSize": 653,
+    "yearBuilt": 1973,
+    "hoa": {
+      "fee": 195
+    },
+    "status": "Active",
+    "price": 1150,
+    "listingType": "Standard",
+    "listedDate": "2026-10-17T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2023-06-23T00:00:00.000Z",
+    "lastSeenDate": "2026-12-25T03:34:49.202Z",
+    "daysOnMarket": 70,
+    "history": {
+      "2026-07-31": {
+        "event": "Rental Listing",
+        "price": 995,
+        "listingType": "Standard",
+        "listedDate": "2026-07-31T00:00:00.000Z",
+        "removedDate": "2026-08-01T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-10-17": {
+        "event": "Rental Listing",
+        "price": 1150,
+        "listingType": "Standard",
+        "listedDate": "2026-10-17T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 70
+      }
+    }
+  },
+  {
+    "id": "1000-W-26th-St,-Apt-119,-Austin,-TX-78705",
+    "formattedAddress": "1000 W 26th St, Apt 119, Austin, TX 78705",
+    "addressLine1": "1000 W 26th St",
+    "addressLine2": "Apt 119",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.291138,
+    "longitude": -97.747833,
+    "propertyType": "Condo",
+    "bedrooms": 0,
+    "bathrooms": 1,
+    "squareFootage": 400,
+    "lotSize": 653,
+    "yearBuilt": 1973,
+    "status": "Active",
+    "price": 1200,
+    "listingType": "Standard",
+    "listedDate": "2026-10-17T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2022-06-25T02:37:52.941Z",
+    "lastSeenDate": "2026-12-25T03:34:49.194Z",
+    "daysOnMarket": 70,
+    "history": {
+      "2024-12-23": {
+        "event": "Rental Listing",
+        "price": 1150,
+        "listingType": "Standard",
+        "listedDate": "2024-12-23T00:00:00.000Z",
+        "removedDate": "2024-12-24T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-10-17": {
+        "event": "Rental Listing",
+        "price": 1200,
+        "listingType": "Standard",
+        "listedDate": "2026-10-17T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 70
+      }
+    }
+  },
+  {
+    "id": "1000-W-26th-St,-Ste-101,-Austin,-TX-78705",
+    "formattedAddress": "1000 W 26th St, Ste 101, Austin, TX 78705",
+    "addressLine1": "1000 W 26th St",
+    "addressLine2": "Ste 101",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.291138,
+    "longitude": -97.747833,
+    "propertyType": "Condo",
+    "bedrooms": 0,
+    "bathrooms": 1,
+    "squareFootage": 400,
+    "lotSize": 653,
+    "yearBuilt": 1973,
+    "status": "Active",
+    "price": 1100,
+    "listingType": "Standard",
+    "listedDate": "2026-11-17T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2019-05-26T23:04:23.448Z",
+    "lastSeenDate": "2026-12-25T03:37:38.767Z",
+    "daysOnMarket": 39,
+    "history": {
+      "2025-01-28": {
+        "event": "Rental Listing",
+        "price": 1150,
+        "listingType": "Standard",
+        "listedDate": "2025-01-28T00:00:00.000Z",
+        "removedDate": "2025-01-29T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-03-13": {
+        "event": "Rental Listing",
+        "price": 1150,
+        "listingType": "Standard",
+        "listedDate": "2025-03-13T00:00:00.000Z",
+        "removedDate": "2025-03-14T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-04-23": {
+        "event": "Rental Listing",
+        "price": 800,
+        "listingType": "Standard",
+        "listedDate": "2025-04-23T00:00:00.000Z",
+        "removedDate": "2026-03-28T00:00:00.000Z",
+        "daysOnMarket": 339
+      },
+      "2026-11-17": {
+        "event": "Rental Listing",
+        "price": 1100,
+        "listingType": "Standard",
+        "listedDate": "2026-11-17T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 39
+      }
+    }
+  },
+  {
+    "id": "1005-W-Martin-Luther-King-Jr-Blvd,-Austin,-TX-78701",
+    "formattedAddress": "1005 W Martin Luther King Jr Blvd, Austin, TX 78701",
+    "addressLine1": "1005 W Martin Luther King Jr Blvd",
+    "addressLine2": null,
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78701",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.283519,
+    "longitude": -97.749147,
+    "propertyType": "Multi-Family",
+    "bedrooms": 8,
+    "bathrooms": 3,
+    "squareFootage": 2628,
+    "lotSize": 11195,
+    "yearBuilt": 1967,
+    "status": "Active",
+    "price": 11600,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2025-08-13T00:00:00.000Z",
+    "lastSeenDate": "2026-12-25T03:36:42.658Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2025-08-20": {
+        "event": "Rental Listing",
+        "price": 10400,
+        "listingType": "Standard",
+        "listedDate": "2025-08-20T00:00:00.000Z",
+        "removedDate": "2025-12-18T00:00:00.000Z",
+        "daysOnMarket": 120
+      },
+      "2026-07-04": {
+        "event": "Rental Listing",
+        "price": 11600,
+        "listingType": "Standard",
+        "listedDate": "2026-07-04T00:00:00.000Z",
+        "removedDate": "2026-07-05T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 11600,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "110-E-30th-St,-Apt-B,-Austin,-TX-78705",
+    "formattedAddress": "110 E 30th St, Apt B, Austin, TX 78705",
+    "addressLine1": "110 E 30th St",
+    "addressLine2": "Apt B",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.293898,
+    "longitude": -97.736618,
+    "propertyType": "Multi-Family",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 800,
+    "status": "Active",
+    "price": 1495,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2020-05-15T08:24:26.560Z",
+    "lastSeenDate": "2026-12-25T03:38:34.465Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2024-12-03": {
+        "event": "Rental Listing",
+        "price": 1450,
+        "listingType": "Standard",
+        "listedDate": "2024-12-03T00:00:00.000Z",
+        "removedDate": "2024-12-04T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2025-08-14": {
+        "event": "Rental Listing",
+        "price": 1400,
+        "listingType": "Standard",
+        "listedDate": "2025-08-14T00:00:00.000Z",
+        "removedDate": "2025-08-15T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-05-16": {
+        "event": "Rental Listing",
+        "price": 1595,
+        "listingType": "Standard",
+        "listedDate": "2026-05-16T00:00:00.000Z",
+        "removedDate": "2026-05-17T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-06-02": {
+        "event": "Rental Listing",
+        "price": 1795,
+        "listingType": "Standard",
+        "listedDate": "2026-06-02T00:00:00.000Z",
+        "removedDate": "2026-06-03T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-06-15": {
+        "event": "Rental Listing",
+        "price": 1795,
+        "listingType": "Standard",
+        "listedDate": "2026-06-15T00:00:00.000Z",
+        "removedDate": "2026-06-16T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-08-08": {
+        "event": "Rental Listing",
+        "price": 1795,
+        "listingType": "Standard",
+        "listedDate": "2026-08-08T00:00:00.000Z",
+        "removedDate": "2026-08-09T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-08-23": {
+        "event": "Rental Listing",
+        "price": 1795,
+        "listingType": "Standard",
+        "listedDate": "2026-08-23T00:00:00.000Z",
+        "removedDate": "2026-08-24T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-11-16": {
+        "event": "Rental Listing",
+        "price": 1495,
+        "listingType": "Standard",
+        "listedDate": "2026-11-16T00:00:00.000Z",
+        "removedDate": "2026-11-24T00:00:00.000Z",
+        "daysOnMarket": 8
+      },
+      "2026-11-25": {
+        "event": "Rental Listing",
+        "price": 1495,
+        "listingType": "Standard",
+        "listedDate": "2026-11-25T00:00:00.000Z",
+        "removedDate": "2026-12-03T00:00:00.000Z",
+        "daysOnMarket": 8
+      },
+      "2026-12-12": {
+        "event": "Rental Listing",
+        "price": 1295,
+        "listingType": "Standard",
+        "listedDate": "2026-12-12T00:00:00.000Z",
+        "removedDate": "2026-12-17T00:00:00.000Z",
+        "daysOnMarket": 5
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 1495,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "1103-W-22nd-St,-Apt-B,-Austin,-TX-78705",
+    "formattedAddress": "1103 W 22nd St, Apt B, Austin, TX 78705",
+    "addressLine1": "1103 W 22nd St",
+    "addressLine2": "Apt B",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.267599,
+    "longitude": -97.742981,
+    "propertyType": "Multi-Family",
+    "bedrooms": 3,
+    "bathrooms": 1,
+    "squareFootage": 975,
+    "yearBuilt": 1939,
+    "status": "Active",
+    "price": 2195,
+    "listingType": "Standard",
+    "listedDate": "2026-12-24T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2020-10-23T00:37:45.694Z",
+    "lastSeenDate": "2026-12-25T03:38:34.456Z",
+    "daysOnMarket": 2,
+    "history": {
+      "2025-05-21": {
+        "event": "Rental Listing",
+        "price": 1795,
+        "listingType": "Standard",
+        "listedDate": "2025-05-21T00:00:00.000Z",
+        "removedDate": "2025-08-21T00:00:00.000Z",
+        "daysOnMarket": 92
+      },
+      "2026-01-28": {
+        "event": "Rental Listing",
+        "price": 2795,
+        "listingType": "Standard",
+        "listedDate": "2026-01-28T00:00:00.000Z",
+        "removedDate": "2026-01-29T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-02-04": {
+        "event": "Rental Listing",
+        "price": 2795,
+        "listingType": "Standard",
+        "listedDate": "2026-02-04T00:00:00.000Z",
+        "removedDate": "2026-02-05T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-04-10": {
+        "event": "Rental Listing",
+        "price": 2350,
+        "listingType": "Standard",
+        "listedDate": "2026-04-10T00:00:00.000Z",
+        "removedDate": "2026-07-09T00:00:00.000Z",
+        "daysOnMarket": 90
+      },
+      "2026-07-12": {
+        "event": "Rental Listing",
+        "price": 2100,
+        "listingType": "Standard",
+        "listedDate": "2026-07-12T00:00:00.000Z",
+        "removedDate": "2026-07-13T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-07-27": {
+        "event": "Rental Listing",
+        "price": 2100,
+        "listingType": "Standard",
+        "listedDate": "2026-07-27T00:00:00.000Z",
+        "removedDate": "2026-07-28T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-12-24": {
+        "event": "Rental Listing",
+        "price": 2195,
+        "listingType": "Standard",
+        "listedDate": "2026-12-24T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 2
+      }
+    }
+  },
+  {
+    "id": "1021-E-45th-St,-Austin,-TX-78751",
+    "formattedAddress": "1021 E 45th St, Austin, TX 78751",
+    "addressLine1": "1021 E 45th St",
+    "addressLine2": null,
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78751",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.303368,
+    "longitude": -97.717194,
+    "propertyType": "Single Family",
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "squareFootage": 1278,
+    "lotSize": 6578,
+    "yearBuilt": 1950,
+    "status": "Active",
+    "price": 3600,
+    "listingType": "Standard",
+    "listedDate": "2026-10-02T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2021-09-18T00:21:43.447Z",
+    "lastSeenDate": "2026-12-25T03:37:38.804Z",
+    "daysOnMarket": 85,
+    "history": {
+      "2024-12-23": {
+        "event": "Rental Listing",
+        "price": 3900,
+        "listingType": "Standard",
+        "listedDate": "2024-12-23T00:00:00.000Z",
+        "removedDate": "2024-12-24T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2024-12-28": {
+        "event": "Rental Listing",
+        "price": 3495,
+        "listingType": "Standard",
+        "listedDate": "2024-12-28T00:00:00.000Z",
+        "removedDate": "2025-07-23T00:00:00.000Z",
+        "daysOnMarket": 207
+      },
+      "2026-04-01": {
+        "event": "Rental Listing",
+        "price": 3600,
+        "listingType": "Standard",
+        "listedDate": "2026-04-01T00:00:00.000Z",
+        "removedDate": "2026-07-30T00:00:00.000Z",
+        "daysOnMarket": 120
+      },
+      "2026-09-21": {
+        "event": "Rental Listing",
+        "price": 3600,
+        "listingType": "Standard",
+        "listedDate": "2026-09-21T00:00:00.000Z",
+        "removedDate": "2026-09-22T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-10-02": {
+        "event": "Rental Listing",
+        "price": 3600,
+        "listingType": "Standard",
+        "listedDate": "2026-10-02T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 85
+      }
+    }
+  },
+  {
+    "id": "1023-W-24th-St,-Apt-903,-Austin,-TX-78705",
+    "formattedAddress": "1023 W 24th St, Apt 903, Austin, TX 78705",
+    "addressLine1": "1023 W 24th St",
+    "addressLine2": "Apt 903",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.288036,
+    "longitude": -97.748992,
+    "propertyType": "Single Family",
+    "bedrooms": 4,
+    "bathrooms": 2,
+    "squareFootage": 1750,
+    "lotSize": 18731,
+    "yearBuilt": 2003,
+    "status": "Active",
+    "price": 3295,
+    "listingType": "Standard",
+    "listedDate": "2026-10-01T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2025-02-25T00:00:00.000Z",
+    "lastSeenDate": "2026-12-25T03:34:49.349Z",
+    "daysOnMarket": 86,
+    "history": {
+      "2025-02-24": {
+        "event": "Rental Listing",
+        "price": 3395,
+        "listingType": "Standard",
+        "listedDate": "2025-02-24T00:00:00.000Z",
+        "removedDate": "2025-05-11T00:00:00.000Z",
+        "daysOnMarket": 76
+      },
+      "2026-08-02": {
+        "event": "Rental Listing",
+        "price": 1995,
+        "listingType": "Standard",
+        "listedDate": "2026-08-02T00:00:00.000Z",
+        "removedDate": "2026-08-20T00:00:00.000Z",
+        "daysOnMarket": 18
+      },
+      "2026-10-01": {
+        "event": "Rental Listing",
+        "price": 3295,
+        "listingType": "Standard",
+        "listedDate": "2026-10-01T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 86
+      }
+    }
+  },
+  {
+    "id": "1106-W-22nd-St,-Austin,-TX-78705",
+    "formattedAddress": "1106 W 22nd St, Austin, TX 78705",
+    "addressLine1": "1106 W 22nd St",
+    "addressLine2": null,
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.285945,
+    "longitude": -97.750294,
+    "propertyType": "Single Family",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 550,
+    "status": "Active",
+    "price": 1200,
+    "listingType": "Standard",
+    "listedDate": "2026-11-09T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2019-11-08T00:25:08.074Z",
+    "lastSeenDate": "2026-12-25T03:34:49.185Z",
+    "daysOnMarket": 47,
+    "history": {
+      "2025-05-01": {
+        "event": "Rental Listing",
+        "price": 1300,
+        "listingType": "Standard",
+        "listedDate": "2025-05-01T00:00:00.000Z",
+        "removedDate": "2025-05-02T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-05-18": {
+        "event": "Rental Listing",
+        "price": 1200,
+        "listingType": "Standard",
+        "listedDate": "2026-05-18T00:00:00.000Z",
+        "removedDate": "2026-05-19T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-05-27": {
+        "event": "Rental Listing",
+        "price": 1200,
+        "listingType": "Standard",
+        "listedDate": "2026-05-27T00:00:00.000Z",
+        "removedDate": "2026-05-28T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-07-30": {
+        "event": "Rental Listing",
+        "price": 1200,
+        "listingType": "Standard",
+        "listedDate": "2026-07-30T00:00:00.000Z",
+        "removedDate": "2026-07-31T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-11-09": {
+        "event": "Rental Listing",
+        "price": 1200,
+        "listingType": "Standard",
+        "listedDate": "2026-11-09T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 47
+      }
+    }
+  },
+  {
+    "id": "6804-N-Capital-Of-Texas-Hwy,-Apt-424,-Austin,-TX-78731",
+    "formattedAddress": "6804 N Capital Of Texas Hwy, Apt 424, Austin, TX 78731",
+    "addressLine1": "6804 N Capital Of Texas Hwy",
+    "addressLine2": "Apt 424",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78731",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.36959,
+    "longitude": -97.788917,
+    "propertyType": "Townhouse",
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "squareFootage": 785,
+    "lotSize": 9540,
+    "yearBuilt": 1994,
+    "status": "Active",
+    "price": 1095,
+    "listingType": "Standard",
+    "listedDate": "2026-07-14T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2019-07-06T16:14:18.311Z",
+    "lastSeenDate": "2026-12-25T03:34:49.203Z",
+    "daysOnMarket": 165,
+    "history": {
+      "2026-04-30": {
+        "event": "Rental Listing",
+        "price": 1195,
+        "listingType": "Standard",
+        "listedDate": "2026-04-30T00:00:00.000Z",
+        "removedDate": "2026-07-14T00:00:00.000Z",
+        "daysOnMarket": 75
+      },
+      "2026-07-14": {
+        "event": "Rental Listing",
+        "price": 1095,
+        "listingType": "Standard",
+        "listedDate": "2026-07-14T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 165
+      }
+    }
+  },
+  {
+    "id": "6815-Porter-St,-Unit-A,-Austin,-TX-78741",
+    "formattedAddress": "6815 Porter St, Unit A, Austin, TX 78741",
+    "addressLine1": "6815 Porter St",
+    "addressLine2": "Unit A",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78741",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.2293,
+    "longitude": -97.693522,
+    "propertyType": "Townhouse",
+    "bedrooms": 2,
+    "bathrooms": 2.5,
+    "squareFootage": 1225,
+    "status": "Active",
+    "price": 2025,
+    "listingType": "Standard",
+    "listedDate": "2026-12-23T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2020-05-02T19:26:02.185Z",
+    "lastSeenDate": "2026-12-25T03:34:49.205Z",
+    "daysOnMarket": 3,
+    "history": {
+      "2026-12-23": {
+        "event": "Rental Listing",
+        "price": 2025,
+        "listingType": "Standard",
+        "listedDate": "2026-12-23T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 3
+      }
+    }
+  },
+  {
+    "id": "701-Sparks-Ave,-Unit-1,-Austin,-TX-78705",
+    "formattedAddress": "701 Sparks Ave, Unit 1, Austin, TX 78705",
+    "addressLine1": "701 Sparks Ave",
+    "addressLine2": "Unit 1",
+    "city": "Austin",
+    "state": "TX",
+    "stateFips": "48",
+    "zipCode": "78705",
+    "county": "Travis",
+    "countyFips": "453",
+    "latitude": 30.291817,
+    "longitude": -97.731514,
+    "propertyType": "Townhouse",
+    "bedrooms": 5,
+    "bathrooms": 5,
+    "status": "Active",
+    "price": 9500,
+    "listingType": "Standard",
+    "listedDate": "2026-09-29T00:00:00.000Z",
+    "removedDate": null,
+    "createdDate": "2026-08-14T00:00:00.000Z",
+    "lastSeenDate": "2026-12-25T03:36:42.668Z",
+    "daysOnMarket": 88,
+    "history": {
+      "2026-09-28": {
+        "event": "Rental Listing",
+        "price": 9000,
+        "listingType": "Standard",
+        "listedDate": "2026-09-28T00:00:00.000Z",
+        "removedDate": "2026-09-29T00:00:00.000Z",
+        "daysOnMarket": 1
+      },
+      "2026-09-29": {
+        "event": "Rental Listing",
+        "price": 9500,
+        "listingType": "Standard",
+        "listedDate": "2026-09-29T00:00:00.000Z",
+        "removedDate": null,
+        "daysOnMarket": 88
+      }
+    }
+  }
+]
