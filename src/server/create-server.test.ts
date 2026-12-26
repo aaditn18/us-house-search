@@ -108,9 +108,15 @@ test("search_homes keeps only Homes meeting every bed, bath, size and property t
     "Townhouse or condo",
   ]);
   expect(content.summary).toBe("4 of the 18 Austin, TX homes we checked meet all your criteria. 6 similar homes:");
-  // The model gets each Home's Match Reasons too: its first two met criteria, in Criteria order.
+  // The model gets each Home's Match Reasons too, the same list its card shows: every Criterion, in Criteria order.
   const refs = content.homes as unknown as { matchReasons: string[] }[];
-  expect(refs.slice(0, 4).map(({ matchReasons }) => matchReasons)).toEqual(Array(4).fill(["✓ 3+ bd", "✓ 2+ ba"]));
+  const met = (type: string) => ["✓ 3+ bd", "✓ 2+ ba", "✓ 1,500+ sq ft", `✓ ${type}`];
+  expect(refs.slice(0, 4).map(({ matchReasons }) => matchReasons)).toEqual([
+    met("Townhouse"),
+    met("Townhouse"),
+    met("Condo"),
+    met("Condo"),
+  ]);
 });
 
 test("a nice-to-have ranks Matches without excluding any, and an Unchecked Request comes back as a Can't check chip", async () => {
@@ -304,8 +310,8 @@ test("fewer than 10 Matches: Similar Homes fill the places, near misses first, a
   // Over $750k (25% past $600k) never shows: not the $899k townhouse, not the $1.2M multi-family.
   expect(content.homes.map(({ id }) => id)).not.toContain("1208-W-Oltorf-St,-Unit-A,-Austin,-TX-78704");
   expect(content.homes.slice(1, 3).map(({ matchReasons }) => matchReasons)).toEqual([
-    ["✓ 3+ bd", "✗ $24.5k over $600k"],
-    ["✓ Under $600k", "✗ Townhouse, not single-family"],
+    ["✓ 3+ bd", "✓ Single-family", "✗ $24.5k over $600k"],
+    ["✓ Under $600k", "✓ 3+ bd", "✗ Townhouse, not single-family"],
   ]);
 });
 

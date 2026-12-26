@@ -158,7 +158,7 @@ test("a Home with no beds, baths or square feet on record is left out unless the
   ]);
 });
 
-test("each Match names its first two met criteria, skipping city, ZIP and Status, and a type by the Home's own", () => {
+test("each Match names every met criterion, skipping city, ZIP and Status, and a type by the Home's own", () => {
   const townhouse = home("townhouse", "forSale", 550000, "2026-12-04T00:00:00.000Z", {
     propertyType: "townhouse",
     beds: 3,
@@ -172,7 +172,7 @@ test("each Match names its first two met criteria, skipping city, ZIP and Status
       beds: { min: 3, priority: "must" },
       baths: { min: 2, priority: "must" },
     }),
-  ).toEqual([["✓ Under $600k", "✓ 3+ bd"]]);
+  ).toEqual([["✓ Under $600k", "✓ 3+ bd", "✓ 2+ ba"]]);
   expect(
     reasons({
       zips: { codes: ["78704"], priority: "must" },
@@ -214,7 +214,7 @@ test("nice-to-haves never exclude a Home, and Matches rank by most nice-to-haves
   expect(ids(found)).toEqual(["big-townhouse", "townhouse", "newest-house", "older-house"]);
 });
 
-test("Match Reasons put met must-haves before met nice-to-haves, at most two, a nice-to-have marked with •", () => {
+test("Match Reasons put met must-haves before met nice-to-haves, both ✓, then a missed nice-to-have with ✗", () => {
   const townhouse = home("townhouse", "forSale", 550000, "2026-12-04T00:00:00.000Z", {
     propertyType: "townhouse",
     beds: 3,
@@ -225,11 +225,11 @@ test("Match Reasons put met must-haves before met nice-to-haves, at most two, a 
   // Beds come before property types in Criteria order, but the must-have is named first.
   expect(
     reasons({ beds: { min: 3, priority: "nice" }, propertyTypes: { types: ["townhouse"], priority: "must" } }),
-  ).toEqual([["✓ Townhouse", "• 3+ bd"]]);
-  // A nice-to-have the Home misses is never named; only nice-to-haves met can fill the second place.
+  ).toEqual([["✓ Townhouse", "✓ 3+ bd"]]);
+  // A nice-to-have the Home misses comes after the ones it meets, naming the Home's own fact.
   expect(
     reasons({ beds: { min: 4, priority: "nice" }, propertyTypes: { types: ["townhouse"], priority: "nice" } }),
-  ).toEqual([["• Townhouse"]]);
+  ).toEqual([["✓ Townhouse", "✗ 3 bd, 4+ wanted"]]);
 });
 
 test("a wish within a need ranks the Homes meeting both first, and names the wish on their cards", () => {
@@ -244,7 +244,12 @@ test("a wish within a need ranks the Homes meeting both first, and names the wis
 
   // "3+ beds, ideally 4": every one meets the need, and the 4-bed meets the wish too.
   expect(ids(found)).toEqual(["four-bed", "three-bed", "five-bed"]);
-  expect(found.map(({ matchReasons }) => matchReasons)).toEqual([["✓ 4 bd"], ["✓ 3+ bd"], ["✓ 3+ bd"]]);
+  // A missed wish is a missed nice-to-have beside its met need.
+  expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
+    ["✓ 4 bd"],
+    ["✓ 3+ bd", "✗ 3 bd, 4 wanted"],
+    ["✓ 3+ bd", "✗ 5 bd, 4 wanted"],
+  ]);
 });
 
 test("every kind of Criterion takes a wish the same way: ZIPs, property types and price", () => {
@@ -269,8 +274,8 @@ test("every kind of Criterion takes a wish the same way: ZIPs, property types an
   // Each meets one wish more than none: the townhouse in 78745 meets two, the condo under $450k one.
   expect(ids(found)).toEqual(["78745-townhouse", "78704-condo"]);
   expect(found.map(({ matchReasons }) => matchReasons)).toEqual([
-    ["✓ Under $500k", "✓ Townhouse"],
-    ["✓ Under $450k", "✓ Condo"],
+    ["✓ Under $500k", "✓ Townhouse", "✗ $30k over $450k"],
+    ["✓ Under $450k", "✓ Condo", "✗ Condo, not townhouse"],
   ]);
 });
 
@@ -329,16 +334,16 @@ test("Similar Homes fill only the places the Matches leave", () => {
   ]);
 });
 
-test("a Similar Home's card names its first met criterion and its first miss", () => {
+test("a Similar Home's card names every met criterion, then each miss with the Home's own fact", () => {
   const { similar } = matchHomes(similarSearch.homes, similarSearch.criteria);
   const reasons = Object.fromEntries(similar.map(({ id, matchReasons }) => [id, matchReasons]));
 
-  expect(reasons["price-2pct-over"]).toEqual(["✓ 3+ bd", "✗ $12k over $600k"]);
-  expect(reasons["one-bed-short"]).toEqual(["✓ Under $600k", "✗ 2 bd, 3+ wanted"]);
-  expect(reasons.townhouse).toEqual(["✓ Under $600k", "✗ Townhouse, not single-family"]);
+  expect(reasons["price-2pct-over"]).toEqual(["✓ 3+ bd", "✓ Single-family", "✗ $12k over $600k"]);
+  expect(reasons["one-bed-short"]).toEqual(["✓ Under $600k", "✓ Single-family", "✗ 2 bd, 3+ wanted"]);
+  expect(reasons.townhouse).toEqual(["✓ Under $600k", "✓ 3+ bd", "✗ Townhouse, not single-family"]);
 });
 
-test("a Home missing only an unknown fact is similar, after known misses, and its gap gets no bullet", () => {
+test("a Home missing only an unknown fact is similar, after known misses, and its gap reads unknown, last", () => {
   const day = "2026-12-01T00:00:00.000Z";
   const { matches, similar } = forSaleSplit(
     [
@@ -352,7 +357,7 @@ test("a Home missing only an unknown fact is similar, after known misses, and it
   expect(ids(similar)).toEqual(["two-beds", "unknown-beds"]);
   expect(similar.map(({ matchReasons }) => matchReasons)).toEqual([
     ["✓ Under $600k", "✗ 2 bd, 3+ wanted"],
-    ["✓ Under $600k"],
+    ["✓ Under $600k", "? 3+ bd unknown"],
   ]);
 });
 
@@ -403,7 +408,8 @@ test("the limits a Miss stays within in step 1: baths off by 1, square feet with
     "price-14pct-under",
     "two-baths-short",
   ]);
-  expect(similar.map(({ matchReasons }) => matchReasons[1])).toEqual([
+  // Each misses one Criterion, which its card names after the two it meets.
+  expect(similar.map(({ matchReasons }) => matchReasons.at(-1))).toEqual([
     "✗ $10k under $500k",
     "✗ 1 ba, 2+ wanted",
     "✗ 1,850 sq ft, 2,000+ wanted",
@@ -463,5 +469,39 @@ test("in step 1, Homes missing only an unknown fact wait until every known Miss 
     "price-8pct-over",
     "size-unknown-newer",
     "size-unknown-older",
+  ]);
+});
+
+test("every card lists every Criterion but city, ZIP and Status: met, then missed, then unknown", () => {
+  const day = "2026-12-01T00:00:00.000Z";
+  const sale = (id: string, dollars: number, facts: Partial<Home>) => home(id, "forSale", dollars, day, facts);
+  const { matches, similar } = forSaleSplit(
+    [
+      sale("match", 550000, { beds: 4, baths: 1, squareFeet: sqft(2100), propertyType: "townhouse" }),
+      sale("similar", 630000, { beds: 3, baths: 2, squareFeet: null, propertyType: "singleFamily" }),
+    ],
+    {
+      price: { max: 600000 as Dollars, priority: "must" },
+      beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } },
+      baths: { min: 2, priority: "nice" },
+      squareFeet: { min: sqft(2000), priority: "must" },
+      propertyTypes: { types: ["townhouse"], priority: "nice" },
+    },
+  );
+
+  // Met must-haves, met nice-to-haves, missed must-haves, missed nice-to-haves, unknown; Criteria order in each.
+  // A met wish reads in its need's place ("4 bd"); a missed one is a missed nice-to-have.
+  expect(matches.map(({ matchReasons }) => matchReasons)).toEqual([
+    ["✓ Under $600k", "✓ 4 bd", "✓ 2,000+ sq ft", "✓ Townhouse", "✗ 1 ba, 2+ wanted"],
+  ]);
+  expect(similar.map(({ matchReasons }) => matchReasons)).toEqual([
+    [
+      "✓ 3+ bd",
+      "✓ 2+ ba",
+      "✗ $30k over $600k",
+      "✗ 3 bd, 4 wanted",
+      "✗ Single-family, not townhouse",
+      "? 2,000+ sq ft unknown",
+    ],
   ]);
 });

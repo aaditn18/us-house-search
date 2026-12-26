@@ -1,9 +1,6 @@
 import { type Criteria, type Criterion, criteriaOf, type Miss, similarLimits, statusLabels } from "./criteria.ts";
 import type { Home } from "./home.ts";
 
-// Vision end-state 4: at most two "why it matched" bullets per Home Card.
-const MATCH_REASONS = 2;
-
 /** How many Homes a search shows: Matches first, then Similar Homes to fill the rest. */
 export const PLACES = 10;
 
@@ -37,10 +34,10 @@ export function matchHomes(homes: Home[], criteria: Criteria, places = PLACES): 
   );
   return {
     matches: ranked.map((home) => ({ ...home, matchReasons: matchReasons(home, list, criteria) })),
-    similar: similar.map(({ home, misses }) => ({
+    similar: similar.map(({ home }) => ({
       ...home,
       similar: true,
-      matchReasons: similarReasons(home, list, misses, criteria),
+      matchReasons: matchReasons(home, list, criteria),
     })),
   };
 }
@@ -97,27 +94,34 @@ function similarHomes(rest: Home[], musts: Criterion[], criteria: Criteria, plac
   return [...stepOne, ...unknownLast, ...stepTwo].slice(0, places);
 }
 
-// A Similar Home names its first met criterion and its first known miss ("✗ 2 bd, 3+ wanted"); unknown facts are never
-// named.
-function similarReasons(home: Home, list: Criterion[], misses: Candidate["misses"], criteria: Criteria): string[] {
-  const [firstMet] = matchReasons(home, list, criteria, false);
-  const firstMiss = misses.find(({ words }) => words !== null)?.words;
-  const reasons = [...(firstMet ? [firstMet] : []), ...(firstMiss ? [`✗ ${firstMiss}`] : [])];
-  // Nothing met and nothing known missed: the same fallback a Match gets.
-  return reasons.length > 0 ? reasons : matchReasons(home, list, criteria);
-}
-
-// Met must-haves (✓) before met nice-to-haves (•), each in Criteria order; or, when the search had nothing beyond
-// city, ZIP and Status that the Home meets, those. A met wish names itself in its need's place ("✓ 4 bd").
-function matchReasons(home: Home, list: Criterion[], criteria: Criteria, fallback = true): string[] {
-  const met = (priority: Criterion["priority"], mark: string) =>
-    list.flatMap((criterion) => {
-      const { reason } = criterion.wish?.meets(home) ? criterion.wish : criterion;
-      return reason && criterion.priority === priority && criterion.meets(home) ? [`${mark} ${reason(home)}`] : [];
-    });
-  const reasons = [...met("must", "✓"), ...met("nice", "•")];
-  if (reasons.length > 0 || !fallback) return reasons.slice(0, MATCH_REASONS);
-  return [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
+// Every Criterion but city, ZIP and Status, in five groups, each in Criteria order: met must-haves and met
+// nice-to-haves (✓), missed must-haves and missed nice-to-haves (✗, naming the Home's own fact), then facts the Home
+// has no record of ("? 2,000+ sq ft unknown"). A met wish reads in its need's place ("✓ 4 bd"); a wish missed while
+// its need is met is a missed nice-to-have. With nothing to list, the Home is for sale or rent in the city.
+function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string[] {
+  const metMust: string[] = [];
+  const metNice: string[] = [];
+  const missedMust: string[] = [];
+  const missedNice: string[] = [];
+  const unknown: string[] = [];
+  const add = ({ label, priority, reason, miss, meets }: Criterion) => {
+    if (!reason) return;
+    const missed = miss ? miss(home) : meets(home) ? null : { words: null };
+    if (missed === null) (priority === "must" ? metMust : metNice).push(`✓ ${reason(home)}`);
+    else if (missed.words === null) unknown.push(`? ${label} unknown`);
+    else (priority === "must" ? missedMust : missedNice).push(`✗ ${missed.words}`);
+  };
+  for (const criterion of list) {
+    const { wish } = criterion;
+    if (!wish || !criterion.meets(home)) add(criterion);
+    else if (wish.meets(home)) add({ ...wish, priority: criterion.priority });
+    else {
+      add(criterion);
+      add(wish);
+    }
+  }
+  const reasons = [...metMust, ...metNice, ...missedMust, ...missedNice, ...unknown];
+  return reasons.length > 0 ? reasons : [`✓ ${statusLabels[home.status]} in ${criteria.city}`];
 }
 
 // With none of the facts a building has, a Home is most likely a bare lot, whatever its listing says.
