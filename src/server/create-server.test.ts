@@ -686,9 +686,14 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "Translate vague or undefined words into criteria the app can filter on, by your own judgment",
   );
   expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
-  // Fair housing (FOLLOWUPS row 18): who lives somewhere is never a Criterion or an Unchecked Request.
+  // Fair housing (FOLLOWUPS row 18): the person's own household may shape the home as nice-to-haves only, and who
+  // lives nearby is never a Criterion or an Unchecked Request.
   expect(tools[0]?.description).toContain(
-    "Never turn words about who lives somewhere (children, families, ages, religion, race, disability and the like) into criteria or uncheckedRequests",
+    "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves about the home itself",
+  );
+  expect(tools[0]?.description).toContain("never must-haves");
+  expect(tools[0]?.description).toContain(
+    "Never turn words about who lives nearby (other families, ages, religion, race, disability and the like) into criteria or uncheckedRequests",
   );
   expect(tools[0]?.description).toContain(
     "priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if', 'if possible')",
