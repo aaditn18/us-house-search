@@ -61,6 +61,16 @@ A part of the person's request that no **Criterion** can check yet, such as "nea
 as a "Can't check" chip so it is never silently dropped.
 _Avoid_: unmapped criterion, unsupported filter, couldNotMap
 
+**Query Check**:
+The code's check that a search's **Criteria** agree with the prices and bed counts the person's request states, so
+ChatGPT can't silently search for a number the person never said.
+_Avoid_: validation, sanity check
+
+**Mismatch Reason**:
+Why ChatGPT's **Criteria** differ on purpose from a number the request states, from a fixed list (income, monthly
+payment, other cost, limit removed, approximate, other); a search carrying one passes the **Query Check**.
+_Avoid_: override, excuse
+
 **Match**:
 A **Home** known to meet every **Must-have** of a search.
 _Avoid_: hit, result, exact match
