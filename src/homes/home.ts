@@ -76,6 +76,12 @@ export type HomeRef = {
 export type WidgetHomes = { homes: Home[] };
 
 /**
+ * The time search_homes answered, in milliseconds since the epoch, in every answer's _meta: a widget asks for the side
+ * panel only for a new answer, so one ChatGPT restarts with its old answer never takes the panel back (ADR 0004).
+ */
+export type Searched = { searchedAt: number };
+
+/**
  * What search_homes returns as structured content, and what the widget renders. The summary is the line the model
  * also gets, such as "37 matches in Austin, TX, from 1,000 of the city's 9,612 listings.", so both say the same thing.
  */

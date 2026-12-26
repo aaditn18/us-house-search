@@ -1,0 +1,69 @@
+import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import { expect, test } from "vitest";
+import { hostFrom } from "./host.ts";
+
+type Handler = (params: Record<string, unknown>) => void;
+
+/**
+ * A stand-in for ChatGPT's end of the MCP Apps bridge, with only what hostFrom uses. As the bridge documents, a display
+ * mode request is answered with the mode set.
+ */
+function fakeBridge(context: McpUiHostContext = {}) {
+  const handlers = new Map<string, Handler[]>();
+  const app = {
+    addEventListener: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    getHostContext: () => context,
+    requestDisplayMode: async ({ mode }: { mode: string }) => ({ mode }),
+  };
+  const emit = (event: string, params: Record<string, unknown> = {}) => {
+    for (const handler of handlers.get(event) ?? []) handler(params);
+  };
+  // Only the methods above are called, so the rest of App's surface is never reached.
+  return { app: app as unknown as App, emit };
+}
+
+test("a tool result that arrives before the widget listens is still handed to it", () => {
+  const { app, emit } = fakeBridge();
+  const host = hostFrom(app);
+  emit("toolresult", { structuredContent: { summary: "1 match" } });
+
+  const seen: unknown[] = [];
+  host.onToolResult((result) => seen.push(result.structuredContent));
+
+  expect(seen).toEqual([{ summary: "1 match" }]);
+});
+
+test("a cancel that arrives before the widget listens is still handed to it", () => {
+  const { app, emit } = fakeBridge();
+  const host = hostFrom(app);
+  emit("toolcancelled");
+
+  let cancelled = false;
+  host.onToolCancelled(() => {
+    cancelled = true;
+  });
+
+  expect(cancelled).toBe(true);
+});
+
+test("a listener that unsubscribed hears no later results", () => {
+  const { app, emit } = fakeBridge();
+  const host = hostFrom(app);
+  const seen: unknown[] = [];
+  const unsubscribe = host.onToolResult((result) => seen.push(result.structuredContent));
+
+  unsubscribe();
+  emit("toolresult", { structuredContent: { summary: "1 match" } });
+
+  expect(seen).toEqual([]);
+});
+
+test("the mode ChatGPT grants wins over the mode in the context it sent at connect", async () => {
+  const { app } = fakeBridge({ displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"] });
+  const host = hostFrom(app);
+
+  await host.requestFullscreen();
+
+  expect(host.displayMode()).toEqual({ mode: "fullscreen", offered: ["inline", "fullscreen"] });
+});

@@ -21,6 +21,7 @@ import {
   type Home,
   type HomeRef,
   propertyTypes,
+  type Searched,
   type SearchResult,
   type SquareFeet,
   type WidgetHomes,
@@ -446,6 +447,12 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     },
     async (args, ctx) => {
       const started = performance.now();
+      // On every answer, so a widget ChatGPT restarts with this answer later can tell it isn't new (ADR 0004).
+      const searched: Searched = { searchedAt: Date.now() };
+      // Opened for every answer, even one that only asks for a city, since any answer can hold the side panel: the
+      // chat remembers its newest, which is_newest_search compares a widget's answer with.
+      const chat = memory.chat(idsOf(ctx.mcpReq._meta));
+      chat?.answered(searched.searchedAt);
       const entry: Omit<SearchLog, "durationMs"> = {
         event: "search_homes",
         outcome: "failed",
@@ -459,6 +466,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         metaKeys: Object.keys(ctx.mcpReq._meta ?? {}).sort(),
         skipped: 0,
         skippedFields: [],
+        ...(chat ? { chatKnown: chat.known } : {}),
       };
       try {
         const { query } = args;
@@ -474,7 +482,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           homes: Home[] = [],
         ) => {
           Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-          const widget: WidgetHomes = { homes };
+          const widget: WidgetHomes & Searched = { homes, ...searched };
           return {
             content: [{ type: "text" as const, text }],
             structuredContent: { query, uncheckedRequests, ...result, homes: homes.map(toRef) },
@@ -497,16 +505,13 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         if (named && !city) {
           entry.outcome = "uncoveredCity";
           const text = `criteria.city "${named}" isn't covered: pass ${cityNames.join(" or ")}, or tell the person it isn't covered yet.`;
-          return { content: [{ type: "text" as const, text }], isError: true };
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         if (!city) {
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
-        // Opened only once there is a search, so a call that only asks for a city doesn't keep the chat alive.
-        const chat = memory.chat(idsOf(ctx.mcpReq._meta));
-        if (chat) entry.chatKnown = chat.known;
         // An exact repeat of a query and Criteria this chat had rejected is accepted, with or without a reason, so
         // no search is rejected twice.
         const search = { query, criteria };
@@ -524,7 +529,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           chat?.reject(search);
           entry.outcome = "mismatch";
           entry.mismatch = { field: "price", reason };
-          return { content: [{ type: "text" as const, text: disagrees }], isError: true };
+          return { content: [{ type: "text" as const, text: disagrees }], isError: true, _meta: searched };
         }
         if (mismatch && !reason && !repeated) {
           chat?.reject(search);
@@ -533,7 +538,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const reasons = orList([...mismatchReasons]);
           const fix = `Correct criteria.${field}, or resend the same criteria with a mismatchReason: ${reasons}.`;
           const text = `${message} ${fix}`;
-          return { content: [{ type: "text" as const, text }], isError: true };
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const change = chat?.last ? changeBetween(chat.last, criteria) : null;
         chat?.accept(criteria);
@@ -551,7 +556,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const summary = unavailable
             ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
             : `${city} isn't cached yet, so there are no Homes to show.`;
-          const result = { city, criteria, summary, ...nothing, change };
+          // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
+          const result = { city, criteria, summary, ...nothing, chips: chipsFor(criteria, uncheckedRequests), change };
           return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
         }
 
@@ -613,6 +619,30 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
       }
+    },
+  );
+
+  // The widget asks this before it asks for the side panel, so that only the chat's newest answer takes it: ChatGPT
+  // restarts an earlier search's widget on a reload or a scroll back and hands it its old answer (ADR 0004).
+  registerAppTool(
+    server,
+    "is_newest_search",
+    {
+      title: "Is this the newest search",
+      description: "Only for the US House Search widget: whether its search_homes answer is its chat's newest.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({
+        searchedAt: z.number().int().nonnegative().describe("The searchedAt in the search_homes answer's _meta."),
+      }),
+    },
+    async ({ searchedAt }, ctx) => {
+      const ids = idsOf(ctx.mcpReq._meta);
+      const newestAnswer = memory.newestAnswer(ids);
+      // Null only when ChatGPT sends no ids to name the chat. A named chat with no answer in memory had its answers
+      // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
+      const newest = !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer;
+      return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
     },
   );
 

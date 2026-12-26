@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type Chip, statusLabels } from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
 
@@ -22,13 +22,26 @@ const priorityName = {
   unchecked: "not applied",
 } satisfies Record<Chip["priority"], string>;
 
-/**
- * The inline carousel of Home Cards from one search_homes result: the model-facing result (structuredContent) gives
- * the chips and the line, and the full Homes come from the result's _meta, which only the widget receives.
- */
-export function HomeCards({ result, homes }: { result: SearchResult; homes: Home[] }) {
+/** Where the Home Cards show: the Results Panel's grid in ChatGPT's side panel, or a carousel in the chat. */
+export type Layout = "panel" | "carousel";
+
+/** The Results Panel's region in ChatGPT's side panel, whatever it holds: a search's Home Cards or only a message. */
+export function ResultsPanel({ children }: { children: ReactNode }) {
   return (
-    <section className="home-cards">
+    <section className="home-cards panel" aria-label="Results panel">
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The Home Cards from one search_homes result, as the Results Panel or as the inline carousel: the model-facing result
+ * (structuredContent) gives the chips and the line, and the full Homes come from the result's _meta, which only the
+ * widget receives.
+ */
+export function HomeCards({ result, homes, layout }: { result: SearchResult; homes: Home[]; layout: Layout }) {
+  const cards = (
+    <>
       {result.chips.length > 0 && (
         <ul className="chips" aria-label="Criteria">
           {result.chips.map(({ label, priority }) => (
@@ -39,19 +52,23 @@ export function HomeCards({ result, homes }: { result: SearchResult; homes: Home
         </ul>
       )}
       <p className="count">{result.summary}</p>
-      <ul className="carousel" aria-label="Homes">
-        {homes.map((home) => (
-          // The server keeps one Home per property, so a RentCast id is unique within a result.
-          <HomeCard key={home.id} home={home} />
-        ))}
-      </ul>
+      {/* A result with no Homes is only its message, such as "Which city?" or a city not cached yet. */}
+      {homes.length > 0 && (
+        <ul className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
+          {homes.map((home) => (
+            // The server keeps one Home per property, so a RentCast id is unique within a result.
+            <HomeCard key={home.id} home={home} />
+          ))}
+        </ul>
+      )}
       {result.updatedDaysAgo !== null && (
         <p className="updated">
           Updated {result.updatedDaysAgo} {result.updatedDaysAgo === 1 ? "day" : "days"} ago
         </p>
       )}
-    </section>
+    </>
   );
+  return layout === "panel" ? <ResultsPanel>{cards}</ResultsPanel> : <section className="home-cards">{cards}</section>;
 }
 
 function HomeCard({ home }: { home: Home }) {

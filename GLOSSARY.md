@@ -26,6 +26,12 @@ The compact view of one **Home** in the results: photo or map, **Status** tag, p
 address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
+**Results Panel**:
+The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
+and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds
+it; an earlier search shows in the chat as a carousel of its Home Cards.
+_Avoid_: card, widget, view
+
 **Chip**:
 One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
 **Must-have** such as "Under $600k", a **Nice-to-have** such as "Nice: Townhouse", or "Can't check: charming".
@@ -88,9 +94,10 @@ such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".
 _Avoid_: diff, delta
 
 **Chat Memory**:
-What the app keeps for one chat of one person: its latest accepted **Criteria** and the searches the **Query Check**
-rejected, so a refinement's change can be shown and no search is rejected twice. In memory only, and gone 24 hours
-after the chat's last search.
+What the app keeps for one chat of one person: its latest accepted **Criteria**, the searches the **Query Check**
+rejected, and when its newest search was answered, so a refinement's change can be shown, no search is rejected twice,
+and only the newest search holds the **Results Panel**. Every search counts, even one that only asks for a city. In
+memory only, and gone 24 hours after the chat's last search.
 _Avoid_: session, history, conversation state
 
 **Match**:

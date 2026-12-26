@@ -22,6 +22,8 @@ export type Chat = {
   reject: (search: Search) => void;
   /** Remembers the Criteria as the chat's latest accepted. */
   accept: (criteria: Criteria) => void;
+  /** Remembers that search_homes answered at this time, so an older answer is no longer the newest (ADR 0004). */
+  answered: (searchedAt: number) => void;
 };
 
 export type ChatMemory = {
@@ -30,9 +32,14 @@ export type ChatMemory = {
    * gets no memory. Ids and searches are kept only as hashes, and nothing leaves the process.
    */
   chat: (ids: ChatIds) => Chat | null;
+  /**
+   * When the chat's newest search_homes answer was made, in milliseconds since the epoch: null without both ids, or
+   * when the memory holds no answer of the chat. Only reads, so it never keeps a chat alive.
+   */
+  newestAnswer: (ids: ChatIds) => number | null;
 };
 
-type Stored = { last: Criteria | null; rejected: Set<string>; searchedAt: number };
+type Stored = { last: Criteria | null; rejected: Set<string>; lastSearchAt: number; newestAnswer: number | null };
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -42,17 +49,18 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
   // the same expiry when the app runs on more than one server.
   const chats = new Map<string, Stored>();
   const lifetime = CHAT_MEMORY_HOURS * 60 * 60 * 1000;
+  const expired = (stored: Stored, time: number) => time - stored.lastSearchAt >= lifetime;
   return {
     chat: ({ user, conversation }) => {
       if (!user || !conversation) return null;
       const time = now();
       // shortcut: sweeps every chat on each search, fine for the chats of a few people; keep them in expiry order
       // when the server holds thousands.
-      for (const [key, stored] of chats) if (time - stored.searchedAt >= lifetime) chats.delete(key);
+      for (const [key, stored] of chats) if (expired(stored, time)) chats.delete(key);
       const key = hash([user, conversation]);
       const known = chats.get(key);
-      const stored = known ?? { last: null, rejected: new Set<string>(), searchedAt: time };
-      stored.searchedAt = time;
+      const stored = known ?? { last: null, rejected: new Set<string>(), lastSearchAt: time, newestAnswer: null };
+      stored.lastSearchAt = time;
       chats.set(key, stored);
       return {
         known: known !== undefined,
@@ -62,7 +70,15 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
         accept: (criteria) => {
           stored.last = criteria;
         },
+        answered: (searchedAt) => {
+          stored.newestAnswer = Math.max(stored.newestAnswer ?? searchedAt, searchedAt);
+        },
       };
+    },
+    newestAnswer: ({ user, conversation }) => {
+      if (!user || !conversation) return null;
+      const stored = chats.get(hash([user, conversation]));
+      return stored && !expired(stored, now()) ? stored.newestAnswer : null;
     },
   };
 }
