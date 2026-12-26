@@ -11,7 +11,7 @@ export type Bounds<T extends number = number> = { min?: T; max?: T };
  * One fact's Criterion, with its priority and, for a must-have, an optional wish within it: "3+ beds, ideally 4" is
  * { min: 3, priority: "must", ideally: { min: 4, max: 4 } }. Every kind of Criterion takes a wish this one way.
  */
-export type Wishful<V> = V & { priority: Priority; ideally?: V };
+export type Wishful<V> = V & ({ priority: "must"; ideally?: V } | { priority: "nice"; ideally?: never });
 
 /** A range of a count, a size or a price. */
 export type Range<T extends number = number> = Wishful<Bounds<T>>;
@@ -85,45 +85,36 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     reason: null,
     meets: (home) => status === "either" || home.status === status,
   });
-  if (price) {
+  if (price)
     list.push(
-      wishful(
+      rangeCriterion(
         price,
-        ranged(
-          (bounds) => priceLabel(status, bounds),
-          (home) => home.price.dollars,
-        ),
+        (bounds) => priceLabel(status, bounds),
+        (home) => home.price.dollars,
       ),
     );
-  }
   if (beds)
     list.push(
-      wishful(
+      rangeCriterion(
         beds,
-        ranged(
-          (bounds) => rangeLabel(bounds, "bd"),
-          (home) => home.beds,
-        ),
+        (bounds) => rangeLabel(bounds, "bd"),
+        (home) => home.beds,
       ),
     );
   if (baths)
     list.push(
-      wishful(
+      rangeCriterion(
         baths,
-        ranged(
-          (bounds) => rangeLabel(bounds, "ba"),
-          (home) => home.baths,
-        ),
+        (bounds) => rangeLabel(bounds, "ba"),
+        (home) => home.baths,
       ),
     );
   if (squareFeet) {
     list.push(
-      wishful(
+      rangeCriterion(
         squareFeet,
-        ranged(
-          (bounds) => rangeLabel(bounds, "sq ft"),
-          (home) => home.squareFeet,
-        ),
+        (bounds) => rangeLabel(bounds, "sq ft"),
+        (home) => home.squareFeet,
       ),
     );
   }
@@ -159,9 +150,13 @@ function wishful<V>(value: Wishful<V>, make: (value: V, priority: Priority) => C
   return value.ideally ? { ...need, wish: make(value.ideally, "nice") } : need;
 }
 
-// A range Criterion over one of a Home's facts; a Home without the fact on record never meets it.
-function ranged<T extends number>(labelOf: (bounds: Bounds<T>) => string, fact: (home: Home) => T | null) {
-  return ({ min, max }: Bounds<T>, priority: Priority): Criterion => {
+// A range Criterion over one of a Home's facts, with its wish; a Home without the fact on record never meets it.
+function rangeCriterion<T extends number>(
+  range: Range<T>,
+  labelOf: (bounds: Bounds<T>) => string,
+  fact: (home: Home) => T | null,
+): Criterion {
+  return wishful(range, ({ min, max }, priority) => {
     const label = labelOf({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) });
     return {
       label,
@@ -172,7 +167,7 @@ function ranged<T extends number>(labelOf: (bounds: Bounds<T>) => string, fact: 
         return value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);
       },
     };
-  };
+  });
 }
 
 /** How a property type reads inside a sentence; a chip or a Match Reason capitalizes its first word. */

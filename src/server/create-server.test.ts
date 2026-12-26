@@ -257,6 +257,27 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
   ).toEqual(["Nice: 78704", "For sale", "Nice: 4 bd"]);
 });
 
+test("a wish may leave open a bound its need already sets", async () => {
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "1,500 to 2,500 sq ft, ideally 2,000+",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        squareFeet: { min: 1500, max: 2500, priority: "must", ideally: { min: 2000 } },
+      },
+    },
+  });
+
+  expect(result.isError).toBeFalsy();
+  const content = result.structuredContent as { chips: { label: string }[] };
+  expect(content.chips.at(-1)?.label).toBe("1,500–2,500 sq ft, ideally 2,000+ sq ft");
+});
+
 test("with ZIPs, search_homes keeps only Homes in them, and the line names the ZIPs instead of the city", async () => {
   const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: realAustin.forRent } });
   const client = await connect({ provider: await liveProvider(rentCast) });
@@ -851,6 +872,16 @@ test.each([
     "a wish on a nice-to-have",
     { status: "either", beds: { min: 3, priority: "nice", ideally: { min: 4 } } },
     "beds.ideally needs priority must",
+  ],
+  [
+    "a wish whose minimum is above its maximum",
+    { status: "either", beds: { min: 3, priority: "must", ideally: { min: 5, max: 4 } } },
+    "beds.ideally.min must be at most",
+  ],
+  [
+    "a wished price above the need's maximum",
+    { status: "forSale", price: { max: 500000, priority: "must", ideally: { max: 600000 } } },
+    "price.ideally must lie within criteria.price",
   ],
   [
     "a wish outside its need",

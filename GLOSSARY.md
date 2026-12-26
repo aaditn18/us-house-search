@@ -53,7 +53,7 @@ _Avoid_: optional, soft filter, preference
 **Wish**:
 A **Nice-to-have** within a **Must-have** on the same fact, such as "ideally 4" in "3+ beds, ideally 4". A **Home**
 meeting it ranks higher; it shows inside its **Must-have**'s **Chip** ("3+ bd, ideally 4 bd"), never as a chip of its
-own.
+own. The tool argument that carries it is named `ideally`, after how people say it.
 _Avoid_: preference, ideal, soft bound
 
 **Unchecked Request**:
