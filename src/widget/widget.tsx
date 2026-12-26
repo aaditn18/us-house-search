@@ -26,7 +26,11 @@ async function isNewest(host: Host, searchedAt: number): Promise<boolean | null>
   }
 }
 
-type View = { kind: "searching" } | { kind: "failed" } | { kind: "results"; result: SearchResult; homes: Home[] };
+// Each arriving result is numbered, so the Results Panel starts its paging again for a new one (ticket #53).
+type View =
+  | { kind: "searching" }
+  | { kind: "failed" }
+  | { kind: "results"; result: SearchResult; homes: Home[]; arrival: number };
 
 /**
  * Renders each search_homes result: as the Results Panel in ChatGPT's side panel, which it asks for when its result
@@ -45,7 +49,13 @@ export function Widget({ host }: { host: Host }) {
         const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
         if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
         if (isError || !structuredContent || !homes) setView({ kind: "failed" });
-        else setView({ kind: "results", result: structuredContent as SearchResult, homes });
+        else
+          setView((last) => ({
+            kind: "results",
+            result: structuredContent as SearchResult,
+            homes,
+            arrival: last.kind === "results" ? last.arrival + 1 : 0,
+          }));
         // Only for the chat's newest answer: ChatGPT restarts a widget on a reload or a scroll back with its old
         // answer, and asking then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be
         // granted, so the widget stays the carousel there.
@@ -68,7 +78,9 @@ export function Widget({ host }: { host: Host }) {
   }, [host]);
 
   const layout = mode === "fullscreen" ? "panel" : "carousel";
-  if (view.kind === "results") return <HomeCards result={view.result} homes={view.homes} layout={layout} />;
+  if (view.kind === "results") {
+    return <HomeCards key={view.arrival} result={view.result} homes={view.homes} layout={layout} />;
+  }
   const message = <p>{view.kind === "failed" ? "No homes to show for this request." : "Searching homes…"}</p>;
   return layout === "panel" ? <ResultsPanel>{message}</ResultsPanel> : message;
 }

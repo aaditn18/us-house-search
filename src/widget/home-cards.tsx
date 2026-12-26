@@ -34,6 +34,9 @@ export function ResultsPanel({ children }: { children: ReactNode }) {
   );
 }
 
+// How many Homes the panel shows at first and adds with each "Show more"; the carousel shows only the first page.
+const PAGE = 10;
+
 // "38 matches", or "6 matches · 4 similar" when Similar Homes fill the places the Matches leave.
 function countOf({ matches, similar }: SearchResult): string {
   const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"}`;
@@ -46,6 +49,10 @@ function countOf({ matches, similar }: SearchResult): string {
  * only the widget receives.
  */
 export function HomeCards({ result, homes, layout }: { result: SearchResult; homes: Home[]; layout: Layout }) {
+  // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
+  // HomeCards (the Widget keys it), so it starts again at the first page.
+  const [shown, setShown] = useState(PAGE);
+  const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
   const chips = result.chips.length > 0 && (
     <ul className="chips" aria-label="Criteria">
       {result.chips.map(({ label, priority }) => (
@@ -57,7 +64,7 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
   );
   const grid = homes.length > 0 && (
     <ul className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
-      {homes.map((home) => (
+      {visible.map((home) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
         <HomeCard key={home.id} home={home} />
       ))}
@@ -96,6 +103,18 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
       </header>
       {chips}
       {grid}
+      {visible.length < homes.length ? (
+        <button type="button" className="more" onClick={() => setShown(shown + PAGE)}>
+          Show more
+        </button>
+      ) : (
+        // The server sends at most 50 of the Matches, so past them only a narrower search can show the rest.
+        result.matches > homes.length && (
+          <p className="end">
+            Showing {count.format(homes.length)} of {count.format(result.matches)}: add a filter to narrow it
+          </p>
+        )
+      )}
       {note && <p className="note">{note}</p>}
     </ResultsPanel>
   );

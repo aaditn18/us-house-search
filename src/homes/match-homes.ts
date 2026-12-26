@@ -4,6 +4,9 @@ import type { Home } from "./home.ts";
 /** How many Homes a search shows: Matches first, then Similar Homes to fill the rest. */
 export const PLACES = 10;
 
+/** How many Matches the widget gets, for the Results Panel's "Show more"; the model still gets the first PLACES. */
+export const PANEL_HOMES = 50;
+
 /**
  * What matching found: every Match (GLOSSARY.md), most nice-to-haves met first, then newest listed; and the Similar
  * Homes that fill the places the Matches leave.

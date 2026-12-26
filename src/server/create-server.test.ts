@@ -90,6 +90,68 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
   });
 });
 
+// 60 Matches for sale: the 8 fake sale listings and 52 copies of the first under new ids, listed a day apart so the
+// order is newest first by id number.
+const sixtyForSale = [
+  ...listings.forSale,
+  ...Array.from({ length: 52 }, (_, index) => ({
+    ...(listings.forSale as Record<string, unknown>[])[0],
+    id: `${100 + index}-Copy-St,-Austin,-TX-78723`,
+    listedDate: new Date(Date.UTC(2026, 11, 20) - index * 86_400_000).toISOString(),
+  })),
+];
+
+test("with many Matches, search_homes gives the widget 50 Homes and the model only the first 10 references", async () => {
+  const client = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: sixtyForSale } })) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes for sale in Austin", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+
+  const content = result.structuredContent as {
+    matches: number;
+    similar: number;
+    homes: { id: string; position: number }[];
+  };
+  const widget = (result._meta as { homes: { id: string; similar: boolean }[] }).homes;
+  expect({ matches: content.matches, similar: content.similar }).toEqual({ matches: 60, similar: 0 });
+  expect(widget).toHaveLength(50);
+  expect(widget.every(({ similar }) => !similar)).toBe(true);
+  // The model's view of a search is unchanged: the first 10 Homes, numbered from 1.
+  expect(content.homes.map(({ position }) => position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  expect(content.homes.map(({ id }) => id)).toEqual(widget.slice(0, 10).map(({ id }) => id));
+  expect(widget.slice(0, 3).map(({ id }) => id)).toEqual([
+    "100-Copy-St,-Austin,-TX-78723",
+    "101-Copy-St,-Austin,-TX-78723",
+    "102-Copy-St,-Austin,-TX-78723",
+  ]);
+});
+
+test("with few Matches, Similar Homes still fill only up to 10 places in the widget too", async () => {
+  // 1 Match and 9 Similar Homes, as the count line test over the real Austin records shows.
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale }, rental: { body: [] } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "a 3+ bed house in Austin under $600k",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        price: { max: 600000, priority: "must" },
+        beds: { min: 3, priority: "must" },
+        propertyTypes: { types: ["singleFamily"], priority: "must" },
+      },
+    },
+  });
+
+  const widget = (result._meta as { homes: { similar: boolean }[] }).homes;
+  expect(widget.map(({ similar }) => similar)).toEqual([false, true, true, true, true, true, true, true, true, true]);
+  expect((result.structuredContent as { homes: unknown[] }).homes).toHaveLength(10);
+});
+
 // The ticket's example, over the real Austin records: of the 18 for sale, four townhouses and condos have 3+ bd, 2+ ba
 // and 1,500+ sq ft, and one of them is in 78704.
 const townhouseOrCondo = {

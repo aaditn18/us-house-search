@@ -27,7 +27,7 @@ import {
   type Status,
   type WidgetHomes,
 } from "../homes/home.ts";
-import { matchHomes, PLACES } from "../homes/match-homes.ts";
+import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
 import {
   checkQuery,
   type Mismatch,
@@ -331,7 +331,7 @@ export type SearchLog = {
   ageDays: number | null;
   /** RentCast requests the app sent in the cap's 31-day window. */
   requestsUsed: number | null;
-  /** Homes shown. */
+  /** Homes the widget got: up to 50 for the Results Panel to page through. */
   homes: number;
   /** Every Match, shown or not. */
   matches: number;
@@ -497,7 +497,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const widget: WidgetHomes & Searched = { homes, ...searched };
           return {
             content: [{ type: "text" as const, text }],
-            structuredContent: { query, uncheckedRequests, ...result, homes: homes.map(toRef) },
+            // The model sees the first PLACES, as it did before the panel held more for "Show more".
+            structuredContent: { query, uncheckedRequests, ...result, homes: homes.slice(0, PLACES).map(toRef) },
             _meta: widget,
           };
         };
@@ -582,7 +583,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
         }
         const { matches, similar } = matchHomes(parsed.homes, criteria);
-        const shown = [...matches.slice(0, PLACES), ...similar].map((home) => ({
+        // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
+        const shown = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
           ...home,
           mapUrl: maps?.urlFor(home.id) ?? null,
         }));
@@ -608,7 +610,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           sample: !coverage.complete,
           staleDays,
           change,
-          cheaperMax: cheaperMax(shown),
+          // From the Homes the model sees, so "cheaper" reads the same price as before.
+          cheaperMax: cheaperMax(shown.slice(0, PLACES)),
           headline: headlineFor(parsed.homes, criteria, matches),
           // Data a day old or more says so below the cards, unless the stale notice already gives its age.
           updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
