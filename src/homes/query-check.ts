@@ -34,6 +34,25 @@ export function checkQuery(query: string, criteria: Criteria): Mismatch | null {
   return null;
 }
 
+/**
+ * Whether a mismatchReason agrees with the price it explains: a reason that works a price out (income, a monthly
+ * payment, another cost, a rounded figure) needs that price, and a removed limit needs none. Null when it agrees, or
+ * for "other", which says nothing about the price; otherwise the sentence for ChatGPT. Pure.
+ */
+export function reasonDisagrees(reason: MismatchReason, criteria: Criteria): string | null {
+  if (reason === "other") return null;
+  if (reason === "limitRemoved") {
+    return criteria.price
+      ? "mismatchReason limitRemoved means the price limit is gone: leave criteria.price out."
+      : null;
+  }
+  if (criteria.price) return null;
+  const price =
+    reason === "approximate" ? "the price the person roughly said" : "the price range it affords, as you judge";
+  const rule = "A mismatchReason explains a price; it never replaces one.";
+  return `mismatchReason ${reason} needs criteria.price: ${price}. ${rule}`;
+}
+
 type Bounds = Pick<Range, "min" | "max">;
 
 /** A number the request states, and whether the words before it say more than or fewer than. */

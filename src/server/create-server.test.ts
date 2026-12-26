@@ -836,6 +836,8 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   );
   expect(tools[0]?.description).toContain("City and status are always must-haves.");
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
+  // A reason explains a price ChatGPT worked out; it never stands in for one.
+  expect(tools[0]?.description).toContain("A mismatchReason explains a price; it never replaces one");
   // The query check's way out, for a difference ChatGPT made on purpose.
   expect(tools[0]?.description).toContain(
     "When the tool says the criteria disagree with a number the person stated, correct them; if the difference is on purpose",
@@ -1627,4 +1629,57 @@ test("a price with commas only, said per month, is still checked", async () => {
 
   expect(result.isError).toBe(true);
   expect(JSON.stringify(result.content)).toContain("The request states $2,500, but criteria.price is under $1,500.");
+});
+
+const incomeQuery = "I make $120k a year, what can I afford in Austin?";
+
+test.each([
+  ["income", incomeQuery, {}, "mismatchReason income needs criteria.price"],
+  [
+    "monthlyPayment",
+    "a house in Austin with a mortgage payment of $3,000 a month",
+    {},
+    "mismatchReason monthlyPayment needs criteria.price",
+  ],
+  [
+    "otherCost",
+    "I have $50k for a down payment, what's in reach in Austin?",
+    {},
+    "mismatchReason otherCost needs criteria.price",
+  ],
+  ["approximate", "a home in Austin for $600k-ish", {}, "mismatchReason approximate needs criteria.price"],
+  [
+    "limitRemoved",
+    "forget the $600k limit",
+    { price: { max: 600000, priority: "must" } },
+    "mismatchReason limitRemoved means the price limit is gone",
+  ],
+])(
+  "search_homes rejects mismatchReason %s when the price disagrees with it, and fetches nothing",
+  async (reason, query, price, message) => {
+    const logged: LogEntry[] = [];
+    const rentCast = fakeRentCast();
+    const client = await connect({ provider: await liveProvider(rentCast), logged });
+
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query, criteria: { city: "Austin, TX", status: "forSale", ...price }, mismatchReason: reason },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(message);
+    expect(rentCast.requests).toEqual([]);
+    expect(logged[0]).toMatchObject({ outcome: "mismatch", mismatch: { field: "price", reason } });
+  },
+);
+
+test("mismatchReason other needs nothing of the price", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: incomeQuery, criteria: { city: "Austin, TX", status: "forSale" }, mismatchReason: "other" },
+  });
+
+  expect(result.isError ?? false).toBe(false);
 });

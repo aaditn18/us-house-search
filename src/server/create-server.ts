@@ -22,7 +22,13 @@ import {
   type WidgetHomes,
 } from "../homes/home.ts";
 import { matchHomes } from "../homes/match-homes.ts";
-import { checkQuery, type Mismatch, type MismatchReason, mismatchReasons } from "../homes/query-check.ts";
+import {
+  checkQuery,
+  type Mismatch,
+  type MismatchReason,
+  mismatchReasons,
+  reasonDisagrees,
+} from "../homes/query-check.ts";
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
@@ -337,6 +343,8 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         "on purpose, resend them unchanged with mismatchReason: income ('I make $120k'), monthlyPayment ('$3,000 a",
         "month' for a home for sale), otherCost (a down payment), limitRemoved ('forget the $600k limit'), approximate",
         "or other.",
+        "A mismatchReason explains a price; it never replaces one: with income, monthlyPayment, otherCost or",
+        "approximate, pass the price you worked out, and with limitRemoved leave the price out.",
         "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
         "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
@@ -424,6 +432,13 @@ export function createServer({ provider, widgetHtml, log, maps }: ServerInputs):
         const reason = args.mismatchReason;
         if (mismatch || reason) {
           entry.mismatch = { ...(mismatch ? { field: mismatch.field } : {}), ...(reason ? { reason } : {}) };
+        }
+        // A reason explains a price ChatGPT worked out, or one the person dropped; it never stands in for the price.
+        const disagrees = reason ? reasonDisagrees(reason, criteria) : null;
+        if (reason && disagrees) {
+          entry.outcome = "mismatch";
+          entry.mismatch = { field: "price", reason };
+          return { content: [{ type: "text" as const, text: disagrees }], isError: true };
         }
         if (mismatch && !reason) {
           entry.outcome = "mismatch";
