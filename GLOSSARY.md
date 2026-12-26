@@ -27,6 +27,33 @@ were fetched and whether they hold every **Listing** that search matches. A Snap
 is a **Sample**.
 _Avoid_: cache, cached set, city cache, dump
 
+**Criterion**:
+One condition from the person's request that a **Home** is checked against, such as 3+ beds or under $600k, marked
+**Must-have** or **Nice-to-have**. A search's Criteria are all of them together.
+_Avoid_: filter, constraint, requirement, preference
+
+**Must-have**:
+A **Criterion** a **Home** has to meet to count as a match; a plainly stated condition is one by default.
+_Avoid_: required, hard filter
+
+**Nice-to-have**:
+A **Criterion** that ranks matching **Homes** without excluding any, from words such as "ideally" or "bonus if".
+_Avoid_: optional, soft filter, preference
+
+**Unchecked Request**:
+A part of the person's request that no **Criterion** can check yet, such as "near good schools" or "charming", shown
+as a "Can't check" chip so it is never silently dropped.
+_Avoid_: unmapped criterion, unsupported filter, couldNotMap
+
+**Match**:
+A **Home** known to meet every **Must-have** of a search.
+_Avoid_: hit, result, exact match
+
+**Similar Home**:
+A **Home** that misses or has no data for some **Must-haves** but stays near the search, shown after the **Matches**
+to fill the results and never called a match. Its city, ZIP and **Status** always meet the search.
+_Avoid_: close match, near miss, partial match, unconfirmed match
+
 **Match Reason**:
 A very short line on a **Home Card** that says which of the person's criteria the **Home** met or missed.
 _Avoid_: highlight, badge, explanation
