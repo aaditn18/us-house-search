@@ -8,33 +8,65 @@ import { Widget } from "./widget.tsx";
 afterEach(cleanup);
 
 /**
- * A stand-in for ChatGPT's side of the MCP Apps bridge. Like ChatGPT, it starts every widget inline, offers inline
- * and fullscreen (the spike's finding), and grants fullscreen when asked.
+ * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
+ * latest result or cancel, and remembers that the widget asked for the side panel. Like ChatGPT, it starts every
+ * widget inline, offers inline and fullscreen (the spike's finding), and grants fullscreen when asked. A widget it
+ * restarts (`restarted`) has already asked for the panel.
  */
-function fakeHost(offered: DisplayMode[] = ["inline", "fullscreen"]) {
+function fakeHost({
+  offered = ["inline", "fullscreen"],
+  restarted = false,
+}: {
+  offered?: DisplayMode[];
+  restarted?: boolean;
+} = {}) {
   let mode: DisplayMode = "inline";
-  const toolResults: ((result: ToolResult) => void)[] = [];
-  const modeChanges: (() => void)[] = [];
+  let latest: ToolResult | null = null;
+  let cancelled = false;
+  let asked = restarted;
+  const toolResults = new Set<(result: ToolResult) => void>();
+  const cancels = new Set<() => void>();
+  const modeChanges = new Set<() => void>();
   const requested: DisplayMode[] = [];
+  const subscribe = <T,>(all: Set<T>, listener: T) => {
+    all.add(listener);
+    return () => {
+      all.delete(listener);
+    };
+  };
   const setMode = (next: DisplayMode) => {
     mode = next;
     for (const listener of modeChanges) listener();
   };
   const host: Host = {
-    onToolResult: (listener) => toolResults.push(listener),
-    onToolCancelled: () => {},
+    onToolResult: (listener) => {
+      if (latest) listener(latest);
+      return subscribe(toolResults, listener);
+    },
+    onToolCancelled: (listener) => {
+      if (cancelled) listener();
+      return subscribe(cancels, listener);
+    },
     displayMode: () => ({ mode, offered }),
-    onDisplayModeChange: (listener) => modeChanges.push(listener),
+    onDisplayModeChange: (listener) => subscribe(modeChanges, listener),
     requestFullscreen: async () => {
       requested.push("fullscreen");
+      asked = true;
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
+    panelRequested: () => asked,
   };
   const deliver = (result: ToolResult) =>
     act(async () => {
+      latest = result;
       for (const listener of toolResults) listener(result);
     });
-  return { host, requested, deliver, setMode: (next: DisplayMode) => act(() => setMode(next)) };
+  const cancel = () =>
+    act(() => {
+      cancelled = true;
+      for (const listener of cancels) listener();
+    });
+  return { host, requested, deliver, cancel, setMode: (next: DisplayMode) => act(() => setMode(next)) };
 }
 
 function home(id: string, similar = false): Home {
@@ -78,6 +110,26 @@ test("every search result asks ChatGPT for the side panel as it arrives", async 
   await deliver(searchResult([home("4217 Berkman Dr")]));
 
   expect(requested).toEqual(["fullscreen"]);
+});
+
+test("an earlier search that ChatGPT restarts in the chat doesn't take the side panel back", async () => {
+  // It asked once already, so the side panel now belongs to a newer search (ADR 0004).
+  const { host, requested, deliver } = fakeHost({ restarted: true });
+  render(<Widget host={host} />);
+
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  expect(requested).toEqual([]);
+  expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+});
+
+test("a cancelled search says there are no homes to show", async () => {
+  const { host, cancel } = fakeHost();
+  render(<Widget host={host} />);
+
+  await cancel();
+
+  expect(screen.getByText("No homes to show for this request.")).toBeTruthy();
 });
 
 test("in the side panel, the Results Panel shows every Match and Similar Home the result holds", async () => {
@@ -132,7 +184,7 @@ test("a rejected call takes the side panel too, with only its message", async ()
 });
 
 test("where ChatGPT offers no side panel, the widget shows the carousel without asking for one", async () => {
-  const { host, requested, deliver } = fakeHost(["inline"]);
+  const { host, requested, deliver } = fakeHost({ offered: ["inline"] });
   render(<Widget host={host} />);
 
   await deliver(searchResult([home("4217 Berkman Dr")]));

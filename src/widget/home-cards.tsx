@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type Chip, statusLabels } from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
 
@@ -25,14 +25,23 @@ const priorityName = {
 /** Where the Home Cards show: the Results Panel's grid in ChatGPT's side panel, or a carousel in the chat. */
 export type Layout = "panel" | "carousel";
 
+/** The Results Panel's region in ChatGPT's side panel, whatever it holds: a search's Home Cards or only a message. */
+export function ResultsPanel({ children }: { children: ReactNode }) {
+  return (
+    <section className="home-cards panel" aria-label="Results panel">
+      {children}
+    </section>
+  );
+}
+
 /**
  * The Home Cards from one search_homes result, as the Results Panel or as the inline carousel: the model-facing result
  * (structuredContent) gives the chips and the line, and the full Homes come from the result's _meta, which only the
  * widget receives.
  */
 export function HomeCards({ result, homes, layout }: { result: SearchResult; homes: Home[]; layout: Layout }) {
-  return (
-    <section className={`home-cards ${layout}`} {...(layout === "panel" ? { "aria-label": "Results panel" } : {})}>
+  const cards = (
+    <>
       {result.chips.length > 0 && (
         <ul className="chips" aria-label="Criteria">
           {result.chips.map(({ label, priority }) => (
@@ -57,8 +66,9 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
           Updated {result.updatedDaysAgo} {result.updatedDaysAgo === 1 ? "day" : "days"} ago
         </p>
       )}
-    </section>
+    </>
   );
+  return layout === "panel" ? <ResultsPanel>{cards}</ResultsPanel> : <section className="home-cards">{cards}</section>;
 }
 
 function HomeCard({ home }: { home: Home }) {
