@@ -47,6 +47,9 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .tag.forSale { background: var(--accent); color: #ffffff; }
 /* Outline in teal; the text takes the host text colour, since teal on a dark surface is below 4.5:1 contrast. */
 .tag.forRent { background: var(--surface); color: var(--text); }
+/* A Match's tag is outlined in teal, a Similar Home's in gray, so each card says which it is. The text takes the host
+   text colour, as on the For rent tag, since teal text on a dark surface is below 4.5:1 contrast. */
+.tag.match { background: var(--surface); color: var(--text); font-weight: 500; }
 /* Small and gray, so it reads as a note on the card rather than a second Status. */
 .tag.similar { background: var(--surface); color: var(--muted); border-color: var(--muted); font-weight: 500; }
 .body { padding: 10px 12px 12px; }

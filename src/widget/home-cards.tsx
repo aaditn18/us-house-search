@@ -68,7 +68,7 @@ function HomeCard({ home }: { home: Home }) {
         )}
         <span className="tags">
           <span className={`tag ${status}`}>{statusLabels[status]}</span>
-          {similar && <span className="tag similar">Similar</span>}
+          {similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
         </span>
       </div>
       <div className="body">

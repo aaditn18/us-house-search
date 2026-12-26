@@ -180,11 +180,15 @@ test("tags each Home with its Status", () => {
   expect(card("907 W Annie St, Unit 4, Austin, TX 78704").getByText("For rent")).toBeDefined();
 });
 
-test("tags a Similar Home Similar beside its Status, on the tile, and a Match not at all", () => {
+test("tags a Match Good match and a Similar Home Similar, beside its Status on the tile", () => {
   render(<HomeCards {...result([forSale, { ...forRent, similar: true }])} />);
 
-  expect(within(tileOf("907 W Annie St, Unit 4, Austin, TX 78704")).getByText("Similar").className).toBe("tag similar");
-  expect(card("4217 Berkman Dr, Austin, TX 78723").queryByText("Similar")).toBeNull();
+  const matchTile = within(tileOf("4217 Berkman Dr, Austin, TX 78723"));
+  const similarTile = within(tileOf("907 W Annie St, Unit 4, Austin, TX 78704"));
+  expect(matchTile.getByText("Good match").className).toBe("tag match");
+  expect(matchTile.queryByText("Similar")).toBeNull();
+  expect(similarTile.getByText("Similar").className).toBe("tag similar");
+  expect(similarTile.queryByText("Good match")).toBeNull();
 });
 
 test("shows the Match Reasons line only for a Home that has Match Reasons", () => {
