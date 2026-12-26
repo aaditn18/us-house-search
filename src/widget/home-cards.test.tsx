@@ -68,7 +68,15 @@ function result(
     summary,
     homes: refs,
   };
-  const counts = { matches: homes.length, similar: 0, checked: 2, sample: false, staleDays: null };
+  const counts = {
+    matches: homes.length,
+    similar: 0,
+    checked: 2,
+    sample: false,
+    staleDays: null,
+    change: null,
+    cheaperMax: {},
+  };
   return { result: { ...searched, ...counts }, homes };
 }
 

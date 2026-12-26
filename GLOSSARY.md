@@ -71,6 +71,22 @@ Why ChatGPT's **Criteria** differ on purpose from a number the request states, f
 payment, other cost, limit removed, approximate, other); a search carrying one passes the **Query Check**.
 _Avoid_: override, excuse
 
+**Refinement**:
+A follow-up in the same chat, such as "cheaper" or "drop the condos", that changes only part of the last search's
+**Criteria**; the result gives its **Change**.
+_Avoid_: follow-up search, edit, re-search
+
+**Change**:
+What a **Refinement** did to the last search's **Criteria**, in the chips' words: what was added, removed or changed,
+such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".
+_Avoid_: diff, delta
+
+**Chat Memory**:
+What the app keeps for one chat of one person: its latest accepted **Criteria** and the searches the **Query Check**
+rejected, so a refinement's change can be shown and no search is rejected twice. In memory only, and gone 24 hours
+after the chat's last search.
+_Avoid_: session, history, conversation state
+
 **Match**:
 A **Home** known to meet every **Must-have** of a search.
 _Avoid_: hit, result, exact match

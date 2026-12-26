@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
+import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
 import { createServer } from "./create-server.ts";
 
 const widgetHtml = "<!doctype html><div id=root></div>";
@@ -13,7 +14,13 @@ const widgetHtml = "<!doctype html><div id=root></div>";
 type LogEntry = Record<string, unknown>;
 
 async function connect(
-  inputs: { provider?: ListingsProvider; logged?: LogEntry[]; maps?: Maps | null; widgetHtml?: string } = {},
+  inputs: {
+    provider?: ListingsProvider;
+    logged?: LogEntry[];
+    maps?: Maps | null;
+    widgetHtml?: string;
+    memory?: ChatMemory;
+  } = {},
 ) {
   const logged = inputs.logged ?? [];
   const server = createServer({
@@ -21,6 +28,7 @@ async function connect(
     widgetHtml: inputs.widgetHtml ?? widgetHtml,
     log: (entry) => logged.push(entry),
     maps: inputs.maps ?? null,
+    memory: inputs.memory ?? createChatMemory(),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -1805,4 +1813,232 @@ test("mismatchReason other needs nothing of the price", async () => {
   });
 
   expect(result.isError ?? false).toBe(false);
+});
+
+// One chat of one person, as ChatGPT's anonymized ids in the request's metadata name it.
+const chat = (user: string, conversation: string) => ({ "openai/subject": user, "openai/session": conversation });
+const HOUR = 60 * 60 * 1000;
+
+/** A tool client whose chat memory runs on a clock the test sets. */
+async function connectWithClock(logged: LogEntry[] = []) {
+  const clock = { now: Date.parse("2026-12-26T09:00:00.000Z") };
+  const client = await connect({ logged, memory: createChatMemory(() => clock.now) });
+  const search = async (
+    meta: Record<string, unknown>,
+    query: string,
+    criteria: Record<string, unknown>,
+    mismatchReason?: string,
+  ) => {
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query, criteria: austinWith(criteria), ...(mismatchReason ? { mismatchReason } : {}) },
+      _meta: meta,
+    });
+    const text = (result.content as { text: string }[])[0]?.text ?? "";
+    return { result, text, change: (result.structuredContent as { change?: unknown } | undefined)?.change };
+  };
+  return { clock, search };
+}
+
+test("a refinement in the same chat returns what changed since its last search, in the result and the tool text", async () => {
+  const { search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+
+  const first = await search(alex, "condos for sale in Austin under $600k", {
+    status: "forSale",
+    price: { max: 600000, priority: "must" },
+    propertyTypes: { types: ["condo"], priority: "must" },
+    beds: { min: 2, priority: "must" },
+  });
+  const cheaper = await search(alex, "cheaper, drop the condos, and 2 beds is only a bonus", {
+    status: "forSale",
+    price: { max: 540000, priority: "must" },
+    beds: { min: 2, priority: "nice" },
+    baths: { min: 2, priority: "must" },
+  });
+
+  expect(first.change).toBeNull();
+  expect(cheaper.change).toEqual({
+    added: ["2+ ba"],
+    removed: ["Condo"],
+    changed: [
+      { from: "Under $600k", to: "Under $540k" },
+      { from: "2+ bd", to: "Nice: 2+ bd" },
+    ],
+  });
+  expect(cheaper.text).toContain(
+    "Changed since the last search: Under $600k → Under $540k; 2+ bd → Nice: 2+ bd; added 2+ ba; removed Condo.",
+  );
+});
+
+test("the same Criteria twice in one chat say nothing changed", async () => {
+  const { search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+
+  await search(alex, "homes in Austin", { status: "either" });
+  const again = await search(alex, "show me those again", { status: "either" });
+
+  expect(again.change).toEqual({ added: [], removed: [], changed: [] });
+  expect(again.text).toContain("Same criteria as the last search.");
+});
+
+test("two people, or two chats of one person, never see each other's memory, and the log says only whether the chat was known", async () => {
+  const logged: LogEntry[] = [];
+  const { search } = await connectWithClock(logged);
+  const criteria = { status: "forSale", price: { max: 600000, priority: "must" } };
+
+  await search(chat("user-7f3a", "chat-91c2"), "homes under $600k in Austin", criteria);
+  const otherPerson = await search(chat("user-0b44", "chat-91c2"), "homes under $600k in Austin", criteria);
+  const otherChat = await search(chat("user-7f3a", "chat-5d10"), "homes under $600k in Austin", criteria);
+  const sameChat = await search(chat("user-7f3a", "chat-91c2"), "homes under $600k in Austin", criteria);
+
+  expect([otherPerson.change, otherChat.change]).toEqual([null, null]);
+  expect(sameChat.change).toEqual({ added: [], removed: [], changed: [] });
+  expect(logged.map(({ chatKnown }) => chatKnown)).toEqual([false, false, false, true]);
+  // The memory holds the Criteria, but nothing of them reaches the log.
+  expect(JSON.stringify(logged)).not.toContain("600000");
+  expect(JSON.stringify(logged)).not.toContain("Under $600k");
+  expect(JSON.stringify(logged)).not.toContain("user-7f3a");
+  expect(JSON.stringify(logged)).not.toContain("chat-91c2");
+  expect(JSON.stringify(logged)).not.toContain("homes under");
+});
+
+test("a chat's memory lasts 24 hours after its last search, then expires", async () => {
+  const { clock, search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+
+  await search(alex, "homes in Austin", { status: "either" });
+  clock.now += 23 * HOUR;
+  const nextMorning = await search(alex, "homes in Austin", { status: "either" });
+  // 46 hours after the first search but 23 after the last, so the memory is still there.
+  clock.now += 23 * HOUR;
+  const stillKnown = await search(alex, "homes in Austin", { status: "either" });
+  // 24 hours after that last search, so the memory is gone.
+  clock.now += 24 * HOUR;
+  const dayAfter = await search(alex, "homes in Austin", { status: "either" });
+
+  expect(nextMorning.change).toEqual({ added: [], removed: [], changed: [] });
+  expect(stillKnown.change).toEqual({ added: [], removed: [], changed: [] });
+  expect(dayAfter.change).toBeNull();
+});
+
+test("an exact repeat of a rejected search is accepted, so no search in a chat is rejected twice", async () => {
+  const logged: LogEntry[] = [];
+  const { search } = await connectWithClock(logged);
+  const alex = chat("user-7f3a", "chat-91c2");
+  const query = "3 bed in Austin under $600k";
+  const wrong = { status: "forSale", price: { max: 450000, priority: "must" } };
+
+  const rejected = await search(alex, query, wrong);
+  const repeated = await search(alex, query, wrong);
+  const otherwiseWrong = await search(alex, query, { ...wrong, beds: { min: 3, max: 3, priority: "must" } });
+
+  expect([rejected, repeated, otherwiseWrong].map(({ result }) => result.isError ?? false)).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(logged.map(({ outcome }) => outcome)).toEqual(["mismatch", "results", "mismatch"]);
+});
+
+test("a call without both ids gets no memory: it is checked fresh every time", async () => {
+  const logged: LogEntry[] = [];
+  const { search } = await connectWithClock(logged);
+  const query = "3 bed in Austin under $600k";
+  const wrong = { status: "forSale", price: { max: 450000, priority: "must" } };
+
+  const first = await search({ "openai/subject": "user-7f3a" }, query, wrong);
+  const repeated = await search({ "openai/subject": "user-7f3a" }, query, wrong);
+  const homes = await search({}, "homes in Austin", { status: "either" });
+  const again = await search({}, "homes in Austin", { status: "either" });
+
+  expect([first, repeated].map(({ result }) => result.isError ?? false)).toEqual([true, true]);
+  expect([homes.change, again.change]).toEqual([null, null]);
+  expect(logged.map((entry) => "chatKnown" in entry)).toEqual([false, false, false, false]);
+});
+
+test.each([
+  // All 8 fake sale prices are shown: median $570,500, 10% below is $513,450, down to $510,000. Rents $1,450 and
+  // $2,200: median $1,825, 10% below is $1,642.50, down to $1,600.
+  ["either", { forSale: 510000, forRent: 1600 }],
+  ["forSale", { forSale: 510000 }],
+])(
+  "a search for %s returns cheaperMax for each Status shown, and the tool says what it is for",
+  async (status, cheaper) => {
+    const client = await connect();
+
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in Austin", criteria: austinWith({ status }) },
+    });
+
+    expect((result.structuredContent as { cheaperMax: unknown }).cheaperMax).toEqual(cheaper);
+    const { tools } = await client.listTools();
+    expect(tools[0]?.description).toContain(
+      "'cheaper', resend the last criteria with price.max set to the last result's cheaperMax for that Status",
+    );
+  },
+);
+
+test("a ZIP that was only a bonus becoming a must-have reads as one change, not a change to the city", async () => {
+  const { search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+
+  await search(alex, "homes in Austin, bonus if it's in 78704", {
+    status: "either",
+    zips: { codes: ["78704"], priority: "nice" },
+  });
+  const must = await search(alex, "it has to be 78704", {
+    status: "either",
+    zips: { codes: ["78704"], priority: "must" },
+  });
+
+  expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Nice: 78704", to: "78704" }] });
+});
+
+test.each([
+  [
+    "a reason that disagrees with the price, sent twice",
+    [{ reason: "limitRemoved" }, { reason: "limitRemoved" }],
+    [true, false],
+  ],
+  ["the same search sent again with a reason added", [{}, { reason: "limitRemoved" }], [true, false]],
+])("%s is rejected only once in a chat", async (_, calls, rejected) => {
+  const { search } = await connectWithClock();
+  const alex = chat("user-7f3a", "chat-91c2");
+  const criteria = { status: "forSale", price: { max: 450000, priority: "must" } };
+
+  const results = [];
+  for (const { reason } of calls as { reason?: string }[]) {
+    const { result } = await search(alex, "forget the $600k limit", criteria, reason);
+    results.push(result.isError ?? false);
+  }
+
+  expect(results).toEqual(rejected);
+});
+
+test("a refinement to a city that isn't cached still says what changed", async () => {
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    fetch: fakeRentCast().fetch,
+    apiKey: "test-key",
+    live: false,
+  });
+  const client = await connect({ provider, memory: createChatMemory() });
+  const call = (status: string) =>
+    client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in San Francisco", criteria: { city: "San Francisco, CA", status } },
+      _meta: chat("user-7f3a", "chat-91c2"),
+    });
+
+  await call("either");
+  const result = await call("forRent");
+
+  expect(result.content).toEqual([
+    {
+      type: "text",
+      text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale or rent → For rent.",
+    },
+  ]);
 });
