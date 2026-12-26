@@ -1,6 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Chip, statusLabels } from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
+import { PLACES } from "../homes/match-homes.ts";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
@@ -34,8 +35,9 @@ export function ResultsPanel({ children }: { children: ReactNode }) {
   );
 }
 
-// How many Homes the panel shows at first and adds with each "Show more"; the carousel shows only the first page.
-const PAGE = 10;
+// The panel shows the first PLACES, the Homes the model can name, and each "Show more" adds as many; the carousel
+// shows only those first ones.
+const PAGE = PLACES;
 
 // "38 matches", or "6 matches · 4 similar" when Similar Homes fill the places the Matches leave.
 function countOf({ matches, similar }: SearchResult): string {
@@ -53,6 +55,11 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
   // HomeCards (the Widget keys it), so it starts again at the first page.
   const [shown, setShown] = useState(PAGE);
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
+  // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
+  const gridRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
+  }, [shown]);
   const chips = result.chips.length > 0 && (
     <ul className="chips" aria-label="Criteria">
       {result.chips.map(({ label, priority }) => (
@@ -63,7 +70,7 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
     </ul>
   );
   const grid = homes.length > 0 && (
-    <ul className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
+    <ul ref={gridRef} className={layout === "panel" ? "grid" : "carousel"} aria-label="Homes">
       {visible.map((home) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
         <HomeCard key={home.id} home={home} />
@@ -108,7 +115,7 @@ export function HomeCards({ result, homes, layout }: { result: SearchResult; hom
           Show more
         </button>
       ) : (
-        // The server sends at most 50 of the Matches, so past them only a narrower search can show the rest.
+        // The server sends only the first of many Matches, so past them only a narrower search can show the rest.
         result.matches > homes.length && (
           <p className="end">
             Showing {count.format(homes.length)} of {count.format(result.matches)}: add a filter to narrow it
@@ -126,7 +133,8 @@ function HomeCard({ home }: { home: Home }) {
   const [mapFailed, setMapFailed] = useState(false);
   const showMap = mapUrl !== null && !mapFailed;
   return (
-    <li className="card">
+    // Focusable only from code, for "Show more": it stays out of the Tab order.
+    <li className="card" tabIndex={-1}>
       <div className="tile">
         {showMap ? (
           <>

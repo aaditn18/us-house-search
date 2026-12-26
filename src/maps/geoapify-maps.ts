@@ -124,7 +124,8 @@ export function createMaps({
         const saved = savedMap.safeParse(await readJson(file).catch(() => null));
         if (saved.success) return done("hit", image(saved.data));
 
-        // shortcut: two first requests for one map at once both fetch it, fine for 10 different cards a search;
+        // shortcut: two first requests for one map at once both fetch it, fine for up to 50 different cards a search,
+        // rendered 10 at a time;
         // share the in-flight request per file if one map is ever requested by many cards at once.
         const fetched = await fetchMap(request);
         if ("error" in fetched) return done("failed", unavailable(), fetched.error);

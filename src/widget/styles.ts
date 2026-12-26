@@ -23,14 +23,14 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   margin: 0; padding: 0; list-style: none;
 }
 @media (max-width: 699px) { .grid { grid-template-columns: minmax(0, 1fr); } }
-/* "Show more" sits centered under the grid, in the accent's outline; the end message takes its place at 50. */
+/* "Show more" sits centered under the grid, in the accent's outline; the end message takes its place past the last. */
 .more {
   display: block; margin: 16px auto 0; padding: 8px 20px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--accent); background: transparent; color: light-dark(#0F6E78, #DDF0F1);
   font: inherit; font-size: 14px; font-weight: 600;
 }
 .more:hover { background: var(--tint); }
-.more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.more:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .end { margin: 16px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
 .note { margin: 14px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .summary { margin: 0 0 8px; font-weight: 600; }

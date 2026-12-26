@@ -91,13 +91,14 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
 });
 
 // 60 Matches for sale: the 8 fake sale listings and 52 copies of the first under new ids, listed a day apart so the
-// order is newest first by id number.
+// order is newest first by id number, each $10,000 dearer than the one before, so the first 10 cost $300k to $390k.
 const sixtyForSale = [
   ...listings.forSale,
   ...Array.from({ length: 52 }, (_, index) => ({
     ...(listings.forSale as Record<string, unknown>[])[0],
     id: `${100 + index}-Copy-St,-Austin,-TX-78723`,
     listedDate: new Date(Date.UTC(2026, 11, 20) - index * 86_400_000).toISOString(),
+    price: 300_000 + index * 10_000,
   })),
 ];
 
@@ -112,6 +113,7 @@ test("with many Matches, search_homes gives the widget 50 Homes and the model on
   const content = result.structuredContent as {
     matches: number;
     similar: number;
+    cheaperMax: Record<string, number>;
     homes: { id: string; position: number }[];
   };
   const widget = (result._meta as { homes: { id: string; similar: boolean }[] }).homes;
@@ -126,6 +128,8 @@ test("with many Matches, search_homes gives the widget 50 Homes and the model on
     "101-Copy-St,-Austin,-TX-78723",
     "102-Copy-St,-Austin,-TX-78723",
   ]);
+  // "Cheaper" reads the 10 Homes the model sees: their median, $345,000, less 10%, rounded down to $5,000.
+  expect(content.cheaperMax).toEqual({ forSale: 310000 });
 });
 
 test("with few Matches, Similar Homes still fill only up to 10 places in the widget too", async () => {

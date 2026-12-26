@@ -418,3 +418,13 @@ test("a carousel in the chat shows its first 10 Homes, with no Show more", () =>
   expect(cardCount()).toBe(10);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
+
+test("after Show more, keyboard focus moves to the first card it added, even when the button goes away", () => {
+  render(<HomeCards {...inPanel(many(15))} />);
+
+  showMore();
+
+  // The button is gone, since all 15 show; focus is on card 11 rather than lost to the page.
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByText("11 Copy St, Austin, TX 78723").closest("li"));
+});

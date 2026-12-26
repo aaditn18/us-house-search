@@ -584,7 +584,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         }
         const { matches, similar } = matchHomes(parsed.homes, criteria);
         // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
-        const shown = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
+        const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
           ...home,
           mapUrl: maps?.urlFor(home.id) ?? null,
         }));
@@ -611,7 +611,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           staleDays,
           change,
           // From the Homes the model sees, so "cheaper" reads the same price as before.
-          cheaperMax: cheaperMax(shown.slice(0, PLACES)),
+          cheaperMax: cheaperMax(sent.slice(0, PLACES)),
           headline: headlineFor(parsed.homes, criteria, matches),
           // Data a day old or more says so below the cards, unless the stale notice already gives its age.
           updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
@@ -624,7 +624,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
           replyRule(result.headline),
         ].join(" ");
-        return reply("results", result, text, shown);
+        return reply("results", result, text, sent);
       } finally {
         const requestsUsed = await provider.requestsUsed().catch(() => null);
         log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
