@@ -26,6 +26,12 @@ The compact view of one **Home** in the results: photo or map, **Status** tag, p
 address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
+**Results Panel**:
+The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
+and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds
+it; an earlier search shows in the chat as a carousel of its Home Cards.
+_Avoid_: card, widget, view
+
 **Chip**:
 One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
 **Must-have** such as "Under $600k", a **Nice-to-have** such as "Nice: Townhouse", or "Can't check: charming".
