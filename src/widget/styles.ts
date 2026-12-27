@@ -188,9 +188,12 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .open-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .card.openable .handoff { position: relative; z-index: 1; }
 /* The Quick Look, as the owner's two vision images lay it out: the compact list on the left, the open Home on the
-   right, and only the open Home below 720px. Its foot leaves room for ChatGPT's message box, which floats over the
-   widget's bottom in full view (spike #69). */
-.quick-look { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; padding-bottom: 160px; }
+   right, and only the open Home below 720px. Its foot adds the bottom safe area ChatGPT reports, for its message box,
+   which floats over the widget's bottom in full view (spike #69). */
+.quick-look {
+  display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px;
+  padding-bottom: calc(24px + var(--safe-area-bottom, 0px));
+}
 .quick-look.narrow { grid-template-columns: minmax(0, 1fr); }
 .compact {
   position: sticky; top: 0; display: grid; align-content: start; gap: 8px; max-height: 100vh; margin: 0; padding: 0;
