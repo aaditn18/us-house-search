@@ -128,6 +128,60 @@ The owner ran four requests, against the 500 cached Austin Homes for sale. The a
 - **Cache folder:** `prune()` in `src/maps/geoapify-maps.ts` deletes every JSON file directly in `.cache/api/geoapify/`
   that isn't a current Home's map. Saved places must live elsewhere; the test used `geoapify/places/`.
 
+## Design decisions (design interview, 2026-12-27)
+
+These replace anything above that disagrees. The terms are in `GLOSSARY.md`.
+
+**What a person can ask for**
+- A **Commute Location** has a name, an address, a longest drive in minutes, and Required or Preferred. By car only:
+  walking, cycling and transit are "Can't check" (FOLLOWUPS row 36). With no time given, 30 minutes.
+- An **Everyday Place** is a gym, grocery store, school or laundry, in miles by road to the closest one. "Near" is 1 mi
+  and "walking distance" 0.5 mi. Parks are "Can't check" (FOLLOWUPS row 35).
+- A Commute Location is told apart by its name and an Everyday Place by its kind, each with one Criterion and one Chip.
+  At most 5 Commute Locations, and every one counts, never "either".
+- Said plainly is Required, said softly is Preferred. "Bonus" becomes "Preferred" everywhere the person reads it.
+- "Within X mi of an address" goes back to roadmap #13, and is "Can't check" until then.
+- "Kid-friendly" and similar may become Preferred Criteria such as a school within 1 mi, never Required and never about
+  who lives nearby (FOLLOWUPS row 18).
+
+**Adding one by hand**
+- "+ Add commute location" ends the Chip row and opens the Criteria Editor at its "Commute locations" section: name,
+  address, "Within __ min", Required or Preferred, remove. A "Nearby" section has a row per Everyday Place.
+- Changing the city clears Commute Locations, as it clears ZIPs.
+
+**Addresses**
+- A search with no address yet ("my office") runs on everything else, shows "Can't check: 25 min to my office", and
+  ChatGPT asks for the address next.
+- A street address or named landmark counts only when Geoapify is confident and it is within 100 miles of the city.
+  Otherwise the Chip reads "Can't check: office, address not found" and opens its row. The row shows the matched address.
+- Addresses and their travel times stay in memory (ADR 0007).
+
+**Everyday Place distances**
+- Each city's four lists load in the background at server start, are kept on disk, and refresh after 90 days. A failed
+  refresh keeps the old list.
+- Miles by road also come from OpenRouteService, worked out in the background per Snapshot and kept on disk. For each
+  Home only the few places closest in a straight line are measured, with nearby Homes and all four kinds sharing a
+  request: an estimated 15 requests per 500 Homes, not yet measured. Only new Homes are measured after a refresh.
+- Only travel times were tested live, so the first ticket that needs road miles checks them with one request.
+
+**On the cards**
+- Met: "✓ 22 min to office", "✓ Gym 0.8 mi · 24 Hour Fitness" (no name when the data has none). Missed: "31 min to
+  office, up to 25 wanted". Unknown: "? Commute to office unknown". Chips: "≤ 25 min to office", "Gym within 1 mi".
+- Similar Homes' step 1 allows 20% over for both. The order of Matches doesn't change. The Headline may suggest
+  dropping or loosening one of these.
+- The Results Panel's title leaves both kinds out. The note under the grid credits OpenRouteService and OpenStreetMap
+  when their data is used.
+
+**When something fails**
+- A search gives up on travel times after 5 seconds and shows them as "Can't check".
+- A Criterion that can't be worked out for any Home (a provider down, a list still loading) becomes a "Can't check" Chip
+  for that search, and the rest still match. "Unknown" on a card means only that Home's value is missing.
+- No request caps and no pause after a failure, by the owner's decision: use is expected to stay far below the free
+  plans. A failed request is not repeated; the next search tries again.
+
+**Not in this feature:** the demo README and deployed URL. The build starts after feature 2 (open one Home); its
+tickets may be created earlier.
+
 ## Suggested build order
 
 1. **Live test:** done, above.
