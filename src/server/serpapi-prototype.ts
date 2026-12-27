@@ -20,6 +20,8 @@ if (!key) {
   console.error("SERPAPI_API_KEY is not set in .env, so no request was sent.");
   process.exit(1);
 }
+// The most requests this run may send, such as `npm run -s spike:serpapi -- 1`; all six when left out.
+let requestsLeft = Number(process.argv[2] ?? HOMES.length);
 const dir = join(readSettings().rentCast.cacheDir, "serpapi");
 const fixtures = new URL("../../tests/fixtures/serpapi/", import.meta.url);
 await mkdir(fixtures, { recursive: true });
@@ -31,7 +33,11 @@ for (const [slug, address] of HOMES) {
   let saved = (await readJson(file)) as { body: unknown } | null;
   if (saved) {
     console.log(`${slug}: from the cache, no request sent`);
+  } else if (requestsLeft < 1) {
+    console.log(`${slug}: not cached, and this run's requests are used up`);
+    continue;
   } else {
+    requestsLeft -= 1;
     const withKey = new URL(request.url);
     withKey.searchParams.set("api_key", key);
     const response = await fetch(withKey).catch(() => null);
@@ -44,6 +50,8 @@ for (const [slug, address] of HOMES) {
     await writeWhole(file, { request, fetchedAt: new Date().toISOString(), body: saved.body });
     console.log(`${slug}: fetched and cached`);
   }
-  await writeFile(new URL(`${slug}.json`, fixtures), `${JSON.stringify(saved.body, null, 2)}\n`);
+  // The committed fixture leaves out search_metadata: its links name our account's search archive.
+  const { search_metadata: _account, ...answer } = saved.body as Record<string, unknown>;
+  await writeFile(new URL(`${slug}.json`, fixtures), `${JSON.stringify(answer, null, 2)}\n`);
 }
 console.log("Done: the answers are in the API cache and in tests/fixtures/serpapi/.");
