@@ -6,11 +6,12 @@ import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { fakeSerpApi } from "../../tests/serpapi-fixtures.ts";
 import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
-import type { WhyNot } from "../homes/criteria.ts";
-import type { Miles, PlaceKind } from "../homes/home.ts";
+import type { NotChecked, WhyNot } from "../homes/criteria.ts";
+import type { Miles, Minutes, PlaceKind } from "../homes/home.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { createSerpApiPhotos, type ListingPhotos } from "../photos/serpapi-photos.ts";
+import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
 import { createServer } from "./create-server.ts";
@@ -29,6 +30,7 @@ async function connect(
     cached?: () => Promise<CachedListings>;
     photos?: ListingPhotos | null;
     places?: EverydayPlaces;
+    commutes?: CommuteTimes;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
@@ -41,6 +43,7 @@ async function connect(
     cached: inputs.cached ?? (async () => new Map()),
     photos: inputs.photos ?? null,
     places: inputs.places ?? fakePlaces({}),
+    commutes: inputs.commutes ?? fakeCommutes({}),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -66,7 +69,7 @@ function fakePlaces(known: Partial<Record<PlaceKind, number | WhyNot>>) {
         })),
         cantCheck: Object.fromEntries(
           asked.filter(([, value]) => typeof value === "string").map(([kind, why]) => [`nearby:${kind}`, why]),
-        ),
+        ) as NotChecked,
       };
     },
     prepare: async (city, homes) => {
@@ -74,6 +77,32 @@ function fakePlaces(known: Partial<Record<PlaceKind, number | WhyNot>>) {
     },
   };
   return Object.assign(places, { prepared });
+}
+
+/**
+ * Commute times that give every Home the same minutes to a Commute Location, by its name in lower case; one given a
+ * reason can't be checked. Each found address reads "Matched <address>".
+ */
+function fakeCommutes(known: Record<string, number | WhyNot>): CommuteTimes {
+  return {
+    drives: async (_city, homes, commutes) => {
+      const asked = commutes.map(({ name, address }) => {
+        const key = name.toLowerCase();
+        return { key, address, value: known[key] ?? "unavailable" };
+      });
+      const timed = asked.filter(({ value }) => typeof value === "number");
+      return {
+        homes: homes.map((home) => ({
+          ...home,
+          commutes: Object.fromEntries(timed.map(({ key, value }) => [key, value as Minutes])),
+        })),
+        cantCheck: Object.fromEntries(
+          asked.filter(({ value }) => typeof value === "string").map(({ key, value }) => [`commute:${key}`, value]),
+        ) as NotChecked,
+        addresses: Object.fromEntries(timed.map(({ key, address }) => [key, `Matched ${address}`])),
+      };
+    },
+  };
 }
 
 /** The widget address the tool advertises, which is where the client reads the widget from. */
@@ -3174,4 +3203,138 @@ test("search_homes tells ChatGPT how to read words about Everyday Places", async
   expect(description).toContain("'near' is maxMiles 1 and 'walking distance' is maxMiles 0.5");
   expect(description).toContain("'kid-friendly'");
   expect(description).toContain("Parks and any other kind of place are uncheckedRequests");
+});
+
+const office = { name: "office", address: "1100 Congress Ave", maxMinutes: 25, priority: "must" };
+const campus = { name: "UT Austin", address: "UT Austin", maxMinutes: 20, priority: "must" };
+const searchFrom = (client: Client, commutes: unknown[], nearby: unknown[] = []) =>
+  client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "homes for sale in Austin, 25 min to my office at 1100 Congress Ave and 20 min to UT Austin",
+      criteria: { city: "Austin, TX", status: "forSale", commutes, nearby },
+    },
+    _meta: { "openai/subject": "alex", "openai/session": "chat-1" },
+  });
+
+test("search_homes filters by the drive to each Commute Location, with a chip and a reason for each, and credits", async () => {
+  const client = await connect({ commutes: fakeCommutes({ office: 22, "ut austin": 20 }) });
+
+  const result = await searchFrom(client, [office, campus]);
+
+  expect(result.structuredContent).toMatchObject({
+    matches: 8,
+    title: "Homes for sale in Austin, TX",
+    chips: [
+      { label: "Austin, TX", priority: "must" },
+      { label: "For sale", priority: "must" },
+      { label: "≤ 25 min to office", priority: "must" },
+      { label: "≤ 20 min to UT Austin", priority: "must" },
+    ],
+    note:
+      "From all 8 of Austin's listings. Travel times: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap" +
+      " contributors.",
+  });
+  const { homes } = result.structuredContent as { homes: { matchReasons: string[] }[] };
+  expect(homes[0]?.matchReasons).toEqual(["✓ 22 min to office", "✓ 20 min to UT Austin"]);
+  // Only the widget needs the matched address, for its editor.
+  expect(result._meta).toMatchObject({ addresses: { office: "Matched 1100 Congress Ave" } });
+  expect(JSON.stringify([result.structuredContent, result.content])).not.toContain("Matched 1100 Congress Ave");
+});
+
+test("one Must-have drive too long for every Home leaves no Match", async () => {
+  const client = await connect({ commutes: fakeCommutes({ office: 22, "ut austin": 31 }) });
+
+  const result = await searchFrom(client, [office, campus]);
+
+  expect(result.structuredContent).toMatchObject({ matches: 0 });
+});
+
+test("a search near a gym and an office credits both kinds of data once", async () => {
+  const client = await connect({ places: fakePlaces({ gym: 0.8 }), commutes: fakeCommutes({ office: 22 }) });
+
+  const result = await searchFrom(client, [office], [gymWithin(1)]);
+
+  expect((result.structuredContent as { note: string }).note).toBe(
+    "From all 8 of Austin's listings. Road distances and travel times: openrouteservice.org by HeiGIT. Places and " +
+      "roads: © OpenStreetMap contributors.",
+  );
+});
+
+test("a change to one Commute Location reads as a change to that one alone, its address included", async () => {
+  const client = await connect({ commutes: fakeCommutes({ office: 22, "ut austin": 20 }) });
+  const changeTo = async (commutes: unknown[]) =>
+    ((await searchFrom(client, commutes)).structuredContent as { change: unknown }).change;
+
+  await changeTo([office, campus]);
+
+  expect(await changeTo([{ ...office, name: "Office", maxMinutes: 35 }, campus])).toEqual({
+    added: [],
+    removed: [],
+    changed: [{ from: "≤ 25 min to office", to: "≤ 35 min to Office" }],
+  });
+  expect(await changeTo([{ ...office, name: "Office", maxMinutes: 35, address: "500 W 2nd St" }, campus])).toEqual({
+    added: [],
+    removed: [],
+    changed: [{ from: "≤ 35 min to Office (1100 Congress Ave)", to: "≤ 35 min to Office (500 W 2nd St)" }],
+  });
+  expect(await changeTo([campus])).toEqual({ added: [], removed: ["≤ 35 min to Office"], changed: [] });
+});
+
+test.each([
+  ["addressNotFound", "Can't check: office, address not found"],
+  ["unavailable", "Can't check: ≤ 25 min to office, not available right now"],
+] as const)(
+  "a Commute Location that is %s is a Can't check chip, stays in the search, and the rest still matches",
+  async (why, chip) => {
+    const client = await connect({ commutes: fakeCommutes({ office: why, "ut austin": 20 }) });
+
+    const result = await searchFrom(client, [office, campus]);
+
+    expect(result.structuredContent).toMatchObject({ matches: 8, criteria: { commutes: [office, campus] } });
+    const { chips } = result.structuredContent as { chips: unknown[] };
+    expect(chips).toContainEqual({ label: chip, priority: "unchecked" });
+    expect(chips).toContainEqual({ label: "≤ 20 min to UT Austin", priority: "must" });
+    expect(textOf(result)).toContain(chip.replace("Can't check: ", ""));
+  },
+);
+
+test("a Commute Location given no time takes 30 minutes, and shows it", async () => {
+  const client = await connect({ commutes: fakeCommutes({ office: 22 }) });
+  const { maxMinutes: _, ...untimed } = office;
+
+  const result = await searchFrom(client, [untimed]);
+
+  const { chips } = result.structuredContent as { chips: unknown[] };
+  expect(chips).toContainEqual({ label: "≤ 30 min to office", priority: "must" });
+});
+
+test.each([
+  ["two with one name, ignoring case", [office, { ...campus, name: " Office " }], "different name"],
+  ["more than 5", [1, 2, 3, 4, 5, 6].map((n) => ({ ...office, name: `place ${n}` })), "at most 5"],
+])("a search with %s Commute Locations is rejected", async (_, commutes, message) => {
+  const result = await searchFrom(await connect(), commutes);
+
+  expect(result.isError).toBe(true);
+  expect(textOf(result)).toContain(message);
+});
+
+test("no log holds a Commute Location's name, address or limit", async () => {
+  const logged: LogEntry[] = [];
+  const client = await connect({ logged, commutes: fakeCommutes({ zebraworks: 22 }) });
+
+  await searchFrom(client, [{ name: "Zebraworks", address: "77 Quokka Plaza", maxMinutes: 47, priority: "must" }]);
+
+  expect(logged).toHaveLength(1);
+  expect(JSON.stringify(logged)).not.toMatch(/zebraworks|quokka|47 min|maxMinutes/i);
+});
+
+test("search_homes tells ChatGPT how to fill Commute Locations", async () => {
+  const { tools } = await (await connect()).listTools();
+  const description = tools[0]?.description ?? "";
+
+  expect(description).toContain("only with an address or landmark the person gave");
+  expect(description).toContain("then ask for the address");
+  expect(description).toContain("30 minutes");
+  expect(description).toContain("Walking, cycling, transit");
 });

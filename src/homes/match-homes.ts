@@ -106,12 +106,12 @@ function matchReasons(home: Home, list: Criterion[], criteria: Criteria): string
   const missedMust: string[] = [];
   const missedNice: string[] = [];
   const unknown: string[] = [];
-  const add = ({ label, priority, reason, miss }: Criterion) => {
+  const add = ({ label, names, priority, reason, miss }: Criterion) => {
     // Every Criterion with a reason says how a Home misses it.
     if (!reason || !miss) return;
     const missed = miss(home);
     if (missed === null) (priority === "must" ? metMust : metNice).push(`✓ ${reason(home)}`);
-    else if (missed.words === null) unknown.push(`? ${label} unknown`);
+    else if (missed.words === null) unknown.push(`? ${names?.unknown ?? label} unknown`);
     else (priority === "must" ? missedMust : missedNice).push(`✗ ${missed.words}`);
   };
   for (const criterion of list) {

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Criteria, PriceRange, Priority } from "./criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, Miles, PlaceKind, SquareFeet, Status } from "./home.ts";
+import type { Commute, Criteria, PriceRange, Priority } from "./criteria.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, Miles, Minutes, PlaceKind, SquareFeet, Status } from "./home.ts";
 import { matchHomes } from "./match-homes.ts";
 
 // A Home with only the facts a test cares about; the rest are fixed unless a test overrides them.
@@ -596,3 +596,47 @@ test.each([
     expect(ids(found.similar)).toEqual(["in", "unknown", "over"]);
   },
 );
+
+// A Home with these driving minutes to the search's Commute Locations, by name; null when no road leads there.
+const drives = (id: string, minutes: Record<string, number | null>) =>
+  home(id, "forSale", 500000, null, { commutes: minutes as Record<string, Minutes | null> });
+const commute = (name: string, maxMinutes: number, priority: Priority = "must"): Commute => ({
+  name,
+  address: `${name} address`,
+  maxMinutes: maxMinutes as Minutes,
+  priority,
+});
+
+test("a Match meets every required Commute Location, and its card names the drive to each", () => {
+  const found = forSaleSplit(
+    [
+      drives("both", { office: 22, "ut austin": 20 }),
+      drives("office-only", { office: 25, "ut austin": 31 }),
+      drives("no-road", { office: 10, "ut austin": null }),
+    ],
+    { commutes: [commute("Office", 25), commute("UT Austin", 20)] },
+  );
+
+  expect(ids(found.matches)).toEqual(["both"]);
+  expect(found.matches[0]?.matchReasons).toEqual(["✓ 22 min to Office", "✓ 20 min to UT Austin"]);
+  const reasons = Object.fromEntries(found.similar.map(({ id, matchReasons }) => [id, matchReasons]));
+  expect(reasons["office-only"]).toEqual(["✓ 25 min to Office", "✗ 31 min to UT Austin, up to 20 wanted"]);
+  expect(reasons["no-road"]).toEqual(["✓ 10 min to Office", "? Commute to UT Austin unknown"]);
+});
+
+test("a preferred Commute Location ranks Homes that meet it first and hides none", () => {
+  const found = forSaleSplit([drives("far", { office: 40 }), drives("near", { office: 12 })], {
+    commutes: [commute("office", 25, "nice")],
+  });
+
+  expect(ids(found.matches)).toEqual(["near", "far"]);
+});
+
+test("a drive up to 20% over fills places before a longer one", () => {
+  const found = forSaleSplit(
+    [drives("over", { office: 31 }), drives("unknown", { office: null }), drives("in", { office: 30 })],
+    { commutes: [commute("office", 25)] },
+  );
+
+  expect(ids(found.similar)).toEqual(["in", "unknown", "over"]);
+});

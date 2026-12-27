@@ -1,5 +1,5 @@
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Dollars, Home, Miles, PlaceKind, PropertyType, SquareFeet, Status } from "./home.ts";
+import type { Dollars, Home, Miles, Minutes, PlaceKind, PropertyType, SquareFeet, Status } from "./home.ts";
 
 /** Both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
 export type Bounds<T extends number = number> = { min?: T; max?: T };
@@ -20,6 +20,15 @@ export type PriceRange = Range<Dollars>;
 export type Nearby = { kind: PlaceKind; maxMiles: Miles; priority: Priority };
 
 /**
+ * One Commute Location (GLOSSARY.md): at most this many minutes' drive to an address or landmark the person gave. No
+ * two in a search share a name, ignoring case.
+ */
+export type Commute = { name: string; address: string; maxMinutes: Minutes; priority: Priority };
+
+/** A Commute Location's name as it is told apart from the others, ignoring case. */
+export const commuteKey = (name: string) => name.toLowerCase();
+
+/**
  * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. Every search has one Status
  * (ADR 0005), so its price is a sale total or a monthly rent.
  */
@@ -36,10 +45,16 @@ export type Criteria = {
   price?: PriceRange;
   /** One per kind of Everyday Place, each a Criterion of its own. */
   nearby?: Nearby[];
+  /** The Commute Locations, each a Criterion of its own. */
+  commutes?: Commute[];
 };
 
 /** What tells one Criterion of a search from every other: its part of the Criteria, and for one of several, which. */
-export type CriterionId = Exclude<keyof Criteria, "nearby"> | `nearby:${PlaceKind}`;
+export type CriterionId = Exclude<keyof Criteria, "nearby" | "commutes"> | `nearby:${PlaceKind}` | CommuteId;
+
+/** A Commute Location's id, from its name. */
+export type CommuteId = `commute:${string}`;
+export const commuteId = (name: string): CommuteId => `commute:${commuteKey(name)}`;
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
@@ -54,6 +69,10 @@ export type Chip = { label: string; priority: Priority | "unchecked" };
 export type Criterion = {
   id: CriterionId;
   label: string;
+  /** What it means beyond its label, so a change to that alone is still a Change: a Commute Location's address. */
+  detail?: string;
+  /** What a card and a "Can't check" chip call it, when not by its label: "Commute to office" and "office". */
+  names?: { unknown: string; unchecked: string };
   priority: Priority;
   /** Whether a Home meets it. A fact the Home doesn't have on record never meets it. */
   meets: (home: Home) => boolean;
@@ -89,7 +108,7 @@ export const similarLimits = {
   countGap: 1,
   /** Step 1: square feet within 10%. */
   sizeShare: 0.1,
-  /** Step 1: the distance to an Everyday Place up to 20% over. */
+  /** Step 1: the distance to an Everyday Place, or the drive to a Commute Location, up to 20% over. */
   placeShare: 0.2,
   /** Never more than 25% over a must-have maximum price. */
   priceCap: 0.25,
@@ -112,7 +131,7 @@ export const statusLabels: Record<Status, string> = { forSale: "For sale", forRe
 
 /** A search's Criteria in the order the card's chips show them and Match Reasons name them. */
 export function criteriaOf(criteria: Criteria): Criterion[] {
-  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes, nearby } = criteria;
+  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes, nearby, commutes } = criteria;
   const inZips = ({ codes }: { codes: string[] }, priority: Priority): Criterion => ({
     id: "zips",
     label: orList(codes),
@@ -189,8 +208,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     const measure: Measure<Miles> = {
       labelOf: ({ max }) => `${name} within ${count.format(max ?? maxMiles)} mi`,
       fact: (home) => place(home)?.miles ?? null,
-      // Rounded, so a Home exactly 20% over isn't lost to floating point (3.6 against 3).
-      withinLimit: ({ share }) => Number(share.toFixed(4)) <= similarLimits.placeShare,
+      withinLimit: withinPlaceShare,
       met: (home, miles) => {
         const at = place(home)?.name;
         return `${name} ${milesWords(miles, maxMiles)}${at ? ` · ${at}` : ""}`;
@@ -199,25 +217,50 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
     };
     list.push(rangeCriterion(`nearby:${kind}`, { max: maxMiles, priority }, measure));
   }
+  for (const { name, address, maxMinutes, priority } of commutes ?? []) {
+    const measure: Measure<Minutes> = {
+      labelOf: ({ max }) => `≤ ${max} min to ${name}`,
+      fact: (home) => home.commutes?.[commuteKey(name)] ?? null,
+      withinLimit: withinPlaceShare,
+      met: (_, minutes) => `${minutes} min to ${name}`,
+      missed: (minutes) => `${minutes} min to ${name}, up to ${maxMinutes} wanted`,
+    };
+    list.push({
+      ...rangeCriterion(commuteId(name), { max: maxMinutes, priority }, measure),
+      detail: address,
+      names: { unknown: `Commute to ${name}`, unchecked: name },
+    });
+  }
   return list;
 }
 
-/** Why no Home could be checked against a Criterion in one search: its data is still loading, or can't be had now. */
-export type WhyNot = "loading" | "unavailable";
+// Rounded, so a Home exactly 20% over isn't lost to floating point (3.6 mi against 3).
+const withinPlaceShare = ({ share }: Gap) => Number(share.toFixed(4)) <= similarLimits.placeShare;
+
+/**
+ * Why no Home could be checked against a Criterion in one search: its data is still loading or can't be had now, or a
+ * Commute Location's address matched nothing sure enough near the city.
+ */
+export type WhyNot = "loading" | "unavailable" | "addressNotFound";
 
 /** The Criteria one search couldn't check, by id. They stay in the search, so the next one tries again. */
 export type NotChecked = Partial<Record<CriterionId, WhyNot>>;
 
-const whyNotWords: Record<WhyNot, string> = { loading: "still loading", unavailable: "not available right now" };
+const whyNotWords: Record<WhyNot, string> = {
+  loading: "still loading",
+  unavailable: "not available right now",
+  addressNotFound: "address not found",
+};
 
-/** A Criterion that couldn't be checked, in words, such as "gym within 1 mi, still loading". */
-const notCheckedWords = (label: string, why: WhyNot) => `${lowercased(label)}, ${whyNotWords[why]}`;
+/** A Criterion that couldn't be checked, in words: "gym within 1 mi, still loading" or "office, address not found". */
+const notCheckedWords = ({ label, names }: Pick<Criterion, "label" | "names">, why: WhyNot) =>
+  `${why === "addressNotFound" && names ? names.unchecked : lowercased(label)}, ${whyNotWords[why]}`;
 
 /** Each Criterion a search couldn't check, in words, in the chips' order. */
 export function notCheckedIn(criteria: Criteria, notChecked: NotChecked): string[] {
-  return criteriaOf(criteria).flatMap(({ id, label }) => {
-    const why = notChecked[id];
-    return why ? [notCheckedWords(label, why)] : [];
+  return criteriaOf(criteria).flatMap((criterion) => {
+    const why = notChecked[criterion.id];
+    return why ? [notCheckedWords(criterion, why)] : [];
   });
 }
 
@@ -227,10 +270,11 @@ export function notCheckedIn(criteria: Criteria, notChecked: NotChecked): string
  */
 export function chipsFor(criteria: Criteria, uncheckedRequests: string[], notChecked: NotChecked = {}): Chip[] {
   return [
-    ...criteriaOf(criteria).map(({ id, label, priority, wish }): Chip => {
+    ...criteriaOf(criteria).map((criterion): Chip => {
+      const { id, label, priority, wish } = criterion;
       const why = notChecked[id];
       return why
-        ? { label: uncheckedLabel(notCheckedWords(label, why)), priority: "unchecked" }
+        ? { label: uncheckedLabel(notCheckedWords(criterion, why)), priority: "unchecked" }
         : { label: chipLabel(label, priority, wish), priority };
     }),
     ...uncheckedRequests.map((request) => ({ label: uncheckedLabel(request), priority: "unchecked" as const })),
@@ -255,9 +299,9 @@ export function chipSource({ criteria, uncheckedRequests }: RefinedSearch, label
   if (request !== undefined) return { request };
   const whys = Object.keys(whyNotWords) as WhyNot[];
   const chip = criteriaOf(criteria).find(
-    ({ label: own, priority, wish }) =>
-      chipLabel(own, priority, wish) === label ||
-      whys.some((why) => uncheckedLabel(notCheckedWords(own, why)) === label),
+    (criterion) =>
+      chipLabel(criterion.label, criterion.priority, criterion.wish) === label ||
+      whys.some((why) => uncheckedLabel(notCheckedWords(criterion, why)) === label),
   );
   return chip ? { id: chip.id } : null;
 }
@@ -279,17 +323,23 @@ export function withoutChip(search: RefinedSearch, label: string): RefinedSearch
 
 /** The Criteria without this one Criterion; the others of its kind stay. */
 export function withoutCriterion(criteria: Criteria, id: Exclude<CriterionId, "city" | "status">): Criteria {
-  const rest = { ...criteria };
-  if (!isNearby(id)) {
-    delete rest[id];
-    return rest;
+  if (isNearby(id)) {
+    const { nearby = [], ...others } = criteria;
+    const kept = nearby.filter(({ kind }) => id !== `nearby:${kind}`);
+    return kept.length > 0 ? { ...others, nearby: kept } : others;
   }
-  const { nearby = [], ...others } = rest;
-  const kept = nearby.filter(({ kind }) => id !== `nearby:${kind}`);
-  return kept.length > 0 ? { ...others, nearby: kept } : others;
+  if (isCommute(id)) {
+    const { commutes = [], ...others } = criteria;
+    const kept = commutes.filter(({ name }) => id !== commuteId(name));
+    return kept.length > 0 ? { ...others, commutes: kept } : others;
+  }
+  const rest = { ...criteria };
+  delete rest[id];
+  return rest;
 }
 
 const isNearby = (id: CriterionId): id is `nearby:${PlaceKind}` => id.startsWith("nearby:");
+export const isCommute = (id: CriterionId): id is CommuteId => id.startsWith("commute:");
 
 /**
  * What changed from one search's Criteria to the next, in the chips' words: "Under $600k" to "Under $540k", a
@@ -312,20 +362,22 @@ export function changeBetween(previous: Criteria, criteria: Criteria): Change {
   const change: Change = { added: [], removed: [], changed: [] };
   for (const [id, to] of after) {
     const from = before.get(id);
-    if (from === undefined) change.added.push(to);
-    else if (from !== to) change.changed.push({ from, to });
+    if (from === undefined) change.added.push(to.words);
+    else if (from.detail !== to.detail) {
+      change.changed.push({ from: `${from.words} (${from.detail})`, to: `${to.words} (${to.detail})` });
+    } else if (from.words !== to.words) change.changed.push({ from: from.words, to: to.words });
   }
-  for (const [id, from] of before) if (!after.has(id)) change.removed.push(from);
+  for (const [id, { words }] of before) if (!after.has(id)) change.removed.push(words);
   return change;
 }
 
 // Each Criterion's chip words. A ZIP wished for with no ZIP needed shares the city's chip, so it is split back out here.
-function wordsById(criteria: Criteria): Map<CriterionId, string> {
-  const words = new Map<CriterionId, string>();
-  for (const { id, label, priority, wish } of criteriaOf(criteria)) {
+function wordsById(criteria: Criteria): Map<CriterionId, { words: string; detail?: string | undefined }> {
+  const words = new Map<CriterionId, { words: string; detail?: string | undefined }>();
+  for (const { id, label, detail, priority, wish } of criteriaOf(criteria)) {
     const own = wish?.id === id ? wish : undefined;
-    words.set(id, chipLabel(label, priority, own));
-    if (wish && !own) words.set(wish.id, chipLabel(wish.label, wish.priority));
+    words.set(id, { words: chipLabel(label, priority, own), detail });
+    if (wish && !own) words.set(wish.id, { words: chipLabel(wish.label, wish.priority) });
   }
   return words;
 }

@@ -86,6 +86,9 @@ export function featuresOff({ rentCast, maps, photos, places }: Settings): strin
     GEOAPIFY_API_KEY: places.geoapifyKey,
     OPENROUTESERVICE_API_KEY: places.openRouteServiceKey,
   });
-  if (placesUnset) off.push(`Everyday Places are off: ${placesUnset}, so only distances already saved are checked.`);
+  if (placesUnset)
+    off.push(
+      `Commute times and new Everyday Places are off: ${placesUnset}, so only distances already saved are checked.`,
+    );
   return off;
 }

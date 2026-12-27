@@ -1,9 +1,11 @@
 import { median } from "./cheaper-max.ts";
 import {
+  type CommuteId,
   type Criteria,
   type Criterion,
   type CriterionId,
   criteriaOf,
+  isCommute,
   perMonth,
   priceAmount,
   similarLimits,
@@ -39,7 +41,9 @@ type Changeable = Exclude<CriterionId, "city" | "zips" | "status">;
  */
 export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]): Headline {
   const musts = criteriaOf(criteria).filter(({ priority }) => priority === "must");
-  const changeable = musts.filter((one): one is Criterion & { id: Changeable } => one.id in loosenedBy);
+  const changeable = musts.filter(
+    (one): one is Criterion & { id: Changeable } => isCommute(one.id) || one.id in loosenedBy,
+  );
 
   if (matches.length === 0) {
     // Counted by running the search without it, so the count is what the person would get.
@@ -60,7 +64,7 @@ export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]):
       }).length;
     const [best] = mostFirst(changeable, added);
     if (best && best.count >= HEADLINE_ADDS_AT_LEAST) {
-      const fact = `Loosening "${best.item.label}" ${loosenedBy[best.item.id]} adds ${matchCount(best.count)}.`;
+      const fact = `Loosening "${best.item.label}" ${isCommute(best.item.id) ? placeLoosened : loosenedBy[best.item.id]} adds ${matchCount(best.count)}.`;
       return { fact, suggestsChange: true };
     }
   }
@@ -70,7 +74,7 @@ export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]):
 
 // How far Similar Homes' step 1 lets each kind of must-have be missed, in words.
 const placeLoosened = `by up to ${Math.round(similarLimits.placeShare * 100)}%`;
-const loosenedBy: Record<Changeable, string> = {
+const loosenedBy: Record<Exclude<Changeable, CommuteId>, string> = {
   price: `by up to ${Math.round(similarLimits.priceShare * 100)}%`,
   beds: `by ${similarLimits.countGap}`,
   baths: `by ${similarLimits.countGap}`,

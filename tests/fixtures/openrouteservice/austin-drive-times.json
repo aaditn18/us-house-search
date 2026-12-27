@@ -1,0 +1,13 @@
+{
+  "durations": [[1437.03], [1398.44], [1269.42]],
+  "destinations": [
+    {
+      "location": [-97.740596, 30.275184],
+      "snapped_distance": 56.96
+    }
+  ],
+  "metadata": {
+    "attribution": "openrouteservice.org | OpenStreetMap contributors",
+    "service": "matrix"
+  }
+}
