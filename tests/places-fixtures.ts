@@ -2,10 +2,21 @@ import { readFile } from "node:fs/promises";
 
 type Feature = { properties: { name?: string; lon: number; lat: number; categories: string[] } };
 
-/** Six real Austin gyms copied from the list recorded on 2026-12-27, one with no name, trimmed to the fields that name and place each gym. */
-export const austinGyms: { type: string; features: Feature[] } = JSON.parse(
-  await readFile(new URL("./fixtures/geoapify/austin-gyms.json", import.meta.url), "utf8"),
-);
+const recorded = async (path: string) =>
+  JSON.parse(await readFile(new URL(`./fixtures/${path}.json`, import.meta.url), "utf8"));
+
+/** Six real Austin gyms from the list recorded on 2026-12-27, one with no name, trimmed to the fields used. */
+export const austinGyms: { type: string; features: Feature[] } = await recorded("geoapify/austin-gyms");
+
+/** Three real places of each other kind, from the lists recorded the same day, by the categories that ask for them. */
+export const austinLists: Record<string, Feature[]> = {
+  "commercial.supermarket": (await recorded("geoapify/austin-groceries")).features,
+  "education.school": (await recorded("geoapify/austin-schools")).features,
+  "service.cleaning.laundry": (await recorded("geoapify/austin-laundries")).features,
+};
+
+/** OpenRouteService's real answer, recorded the same day, cut to one Home and three places: 1.49, 1.72 and 1.65 mi. */
+export const austinRoadMiles: unknown = await recorded("openrouteservice/austin-road-miles");
 
 /** Where one request's pair starts and ends, as [longitude, latitude]. */
 type Pair = { from: [number, number]; to: [number, number] };

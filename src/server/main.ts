@@ -55,7 +55,10 @@ createHttpServer({
 
 // Each cached Home's closest Everyday Places are worked out while the server already answers. A city with no cached
 // Homes waits for its first Snapshot, so its lists cost nothing until then.
-const homes = await cachedHomes(rentCast)();
+const homes = await cachedHomes(rentCast)().catch((error: unknown) => {
+  console.error("Everyday Places couldn't be prepared:", error);
+  return [];
+});
 for (const city of cityNames) {
   const inCity = homes.filter(({ address }) => `${address.city}, ${address.state}` === city);
   if (inCity.length > 0) void everydayPlaces.prepare(city, inCity);

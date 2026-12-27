@@ -520,6 +520,21 @@ test("pressing a chip's × runs refine_search without it and shows its answer in
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("after a panel refinement, the model hears which Criteria couldn't be checked", async () => {
+  const label = "Can't check: gym within 1 mi, still loading";
+  const nearGym = { ...withoutBeds, nearby: [{ kind: "gym", maxMiles: 1, priority: "must" }] } as typeof withoutBeds;
+  const answer = editableResult([home("9 New St")], nearGym);
+  const result = answer.structuredContent as unknown as SearchResult;
+  const refined = { ...result, chips: [...result.chips, { label, priority: "unchecked" }] };
+  const { host, contexts, deliver } = fakeHost({ refined: async () => ({ ...answer, structuredContent: refined }) });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(contexts[0]).toContain(`Not applied this time: ${label}.`);
+});
+
 test("after a panel refinement, the widget tells the model the new criteria and the change, and adds no chat message", async () => {
   const { host, contexts, messages, deliver } = fakeHost({
     refined: async () => editableResult([home("9 New St")], withoutBeds),

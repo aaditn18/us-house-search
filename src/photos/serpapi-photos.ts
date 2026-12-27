@@ -1,6 +1,14 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
+import {
+  cacheFile,
+  DAY_MS,
+  type RequestCap,
+  readJson,
+  requestLedger,
+  unreachable,
+  writeWhole,
+} from "../cache/api-cache.ts";
 import type { Home } from "../homes/home.ts";
 
 /** Zillow's image servers, the one host every listing photo comes from (spike #69), which the widget's CSP allows. */
@@ -118,12 +126,7 @@ export function createSerpApiPhotos({
     if (!(await ledger.take())) return { error: "capped" };
     const withKey = new URL(request.url);
     withKey.searchParams.set("api_key", key);
-    // Only a status, a cause's code or an error's name, such as TimeoutError, is reported: an error's own message can
-    // quote the URL, and with it the key.
-    const response = await fetch(withKey, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((reason: unknown) => {
-      const failure = reason as { cause?: { code?: unknown }; name?: unknown } | null;
-      return { unreachable: failure?.cause?.code ?? failure?.name ?? "no code" };
-    });
+    const response = await fetch(withKey, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(unreachable);
     const json = "unreachable" in response || !response.ok ? null : await response.json().catch(() => null);
     const answer = json !== null && typeof json === "object" ? (json as Record<string, unknown>) : null;
     const meaning = answer && read(answer, "live");

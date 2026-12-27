@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { cacheFile, DAY_MS, readJson, writeWhole } from "../cache/api-cache.ts";
+import { cacheFile, DAY_MS, readJson, unreachable, writeWhole } from "../cache/api-cache.ts";
 import type { CoveredCity } from "../homes/covered-cities.ts";
 import type { PlaceKind } from "../homes/home.ts";
 
@@ -73,11 +73,7 @@ export function createPlaceLists({ geoapifyKey, cacheDir, log, fetch, now }: Pla
   async function send(request: SavedPage["request"], key: string): Promise<SavedPage | { error: string }> {
     const withKey = new URL(request.url);
     withKey.searchParams.set("apiKey", key);
-    // Only a cause's code or an error's name is kept: its own message can quote the URL, and with it the key.
-    const response = await fetch(withKey, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((reason: unknown) => {
-      const failure = reason as { cause?: { code?: unknown }; name?: unknown } | null;
-      return { unreachable: String(failure?.cause?.code ?? failure?.name ?? "no code") };
-    });
+    const response = await fetch(withKey, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(unreachable);
     if ("unreachable" in response) return { error: `Geoapify couldn't be reached (${response.unreachable}).` };
     if (!response.ok) return { error: `Geoapify answered ${response.status}.` };
     const body: unknown = await response.json().catch(() => null);

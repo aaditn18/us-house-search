@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { changeParts } from "../homes/criteria.ts";
+import { changeParts, uncheckedLabel } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
 import type { Home, OpenHome, Searched, SearchResult, ZillowListing } from "../homes/home.ts";
 import { fullAddress } from "./card-parts.tsx";
@@ -59,14 +59,18 @@ type Older = Omit<Home, "detailsUrl"> & Partial<Pick<Home, "detailsUrl">>;
 // says it holds until a later search_homes call replaces it, never as a standing instruction.
 function refinementContext(
   { criteria, uncheckedRequests, change }: PanelRefinement,
-  { summary, cheaperMax }: SearchResult,
+  { summary, cheaperMax, chips }: SearchResult,
 ) {
+  // Beside the Unchecked Requests, "Can't check" chips are Criteria this search left out, such as a gym still loading.
+  const requested = uncheckedRequests.map(uncheckedLabel);
+  const leftOut = chips.filter(({ label, priority }) => priority === "unchecked" && !requested.includes(label));
   return [
     `The person changed the search in the panel: ${changeParts(change).join("; ")}.`,
     `Until a later search_homes call replaces it, refine from this search: ${JSON.stringify({ criteria, uncheckedRequests })}.`,
     // The owner's decision in #54: what the person set by hand survives the next turn's Query Check.
     "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
     `The panel now shows: ${summary} cheaperMax: ${JSON.stringify(cheaperMax)}.`,
+    ...(leftOut.length > 0 ? [`Not applied this time: ${leftOut.map(({ label }) => label).join("; ")}.`] : []),
   ].join(" ");
 }
 

@@ -47,6 +47,10 @@ export type EverydayPlacesSettings = {
 // How many places of a kind, the closest in a straight line, are measured by road for each Home.
 const CANDIDATES = 3;
 
+// A kind is checked once this share of the Homes is measured. Below it, a must-have would hide the many Homes not
+// measured yet as if they had been checked; above it, the few a refreshed Snapshot adds are "unknown" until measured.
+const MEASURED_ENOUGH = 0.9;
+
 // One spot's closest place of one kind, with no miles when no road leads to any, and the time of the list it was
 // measured against, so a refreshed list is measured again.
 const measurement = z.object({
@@ -103,7 +107,7 @@ export function createEverydayPlaces({
       if (!list) failures.add(kind);
       return list ? [{ kind, list }] : [];
     });
-    // What searches read changes only once the whole pass is done, so none sees a city half measured.
+    // What searches read changes only once the whole pass is done.
     const measured = { ...(await known(city)) };
     const spots = new Map(homes.map(({ location }) => [spotOf(location), location]));
     const unmeasured = [...spots].flatMap(([key, point]) => {
@@ -111,13 +115,19 @@ export function createEverydayPlaces({
       return missing.length > 0 ? [toMeasure(key, point, missing)] : [];
     });
     const batches = batchesOf(unmeasured);
+    let failedInARow = 0;
     for (const [index, batch] of batches.entries()) {
       if (index > 0) await sleep(pauseMs);
       if (!(await measure(batch, measured))) {
-        // The rest waits for the next search: a failed request is never repeated by itself.
-        for (const { kinds } of batches.slice(index).flat()) for (const { kind } of kinds) failures.add(kind);
+        // A failed request is never repeated by itself: its Homes wait for the next search. One failure may be about
+        // that request alone, so the next one is still sent; after two in a row, the rest wait too.
+        failedInARow++;
+        const waiting = failedInARow < 2 ? batch : batches.slice(index).flat();
+        for (const { kinds } of waiting) for (const { kind } of kinds) failures.add(kind);
+        if (failedInARow < 2) continue;
         break;
       }
+      failedInARow = 0;
       // Saved after each request, so a restart or a later failure loses none already sent.
       await writeWhole(fileOf(city), measured);
     }
@@ -134,16 +144,17 @@ export function createEverydayPlaces({
       const started = performance.now();
       const points = batch.map(({ point }) => point);
       const answer = await roadMiles(points, places, { key: openRouteServiceKey as string, cacheDir, fetch, now });
-      const error = "error" in answer ? answer.error : undefined;
-      log({
-        event: "road_miles",
-        outcome: error ? "failed" : "measured",
+      const call = {
+        event: "road_miles" as const,
         spots: batch.length,
         places: places.length,
-        ...(error ? { error } : {}),
         durationMs: Math.round(performance.now() - started),
-      });
-      if ("error" in answer) return false;
+      };
+      if ("error" in answer) {
+        log({ ...call, outcome: "failed", error: answer.error });
+        return false;
+      }
+      if (answer.sent) log({ ...call, outcome: "measured" });
       miles = answer.miles;
     }
     const column = new Map(places.map((place, index) => [place, index]));
@@ -184,7 +195,8 @@ export function createEverydayPlaces({
       const at = (home: Home, kind: PlaceKind) => measured[spotOf(home.location)]?.[kind];
       const cantCheck: NotChecked = {};
       const checked = kinds.filter((kind) => {
-        if (homes.some((home) => at(home, kind))) return true;
+        const measuredHomes = homes.filter((home) => at(home, kind)).length;
+        if (measuredHomes > 0 && measuredHomes >= homes.length * MEASURED_ENOUGH) return true;
         cantCheck[`nearby:${kind}`] = !canMeasure || failed.get(city)?.has(kind) ? "unavailable" : "loading";
         return false;
       });

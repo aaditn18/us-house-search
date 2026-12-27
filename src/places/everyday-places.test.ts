@@ -1,9 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
-import { austinGyms, fakePlaceProviders } from "../../tests/places-fixtures.ts";
+import { expect, test, vi } from "vitest";
+import { austinGyms, austinLists, austinRoadMiles, fakePlaceProviders } from "../../tests/places-fixtures.ts";
 import { emptyCacheDir } from "../../tests/rentcast-fixtures.ts";
-import type { Home, HomeId } from "../homes/home.ts";
+import { type Home, type HomeId, placeKinds } from "../homes/home.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createEverydayPlaces } from "./everyday-places.ts";
 
@@ -121,7 +121,9 @@ test("a restart sends no request, and new Homes are the only ones measured", asy
 });
 
 test("a list is fetched again once it is 90 days old, and its Homes are measured against the new one", async () => {
-  const providers = fakePlaceProviders();
+  const gymCategories = "sport.fitness.gym,sport.fitness.fitness_centre";
+  const lists = { [gymCategories]: austinGyms.features };
+  const providers = fakePlaceProviders({ lists, miles: ({ to: [, lat] }) => (lat === 30.2176 ? 0.1 : 1) });
   let today = new Date("2026-12-27T12:00:00.000Z");
   const { places } = await placesWith(providers, { now: () => today });
   await places.prepare(austin, [home]);
@@ -131,9 +133,13 @@ test("a list is fetched again once it is 90 days old, and its Homes are measured
   expect(providers.listRequests).toHaveLength(4);
 
   today = new Date("2027-03-27T12:00:00.000Z");
+  const opened = { properties: { name: "New Gym", lon: -97.8393, lat: 30.2176, categories: [] } };
+  lists[gymCategories] = [...austinGyms.features, opened];
   await places.prepare(austin, [home]);
   expect(providers.listRequests).toHaveLength(8);
   expect(providers.matrixRequests).toHaveLength(2);
+  const found = await places.closest(austin, [home], ["gym"]);
+  expect(found.homes[0]?.nearby?.gym).toEqual({ miles: 0.1, name: "New Gym" });
 });
 
 test("a failed refresh keeps the old list and its miles", async () => {
@@ -286,4 +292,95 @@ test("each provider call logs its outcome, counts and duration, and no log or fi
   const written = JSON.stringify(logged) + files.join();
   expect(written).not.toMatch(/geo-key|ors-key|Secret St/);
   expect(JSON.stringify(logged)).not.toMatch(/97\.8|30\.2/);
+});
+
+test("the recorded lists and road miles read as each kind's closest place", async () => {
+  const providers = fakePlaceProviders({ lists: austinLists });
+  const { places } = await placesWith(providers);
+  await places.prepare(austin, [home]);
+  const found = await places.closest(austin, [home], [...placeKinds]);
+  expect(found.cantCheck).toEqual({});
+  expect(placeKinds.filter((kind) => !found.homes[0]?.nearby?.[kind])).toEqual([]);
+
+  const gymsOnly = fakePlaceProviders();
+  const real = await placesWith({
+    ...gymsOnly,
+    fetch: async (input, init) => (init?.body ? Response.json(austinRoadMiles) : gymsOnly.fetch(input, init)),
+  });
+  await real.places.prepare(austin, [home]);
+  expect((await real.places.closest(austin, [home], ["gym"])).homes[0]?.nearby?.gym?.miles).toBe(1.49);
+});
+
+// 400 Homes among 100 gyms, which take several road-miles requests.
+function manyHomes() {
+  const gym = austinGyms.features[0] as (typeof austinGyms.features)[number];
+  const grid = (count: number, west: number, step: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      lng: west + (index % 20) * step,
+      lat: 30.1 + Math.floor(index / 20) * step,
+    }));
+  const gyms = grid(100, -97.995, 0.02).map(({ lng, lat }) => ({ properties: { ...gym.properties, lon: lng, lat } }));
+  return {
+    homes: grid(400, -98, 0.01).map(({ lng, lat }, index) => at(`home-${index}`, lng, lat)),
+    lists: { "sport.fitness.gym,sport.fitness.fitness_centre": gyms },
+  };
+}
+
+// The providers, refusing the road-miles requests whose number, counted from 1, `refuses` picks.
+function refusing(providers: Providers, refuses: (nth: number) => boolean): Providers {
+  return {
+    ...providers,
+    fetch: async (input, init) => {
+      const answer = await providers.fetch(input, init);
+      return init?.body && refuses(providers.matrixRequests.length) ? new Response("{}", { status: 400 }) : answer;
+    },
+  };
+}
+
+test("a city measured only in part can't be checked yet, even after a restart, and keeps what it has", async () => {
+  const { homes, lists } = manyHomes();
+  const { places, cacheDir } = await placesWith(refusing(fakePlaceProviders({ lists }), (nth) => nth > 1));
+
+  await places.prepare(austin, homes);
+  expect((await places.closest(austin, homes, ["gym"])).cantCheck).toEqual({ "nearby:gym": "unavailable" });
+
+  const again = fakePlaceProviders({ lists });
+  const restarted = (await placesWith(again, { cacheDir })).places;
+  expect((await restarted.closest(austin, homes, ["gym"])).cantCheck).toEqual({ "nearby:gym": "loading" });
+  await restarted.prepare(austin, homes);
+  expect((await restarted.closest(austin, homes, ["gym"])).cantCheck).toEqual({});
+  const measuredAgain = again.matrixRequests.flatMap(({ body }) => body.sources as string[]).length;
+  expect(measuredAgain).toBeGreaterThan(0);
+  expect(measuredAgain).toBeLessThan(400);
+});
+
+test("one refused request leaves the rest of the city measured; two in a row stop the work", async () => {
+  const { homes, lists } = manyHomes();
+  const whole = fakePlaceProviders({ lists });
+  await (await placesWith(whole)).places.prepare(austin, homes);
+  const all = whole.matrixRequests.length;
+  expect(all).toBeGreaterThan(2);
+
+  const one = fakePlaceProviders({ lists });
+  await (await placesWith(refusing(one, (nth) => nth === 1))).places.prepare(austin, homes);
+  expect(one.matrixRequests).toHaveLength(all);
+
+  const down = fakePlaceProviders({ lists });
+  await (await placesWith(refusing(down, () => true))).places.prepare(austin, homes);
+  expect(down.matrixRequests).toHaveLength(2);
+});
+
+test("a damaged distances file is rebuilt from the saved answers, with no new request", async () => {
+  const providers = fakePlaceProviders();
+  const { places, cacheDir } = await placesWith(providers);
+  await places.prepare(austin, [home]);
+  await writeFile(join(cacheDir, "openrouteservice", "everyday-places", "austin-tx.json"), "{ half");
+
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const restarted = (await placesWith(providers, { cacheDir })).places;
+  await restarted.prepare(austin, [home]);
+  error.mockRestore();
+
+  expect((await restarted.closest(austin, [home], ["gym"])).homes[0]?.nearby?.gym?.miles).toBe(1);
+  expect(providers.matrixRequests).toHaveLength(1);
 });
