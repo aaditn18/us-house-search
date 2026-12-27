@@ -196,7 +196,10 @@ export function QuickLook({
         )}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
         <p className="source">
-          {description ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}
+          {/* Zillow is credited whenever it supplied something shown: a photo or the description. */}
+          {listing && (listing.photos.length > 0 || description)
+            ? "Listing data from RentCast and Zillow."
+            : "Listing data from RentCast."}
         </p>
       </article>
     </div>

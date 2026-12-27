@@ -7,10 +7,10 @@ import type { Home } from "../homes/home.ts";
 export const PHOTO_ORIGIN = "https://photos.zillowstatic.com";
 
 /**
- * What a lookup of one Home found: its listing photos (possibly none) and Zillow's description of it, the Quick Look's
- * From Zillow section (ADR 0006), from the cache or a live
- * request; or why there are none: the cap is reached, a request failed (now or earlier), or Zillow doesn't know the
- * address. Never an exception, so a missing photo never breaks the Quick Look.
+ * What a lookup of one Home found, from the cache or a live request: its listing photos (possibly none) and Zillow's
+ * description of it, the Quick Look's From Zillow section (ADR 0006); or why there are none: the cap is reached, a
+ * request failed (now or earlier), or Zillow doesn't know the address. Never an exception, so a missing photo never
+ * breaks the Quick Look.
  */
 export type PhotoLookup =
   | { photos: string[]; description: string | null; source: "cache" | "live" }
@@ -38,7 +38,7 @@ export type PhotoSettings = {
 // The free plan allows 250 searches a month, so the app stops itself at 200 in any 31 days, which covers every
 // billing month whatever day it starts (ADR 0006).
 export const CAP: RequestCap = { requests: 200, days: 31 };
-// A Home's photos and facts change rarely; past this age they are fetched again (spec #68).
+// A Home's photos and description change rarely; past this age they are fetched again (spec #68).
 const EXPIRES_AFTER_DAYS = 14;
 // SerpApi took 1.0 to 2.8 s in the spike; past this the Quick Look shows its map instead of waiting.
 const TIMEOUT_MS = 10_000;
@@ -51,12 +51,6 @@ const savedAnswer = z.object({
 });
 type SavedAnswer = z.infer<typeof savedAnswer>;
 
-// An odd description is dropped on its own, so it never costs a Home its photos.
-const orNull = <T extends z.ZodType>(schema: T) =>
-  schema
-    .nullish()
-    .transform((value) => value ?? null)
-    .catch(null);
 const listOf = <T extends z.ZodType>(item: T) =>
   z
     .array(z.unknown())
@@ -70,10 +64,18 @@ const listOf = <T extends z.ZodType>(item: T) =>
 // Only Zillow's image servers over HTTPS, so the widget is never handed a picture from anywhere else.
 const photoUrl = z.string().refine((url) => URL.canParse(url) && new URL(url).origin === PHOTO_ORIGIN);
 
+// An odd description becomes none on its own, so it never costs a Home its photos.
+const description = z
+  .string()
+  .min(1)
+  .nullish()
+  .transform((text) => text ?? null)
+  .catch(null);
+
 // The fields kept from a zillow_property answer (spike #69): the photos and the description. Everything else is
 // dropped, since RentCast covers the Home's facts, listing history and status (spec #68, Plan Changes).
 const zillowAnswer = z
-  .object({ property_results: z.object({ images: listOf(photoUrl), description: orNull(z.string().min(1)) }) })
+  .object({ property_results: z.object({ images: listOf(photoUrl), description: description }) })
   .transform(({ property_results }) => ({
     photos: property_results.images,
     description: property_results.description,

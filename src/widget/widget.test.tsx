@@ -1348,6 +1348,15 @@ test("once a Home has stayed open, its description from Zillow shows at the bott
   expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
 });
 
+test("a Home with Zillow's photos and no description credits Zillow too", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ photosFor: withPhotos }, mappedHomes());
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(within(quickLook()).queryByRole("region", { name: "From Zillow" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
 test("with no description from Zillow, no From Zillow section shows, and the data is RentCast's alone", async () => {
   await zillowPanel(null);
 

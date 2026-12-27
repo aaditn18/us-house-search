@@ -250,8 +250,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
     [host],
   );
   // zillow_listing's photos and description for one Home, asked once: a failed call means neither, since the map
-  // stand in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait
-  // for a Home to stay open holds.
+  // stands in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait for a Home to stay
+  // open holds.
   const loadListing = useCallback(
     (home: Home) => {
       if (listingsAsked.current.has(home.id)) return;
@@ -262,7 +262,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         .callServerTool("zillow_listing", { id: home.id })
         // Our own server built the answer from parsed values, so it needs no second parse here.
         .then(({ isError, structuredContent }) =>
-          found(isError || !structuredContent ? nothing : (structuredContent as ZillowListing)),
+          found(isError || !structuredContent ? nothing : { ...nothing, ...(structuredContent as ZillowListing) }),
         )
         .catch((error: unknown) => {
           console.error("Loading the Home's Zillow listing failed:", error);

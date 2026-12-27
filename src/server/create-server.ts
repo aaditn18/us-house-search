@@ -140,7 +140,7 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes, refine_search or open_home call. */
+  /** Receives one entry per search_homes, refine_search, open_home or zillow_listing call. */
   log: (entry: SearchLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
@@ -164,7 +164,10 @@ export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHom
  */
 export type ZillowListingLog = {
   event: "zillow_listing";
-  /** off: photos are off, so nothing was looked up; noPhotos: they are on and none came, for the reason given. */
+  /**
+   * How the lookup ended for the photos alone; whether a description came is the description field. off: photos are
+   * off, so nothing was looked up; noPhotos: they are on and none came, for the reason given.
+   */
   outcome: "photosFromCache" | "photosFetched" | "noPhotos" | "off" | "unknownHome" | "failed";
   noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
   /** How many listing photos the answer holds. */

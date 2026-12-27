@@ -64,11 +64,15 @@ test("a lookup by full address answers the listing photos and the description, f
   expect(Object.keys(found).sort()).toEqual(["description", "photos", "source"]);
 });
 
-test("an answer with no description has none, and its photos still come", async () => {
+test.each([
+  ["no description", null],
+  ["an empty one", ""],
+  ["one that isn't text", 42],
+])("an answer with %s has none, and its photos still come", async (_, description) => {
   const { body } = recorded.windslow as { body: Record<string, unknown> };
   const property = body.property_results as Record<string, unknown>;
-  const undescribed = { ...body, property_results: { ...property, description: null } };
-  const { photos } = await photosWith({ serpApi: fakeSerpApi({ status: 200, body: undescribed }) });
+  const odd = { ...body, property_results: { ...property, description } };
+  const { photos } = await photosWith({ serpApi: fakeSerpApi({ status: 200, body: odd }) });
 
   const found = await photos.lookUp(testHomes.windslow);
 
