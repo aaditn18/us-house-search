@@ -1,0 +1,588 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://serpapi.com/search.json?engine=zillow_property&address=11716+Norwegian+Wood+Dr%2C+Austin%2C+TX+78758"
+  },
+  "fetchedAt": "2026-12-27T11:32:29.376Z",
+  "body": {
+    "search_parameters": {
+      "engine": "zillow_property",
+      "address": "11716 Norwegian Wood Dr, Austin, TX 78758"
+    },
+    "property_results": {
+      "zpid": "456328391",
+      "title": "11716 Norwegian Wood Dr, Austin, TX 78758",
+      "link": "https://www.zillow.com/homedetails/11716-Norwegian-Wood-Dr-Austin-TX-78758/456328391_zpid/",
+      "status": "FOR_SALE",
+      "listing_status": "Active Under Contract",
+      "description": "Charming townhome, effortless living.  Nestled in the desirable Gracywoods neighborhood, this charming single story townhome sits on a quiet street of well-kept homes, just minutes from The Domain, premier dining, shopping, and the Austin FC Stadium.   Recent interior painted walls, fireplace and ceilings in main areas.  Inside, you'll find three bedrooms and two full bathrooms, highlighted by soaring vaulted ceilings, and a cozy brick fireplace with hearth that add warmth and character.  Step outside to enjoy a lush backyard shaded by mature trees with serene views, or unwind in your private fenced courtyard patio, perfect for morning coffee or evening relaxation.  Enjoy the new roof coming 2/2026! One of the few townhomes with a two-car garage and opener, this home also offers easy access to major roadways and top employers.  The Homeowners Association takes care of exterior maintenance, lawn care, and recent updates to the community's aesthetics, leaving you more time to simply enjoy your home.",
+      "highlights": [
+        "Private fenced courtyard patio",
+        "Three bedrooms",
+        "Serene views",
+        "Two-car garage and opener",
+        "Soaring vaulted ceilings"
+      ],
+      "price": "$250,000",
+      "extracted_price": 250000,
+      "currency": "USD",
+      "property_tax_rate": 1.46,
+      "monthly_hoa_fee": 350,
+      "price_per_square_foot": 216,
+      "price_change": -25000,
+      "price_change_date": "2026-10-16",
+      "address": {
+        "street": "11716 Norwegian Wood Dr",
+        "city": "Austin",
+        "state": "TX",
+        "zipcode": "78758",
+        "neighborhood": "Gracy Woods",
+        "subdivision": "Gracywoods Pud Sec 2",
+        "county": "Travis County",
+        "country": "USA"
+      },
+      "time_zone": "America/Chicago",
+      "gps_coordinates": {
+        "latitude": 30.392975,
+        "longitude": -97.69789
+      },
+      "beds": 3,
+      "baths": 2,
+      "square_feet": 1160,
+      "lot_area": {
+        "value": 5619.24,
+        "unit": "Square Feet"
+      },
+      "home_type": "TOWNHOUSE",
+      "year_built": 1983,
+      "parcel_id": "02541610030000",
+      "days_on_zillow": 483,
+      "time_on_zillow": "483 days",
+      "contingent_listing_type": "UNDER_CONTRACT",
+      "listing_sub_types": ["fsba"],
+      "page_views": 493,
+      "saves": 28,
+      "listing_agent": {
+        "name": "Dawn Custer",
+        "phone": "(512) 680-9111"
+      },
+      "broker": {
+        "name": "Simply Texas Real Estate",
+        "phone": "(512) 680-9111"
+      },
+      "mls_name": "Unlock MLS",
+      "mls_id": "8822045",
+      "mls_disclaimer": "Based on information from Unlock MLS (alternatively, from ACTRIS) for the period through 2026-12-27 03:27:27 PST. Neither the Board nor ACTRIS guarantees or is in any way responsible for its accuracy. All data is provided “AS IS” and with all faults. Data maintained by the Board or ACTRIS may not reflect all real estate activity in the market.\n\nInformation being provided is for consumers’ personal, non-commercial use and may not be used for any purpose other than to identify prospective properties consumers may be interested in purchasing. Some IDX listings have been excluded from this website. [Click here for more information](/mls-disclaimers/#27)",
+      "last_updated": "2026-12-24 20:35:20",
+      "thumbnail": "https://photos.zillowstatic.com/fp/5de4ea858def64b822a4f15f9d7a9aa9-p_f.jpg",
+      "images": [
+        "https://photos.zillowstatic.com/fp/5de4ea858def64b822a4f15f9d7a9aa9-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/ff0677f258b9651d980e2130b1c51056-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/f564a7e47e598851891f3446a9bc291e-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/0ff0cf209ef363b08992b6ded2026bc9-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/3c1debcd71aa6f6d01f964b361127069-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/710e34ce9c5de9e8287cc190d98fe3a4-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/4aeaf35afbffaf8a67146522b18971cc-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/81fc30764c0258bcebb2f2764880d80c-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/6bf12532ead2ed7da1c7de7ba9a4d516-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/5d2586dedf4ffca10ad8bc9ed06bbd02-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/8801148aff16711449b128537e7c7928-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/08949315f8c0bb89d042897bba1ad4ed-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/d6010cafe1420df9d05e894a6d062f1b-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/c4727adece882588c7575ed5349b572a-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/b60813d070516b6fc7be457ba3510f75-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/19687bd1afca71a75c5f045c462d9c1f-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/f5c793973ebcd18d2a68b70f4eed5d44-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/14f71229468b61fa4de17547f9269503-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/c8f15a0c88257bf5d61207522aa9f2e6-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/9dfbeb7117f3729edec40feea3a633fb-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/8d8c5f7d9636cd2894fb3ab44ad4a223-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/421b1e03c3e5c080a29488429d57a19b-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/0fe277db35625916950915ec983fe4c4-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/c790d4e3ad5e41e7888cb0639e28bfe7-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/f4359e2f46109e061779661d7532136b-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/77c2ec9883f37faaeec2628bdb5ab275-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/237f00236911cfa495243d5c40fb320a-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/a4008e8efb7f619d30172975819d2531-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/ae4203fb2fcf0521f92495d1f236c71b-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/b7099fcea611576430c2d93e2385e0c2-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/04cdd890b7d95dc337a8c22dd9369588-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/128aa1769e9bf48c76eb1edbc95149ca-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/eca4711815a157bf494dfdd4c44f01c1-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/6aacb42bae30faf08576136fa5c55a45-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/249ed1cd7ed043f9a811b285aa13031e-uncropped_scaled_within_1536_1152.jpg"
+      ],
+      "virtual_tour": "https://track.pstmrk.it/3s/realestate.austin360photography.com%2Fsites%2Fmnozqvm%2Funbranded/cUpU/BbW-AQ/AQ/cdae302f-7cd7-4c12-9de0-5be9432d6882/5/na0r3cosN3",
+      "at_a_glance": [
+        {
+          "name": "Type",
+          "value": "Townhouse"
+        },
+        {
+          "name": "Heating",
+          "value": "Central, Fireplace(s)"
+        },
+        {
+          "name": "Cooling",
+          "value": "Central Air"
+        },
+        {
+          "name": "Parking",
+          "value": "2 Attached Garage spaces"
+        },
+        {
+          "name": "HOA",
+          "value": "$350 monthly"
+        },
+        {
+          "name": "Lot",
+          "value": "5,619 sqft"
+        }
+      ],
+      "mortgage_rates": {
+        "thirty_year_fixed": 7.229,
+        "fifteen_year_fixed": 6.476,
+        "arm_5": 7.225
+      },
+      "facts_and_features": {
+        "interior": {
+          "bedrooms_and_bathrooms": {
+            "full_bathrooms": 2,
+            "half_bathrooms": 0,
+            "main_level_bedrooms": 3
+          },
+          "rooms": {
+            "rooms": [
+              {
+                "room_features": ["Walk-In Closet(s)", "Walk-in Shower"],
+                "room_level": "Main",
+                "room_type": "PrimaryBedroom"
+              }
+            ]
+          },
+          "heating": {
+            "heating": ["Central", "Fireplace(s)"],
+            "has_heating": true
+          },
+          "cooling": {
+            "cooling": ["Central Air"],
+            "has_cooling": true
+          },
+          "appliances": {
+            "included": ["Dishwasher", "Disposal", "Free-Standing Gas Range", "RNGHD", "Gas Water Heater"]
+          },
+          "features": {
+            "interior_features": [
+              "Vaulted Ceiling(s)",
+              "No Interior Steps",
+              "Primary Bedroom on Main",
+              "Walk-In Closet(s)"
+            ],
+            "flooring": ["Carpet", "Vinyl"],
+            "windows": ["Blinds", "Screens"],
+            "number_of_fireplaces": 1,
+            "fireplace_features": ["Living Room"],
+            "furnished": false
+          },
+          "interior_area": {
+            "total_interior_livable_area": "1,160 sqft"
+          }
+        },
+        "property": {
+          "parking": {
+            "total_spaces": 2,
+            "parking_features": ["Attached", "Garage Faces Front"],
+            "garage_spaces": 2,
+            "has_attached_garage": true,
+            "has_garage": true,
+            "covered_spaces": 2
+          },
+          "accessibility": {
+            "accessibility_features": ["None"]
+          },
+          "features": {
+            "levels": "One",
+            "stories": 1,
+            "patio_and_porch": ["Porch"],
+            "exterior_features": ["None"],
+            "pool_features": ["None"],
+            "has_spa": false,
+            "spa_features": ["None"],
+            "fencing": "Privacy",
+            "has_view": false,
+            "view_description": ["None"],
+            "waterfront_features": ["None"]
+          },
+          "lot": {
+            "size": "5,619 sqft",
+            "dimensions": "38  x  150",
+            "features": ["Landscaped", "Level", "Trees-Large (Over 40 Ft)", "Trees-Medium (20 Ft - 40 Ft)"]
+          },
+          "details": {
+            "additional_structures": ["None"],
+            "has_additional_parcels": false,
+            "on_leased_land": false,
+            "special_conditions": "Standard",
+            "horse_yn": false,
+            "horses_can_be_raised": false
+          }
+        },
+        "construction": {
+          "type_and_style": {
+            "home_type": "Townhouse",
+            "property_subtype": ["Townhouse"],
+            "attached_to_another_structure": false
+          },
+          "materials": {
+            "foundation": ["Slab"],
+            "roof": "Composition"
+          },
+          "condition": {
+            "property_condition": "Resale",
+            "new_construction": false
+          },
+          "details": {
+            "warranty_included": false
+          }
+        },
+        "utilities_and_green_energy": {
+          "sewer": ["Public Sewer"],
+          "water": ["Public"],
+          "utilities_for_property": [
+            "Electricity Available",
+            "Natural Gas Available",
+            "Sewer Available",
+            "Water Available"
+          ]
+        },
+        "community_and_hoa": {
+          "community": {
+            "features": ["Cluster Mailbox", "Common Grounds", "Curbs", "Designated Car-2-Go Space(s)", "Playground"]
+          },
+          "hoa": {
+            "has_hoa": true,
+            "services_included": ["Common Area Maintenance", "Maintenance Grounds", "Maintenance Structure"],
+            "fees_and_dues": [
+              {
+                "type": "HOA",
+                "fee": "$350 monthly",
+                "name": "Chelsea Row Homeowners Association"
+              }
+            ]
+          },
+          "schools": {
+            "elementary_school": "River Oaks",
+            "middle_or_junior_school": "Westview",
+            "high_school": "John B Connally",
+            "elementary_school_district": "Pflugerville ISD",
+            "middle_or_junior_school_district": "Pflugerville ISD",
+            "high_school_district": "Pflugerville ISD"
+          }
+        },
+        "financial_and_listing_details": {
+          "annual_tax_amount": 5500,
+          "date_on_market": 1756599434000,
+          "listing_terms": "Cash,Conventional,FHA,VA Loan",
+          "electric_utility_on_property": true
+        }
+      }
+    },
+    "price_history": [
+      {
+        "date": "2026-12-25",
+        "event": "Contingent",
+        "price": "$250,000",
+        "extracted_price": 250000,
+        "price_per_square_foot": 216,
+        "price_change_rate": 0,
+        "extracted_price_change_rate": 0,
+        "source": "Unlock MLS"
+      },
+      {
+        "date": "2026-10-16",
+        "event": "Price change",
+        "price": "$250,000",
+        "extracted_price": 250000,
+        "price_per_square_foot": 216,
+        "price_change_rate": -0.09090909090909091,
+        "extracted_price_change_rate": -9.1,
+        "source": "Unlock MLS"
+      },
+      {
+        "date": "2026-05-17",
+        "event": "Price change",
+        "price": "$275,000",
+        "extracted_price": 275000,
+        "price_per_square_foot": 237,
+        "price_change_rate": -0.08333027776759255,
+        "extracted_price_change_rate": -8.3,
+        "source": "Unlock MLS"
+      },
+      {
+        "date": "2026-01-08",
+        "event": "Price change",
+        "price": "$299,999",
+        "extracted_price": 299999,
+        "price_per_square_foot": 259,
+        "price_change_rate": -0.07692615384615385,
+        "extracted_price_change_rate": -7.7,
+        "source": "Unlock MLS"
+      },
+      {
+        "date": "2025-09-12",
+        "event": "Price change",
+        "price": "$325,000",
+        "extracted_price": 325000,
+        "price_per_square_foot": 280,
+        "price_change_rate": -0.04411764705882353,
+        "extracted_price_change_rate": -4.4,
+        "source": "Unlock MLS"
+      },
+      {
+        "date": "2025-08-31",
+        "event": "Listed for sale",
+        "price": "$340,000",
+        "extracted_price": 340000,
+        "price_per_square_foot": 293,
+        "price_change_rate": 0,
+        "extracted_price_change_rate": 0,
+        "source": "Unlock MLS"
+      }
+    ],
+    "schools": [
+      {
+        "name": "River Oaks Elementary School",
+        "link": "https://www.greatschools.org/texas/austin/5409-River-Oaks-Elementary-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F5409-River-Oaks-Elementary-School%2F",
+        "rating": 5,
+        "level": "Primary",
+        "type": "Public",
+        "grades": "PK-5",
+        "distance": 1.3,
+        "district": "Pflugerville Independent School District",
+        "enrollment": 551,
+        "student_teacher_ratio": 10.5
+      },
+      {
+        "name": "Westview Middle School",
+        "link": "https://www.greatschools.org/texas/austin/5414-Westview-Middle-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F5414-Westview-Middle-School%2F",
+        "rating": 3,
+        "level": "Middle",
+        "type": "Public",
+        "grades": "6-8",
+        "distance": 1.7,
+        "district": "Pflugerville Independent School District",
+        "enrollment": 770,
+        "student_teacher_ratio": 12.09
+      },
+      {
+        "name": "John B Connally High School",
+        "link": "https://www.greatschools.org/texas/austin/5420-John-B-Connally-High-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F5420-John-B-Connally-High-School%2F",
+        "rating": 2,
+        "level": "High",
+        "type": "Public",
+        "grades": "9-12",
+        "distance": 2.2,
+        "district": "Pflugerville Independent School District",
+        "enrollment": 1973,
+        "student_teacher_ratio": 13.07
+      }
+    ],
+    "home_value_history": [
+      {
+        "date": "2025-09-30",
+        "value": 317200
+      },
+      {
+        "date": "2025-10-31",
+        "value": 314100
+      },
+      {
+        "date": "2025-11-30",
+        "value": 313800
+      },
+      {
+        "date": "2025-12-31",
+        "value": 313900
+      },
+      {
+        "date": "2026-01-31",
+        "value": 290100
+      },
+      {
+        "date": "2026-02-28",
+        "value": 290900
+      },
+      {
+        "date": "2026-03-31",
+        "value": 290800
+      },
+      {
+        "date": "2026-04-30",
+        "value": 290600
+      },
+      {
+        "date": "2026-05-31",
+        "value": 268200
+      },
+      {
+        "date": "2026-06-30",
+        "value": 265800
+      },
+      {
+        "date": "2026-07-31",
+        "value": 266200
+      },
+      {
+        "date": "2026-08-31",
+        "value": 265300
+      },
+      {
+        "date": "2026-09-30",
+        "value": 263400
+      },
+      {
+        "date": "2026-10-31",
+        "value": 240300
+      },
+      {
+        "date": "2026-11-30",
+        "value": 238400
+      },
+      {
+        "date": "2026-12-24",
+        "value": 237900
+      }
+    ],
+    "nearby_regions": {
+      "cities": [
+        {
+          "name": "Austin",
+          "link": "https://www.zillow.com/austin-tx/"
+        },
+        {
+          "name": "Buda",
+          "link": "https://www.zillow.com/buda-tx/"
+        },
+        {
+          "name": "Cedar Park",
+          "link": "https://www.zillow.com/cedar-park-tx/"
+        },
+        {
+          "name": "Del Valle",
+          "link": "https://www.zillow.com/del-valle-tx/"
+        },
+        {
+          "name": "Dripping Springs",
+          "link": "https://www.zillow.com/dripping-springs-tx/"
+        },
+        {
+          "name": "Lakeway",
+          "link": "https://www.zillow.com/lakeway-tx/"
+        },
+        {
+          "name": "Leander",
+          "link": "https://www.zillow.com/leander-tx/"
+        },
+        {
+          "name": "Manor",
+          "link": "https://www.zillow.com/manor-tx/"
+        },
+        {
+          "name": "Marble Falls",
+          "link": "https://www.zillow.com/marble-falls-tx/"
+        },
+        {
+          "name": "Pflugerville",
+          "link": "https://www.zillow.com/pflugerville-tx/"
+        }
+      ],
+      "neighborhoods": [
+        {
+          "name": "Downtown",
+          "link": "https://www.zillow.com/downtown-austin-tx/"
+        },
+        {
+          "name": "East Oak Hill",
+          "link": "https://www.zillow.com/east-oak-hill-austin-tx/"
+        },
+        {
+          "name": "Franklin Park",
+          "link": "https://www.zillow.com/franklin-park-austin-tx/"
+        },
+        {
+          "name": "Jollyville",
+          "link": "https://www.zillow.com/jollyville-austin-tx/"
+        },
+        {
+          "name": "North Austin",
+          "link": "https://www.zillow.com/north-austin-austin-tx/"
+        },
+        {
+          "name": "Pleasant Valley",
+          "link": "https://www.zillow.com/pleasant-valley-austin-tx/"
+        },
+        {
+          "name": "Riverside",
+          "link": "https://www.zillow.com/riverside-austin-tx/"
+        },
+        {
+          "name": "West Oak Hill",
+          "link": "https://www.zillow.com/west-oak-hill-austin-tx/"
+        },
+        {
+          "name": "West University",
+          "link": "https://www.zillow.com/west-university-austin-tx/"
+        },
+        {
+          "name": "Windsor Park",
+          "link": "https://www.zillow.com/windsor-park-austin-tx/"
+        }
+      ],
+      "zipcodes": [
+        {
+          "name": "78704",
+          "link": "https://www.zillow.com/austin-tx-78704/"
+        },
+        {
+          "name": "78717",
+          "link": "https://www.zillow.com/austin-tx-78717/"
+        },
+        {
+          "name": "78723",
+          "link": "https://www.zillow.com/austin-tx-78723/"
+        },
+        {
+          "name": "78741",
+          "link": "https://www.zillow.com/austin-tx-78741/"
+        },
+        {
+          "name": "78744",
+          "link": "https://www.zillow.com/austin-tx-78744/"
+        },
+        {
+          "name": "78745",
+          "link": "https://www.zillow.com/austin-tx-78745/"
+        },
+        {
+          "name": "78748",
+          "link": "https://www.zillow.com/austin-tx-78748/"
+        },
+        {
+          "name": "78753",
+          "link": "https://www.zillow.com/austin-tx-78753/"
+        },
+        {
+          "name": "78758",
+          "link": "https://www.zillow.com/austin-tx-78758/"
+        },
+        {
+          "name": "78759",
+          "link": "https://www.zillow.com/austin-tx-78759/"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1129 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://serpapi.com/search.json?engine=zillow_property&address=6301+Windslow+Ct%2C+Austin%2C+TX+78723"
+  },
+  "fetchedAt": "2026-12-27T11:32:24.838Z",
+  "body": {
+    "search_parameters": {
+      "engine": "zillow_property",
+      "address": "6301 Windslow Ct, Austin, TX 78723"
+    },
+    "property_results": {
+      "zpid": "29407347",
+      "title": "6301 Windslow Ct, Austin, TX 78723",
+      "link": "https://www.zillow.com/homedetails/6301-Windslow-Ct-Austin-TX-78723/29407347_zpid/",
+      "status": "FOR_SALE",
+      "description": "WINDSOR PARK | CUL-DE-SAC LOCATION | UPDATED KITCHEN | TRIPLE-PANE WINDOWS | MINUTES TO MUELLER | Discover the perfect blend of classic Austin charm, modern improvements, and an exceptional location in this beautifully updated Windsor Park home! Tucked away on a cul-de-sac, this inviting residence features an open floor plan, new wood flooring throughout, and an updated kitchen with all-new appliances, creating a welcoming space for everyday living and entertaining. Enjoy added peace of mind with numerous major improvements, including a new roof, triple-pane windows, a tankless water heater, and an HVAC system installed in 2020. Step outside to enjoy the spacious backyard, complete with a new 10-by-6-foot Tuff Shed offering additional storage and versatility. Experience the vibrant lifestyle of Windsor Park, with local restaurants and neighborhood favorites just a short walk away! Enjoy nearby Mueller's exceptional shopping, dining, and entertainment destinations, including H-E-B, Alamo Drafthouse, Thinkery, the Texas Farmers' Market, and the lively Aldrich Street district. Outdoor enthusiasts will appreciate being approximately three minutes from Bartholomew District Park, with additional recreation at Mueller Lake Park and Dottie Jordan Neighborhood Park. Conveniently located near public transportation, I-35, US-290, and US-183, with easy access to Dell Children's Medical Center, Austin Energy headquarters, the University of Texas at Austin, and Downtown Austin. Enjoy the perfect combination of established neighborhood charm, modern comfort, and the best of Austin living.",
+      "highlights": [
+        "Spacious backyard",
+        "Open floor plan",
+        "New wood flooring throughout",
+        "Triple-pane windows",
+        "Cul-de-sac location",
+        "Tankless water heater",
+        "New roof"
+      ],
+      "price": "$435,000",
+      "extracted_price": 435000,
+      "currency": "USD",
+      "zestimate": 481600,
+      "zestimate_range_percent": {
+        "low": 12,
+        "high": 7
+      },
+      "rent_zestimate": 2647,
+      "sold_date": "2013-05-29",
+      "tax_assessed_value": 319414,
+      "property_tax_rate": 1.46,
+      "price_per_square_foot": 254,
+      "address": {
+        "street": "6301 Windslow Ct",
+        "city": "Austin",
+        "state": "TX",
+        "zipcode": "78723",
+        "neighborhood": "Windsor Park",
+        "county": "Travis County",
+        "country": "USA"
+      },
+      "time_zone": "America/Chicago",
+      "gps_coordinates": {
+        "latitude": 30.312382,
+        "longitude": -97.682556
+      },
+      "beds": 3,
+      "baths": 2,
+      "square_feet": 1715,
+      "lot_area": {
+        "value": 7771,
+        "unit": "Square Feet"
+      },
+      "home_type": "SINGLE_FAMILY",
+      "year_built": 1958,
+      "parcel_id": "222590",
+      "listing_sub_types": ["coming_soon"],
+      "page_views": 648,
+      "saves": 49,
+      "listing_agent": {
+        "name": "Jaymes Willoughby",
+        "phone": "512-731-9250",
+        "license_number": "348568"
+      },
+      "broker": {
+        "name": "KW - Texas-South (1)",
+        "phone": "512-448-4111"
+      },
+      "mls_name": "Zillow",
+      "mls_id": "Z000007115",
+      "thumbnail": "https://photos.zillowstatic.com/fp/30ddc56aded683c66930977c218ee811-p_f.jpg",
+      "images": [
+        "https://photos.zillowstatic.com/fp/30ddc56aded683c66930977c218ee811-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/455b380160cc5b9cb6a8e8e479de9b43-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/b6a641394d939774e8a315b49e0c02ed-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/28545080bc07e685a9e810cfa193e02a-uncropped_scaled_within_1536_1152.jpg",
+        "https://photos.zillowstatic.com/fp/56d4dcffd4919d2db0b128f4895c6852-uncropped_scaled_within_1536_1152.jpg"
+      ],
+      "virtual_tour": "https://www.zillow.com/view-3d-home/952481e6-adb3-4b17-b1bb-09dd28213c2c",
+      "floor_plans": [
+        {
+          "name": "Floor 1",
+          "image": "https://www.zillowstatic.com/floor_map/87e99d0e-0c86-4b52-83fa-1f1e674b203b/floor_shape/fdee4fd610/compressed.svg"
+        }
+      ],
+      "at_a_glance": [
+        {
+          "name": "Type",
+          "value": "Single Family Residence"
+        },
+        {
+          "name": "Heating",
+          "value": "Central"
+        },
+        {
+          "name": "Cooling",
+          "value": "Central Air"
+        },
+        {
+          "name": "Parking",
+          "value": "1 Parking space"
+        },
+        {
+          "name": "Lot",
+          "value": "7,771 sqft"
+        }
+      ],
+      "mortgage_rates": {
+        "thirty_year_fixed": 7.229,
+        "fifteen_year_fixed": 6.476,
+        "arm_5": 7.225
+      },
+      "facts_and_features": {
+        "interior": {
+          "bedrooms_and_bathrooms": {
+            "full_bathrooms": 2
+          },
+          "heating": {
+            "heating": ["Central"],
+            "has_heating": true
+          },
+          "cooling": {
+            "cooling": ["Central Air"],
+            "has_cooling": true
+          },
+          "appliances": {
+            "included": ["Dishwasher", "Disposal", "Gas Range", "Tankless Water Heater", "Water Softener"],
+            "laundry": ["Laundry Closet", "Inside"]
+          },
+          "features": {
+            "interior_features": ["Ceiling Fan(s)", "Beamed Ceilings", "Bar", "Chandelier", "Recessed Lighting"],
+            "flooring": ["Vinyl"],
+            "windows": ["Double Pane Windows"],
+            "has_basement": false,
+            "has_fireplace": false,
+            "furnished": false
+          },
+          "interior_area": {
+            "total_interior_livable_area": "1,715 sqft"
+          }
+        },
+        "property": {
+          "parking": {
+            "total_spaces": 1,
+            "parking_features": ["Driveway"],
+            "has_garage": false
+          },
+          "features": {
+            "stories": 1,
+            "exterior_features": ["Private Yard"],
+            "has_spa": false,
+            "fencing": "Chain Link",
+            "has_view": true,
+            "view_description": ["Neighborhood"],
+            "has_water_view": false
+          },
+          "lot": {
+            "size": "7,771 sqft"
+          },
+          "details": {
+            "has_additional_parcels": false,
+            "on_leased_land": false,
+            "horses_can_be_raised": false
+          }
+        },
+        "construction": {
+          "type_and_style": {
+            "home_type": "SingleFamily",
+            "property_subtype": ["Single Family Residence"],
+            "attached_to_another_structure": false
+          },
+          "materials": {
+            "construction_materials": ["Brick Veneer", "HardiPlank Type"],
+            "foundation": ["Slab"],
+            "roof": "Composition,Shingle"
+          },
+          "condition": {
+            "new_construction": false
+          },
+          "details": {
+            "warranty_included": false
+          }
+        },
+        "utilities_and_green_energy": {
+          "sewer": ["Public Sewer"],
+          "water": ["Public"],
+          "utilities_for_property": [
+            "Electricity Connected",
+            "Natural Gas Connected",
+            "Sewer Connected",
+            "Water Connected"
+          ],
+          "green_energy": {
+            "energy_efficient_items": ["Windows"]
+          }
+        },
+        "community_and_hoa": {
+          "community": {
+            "features": ["Pool", "Park"]
+          },
+          "hoa": {
+            "has_hoa": false
+          },
+          "schools": {
+            "elementary_school": "Harris Elementary School",
+            "middle_or_junior_school": "Dr. General Garwood Marshall Middle School",
+            "high_school": "Northeast Early College High School",
+            "elementary_school_district": "Austin ISD",
+            "middle_or_junior_school_district": "Austin ISD",
+            "high_school_district": "Austin ISD"
+          }
+        },
+        "financial_and_listing_details": {
+          "annual_tax_amount": 7519
+        }
+      }
+    },
+    "price_history": [
+      {
+        "date": "2013-05-29",
+        "event": "Sold",
+        "price_change_rate": 0,
+        "extracted_price_change_rate": 0,
+        "source": "Public Record"
+      },
+      {
+        "date": "2013-04-25",
+        "event": "Pending sale",
+        "price": "$196,800",
+        "extracted_price": 196800,
+        "price_per_square_foot": 115,
+        "price_change_rate": 0,
+        "extracted_price_change_rate": 0,
+        "source": "RE/MAX METRO REALTY"
+      },
+      {
+        "date": "2013-04-23",
+        "event": "Listed for sale",
+        "price": "$196,800",
+        "extracted_price": 196800,
+        "price_per_square_foot": 115,
+        "price_change_rate": 0.09333333333333334,
+        "extracted_price_change_rate": 9.3,
+        "source": "RE/MAX METRO REALTY"
+      },
+      {
+        "date": "2012-12-01",
+        "event": "Listing removed",
+        "price": "$180,000",
+        "extracted_price": 180000,
+        "price_per_square_foot": 105,
+        "price_change_rate": -0.02702702702702703,
+        "extracted_price_change_rate": -2.7,
+        "source": "Owner"
+      },
+      {
+        "date": "2012-09-23",
+        "event": "Listed for sale",
+        "price": "$185,000",
+        "extracted_price": 185000,
+        "price_per_square_foot": 108,
+        "price_change_rate": 0,
+        "extracted_price_change_rate": 0,
+        "source": "Owner"
+      }
+    ],
+    "tax_history": [
+      {
+        "year": 2026,
+        "tax_paid": 4781.96,
+        "tax_increase_rate": -0.36403847,
+        "extracted_tax_increase_rate": -36.4,
+        "value": 319414,
+        "value_increase_rate": -0.13066411,
+        "extracted_value_increase_rate": -13.1
+      },
+      {
+        "year": 2025,
+        "tax_paid": 7519.26,
+        "tax_increase_rate": -0.072923295,
+        "extracted_tax_increase_rate": -7.3,
+        "value": 367423,
+        "value_increase_rate": -0.10221939,
+        "extracted_value_increase_rate": -10.2
+      },
+      {
+        "year": 2024,
+        "tax_paid": 8110.72,
+        "tax_increase_rate": 0.5050622,
+        "extracted_tax_increase_rate": 50.5,
+        "value": 409257,
+        "value_increase_rate": 0.07266756,
+        "extracted_value_increase_rate": 7.3
+      },
+      {
+        "year": 2023,
+        "tax_paid": 5388.96,
+        "tax_increase_rate": -0.07663209,
+        "extracted_tax_increase_rate": -7.7,
+        "value": 381532,
+        "value_increase_rate": 0.100000866,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2022,
+        "tax_paid": 5836.2,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 346847,
+        "value_increase_rate": 0.10000159,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2021,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 315315,
+        "value_increase_rate": 0.1,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2020,
+        "tax_paid": 5670.98,
+        "tax_increase_rate": 0.12759735,
+        "extracted_tax_increase_rate": 12.8,
+        "value": 286650,
+        "value_increase_rate": 0,
+        "extracted_value_increase_rate": 0
+      },
+      {
+        "year": 2019,
+        "tax_paid": 5029.26,
+        "tax_increase_rate": 0.18075755,
+        "extracted_tax_increase_rate": 18.1,
+        "value": 286650,
+        "value_increase_rate": 0.18981898,
+        "extracted_value_increase_rate": 19
+      },
+      {
+        "year": 2018,
+        "tax_paid": 4259.35,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 240919,
+        "value_increase_rate": 0.10000137,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2017,
+        "tax_paid": 4259.35,
+        "tax_increase_rate": 0.20450604,
+        "extracted_tax_increase_rate": 20.5,
+        "value": 219017,
+        "value_increase_rate": 0.100002006,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2016,
+        "tax_paid": 3536.18,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 199106,
+        "value_increase_rate": 0.100002766,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2015,
+        "tax_paid": 3536.18,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 181005,
+        "value_increase_rate": 0.1,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2014,
+        "tax_paid": 3536.18,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 164550,
+        "value_increase_rate": -0.015849283,
+        "extracted_value_increase_rate": -1.6
+      },
+      {
+        "year": 2013,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 167200,
+        "value_increase_rate": 0.1,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2012,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 152000,
+        "value_increase_rate": 0,
+        "extracted_value_increase_rate": 0
+      },
+      {
+        "year": 2011,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 152000,
+        "value_increase_rate": -0.13005655,
+        "extracted_value_increase_rate": -13
+      },
+      {
+        "year": 2010,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 174724,
+        "value_increase_rate": 0.14380355,
+        "extracted_value_increase_rate": 14.4
+      },
+      {
+        "year": 2009,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 152757,
+        "value_increase_rate": 0.1,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2008,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 138870,
+        "value_increase_rate": 0.5357988,
+        "extracted_value_increase_rate": 53.6
+      },
+      {
+        "year": 2007,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 90422,
+        "value_increase_rate": 0.099997565,
+        "extracted_value_increase_rate": 10
+      },
+      {
+        "year": 2006,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 82202,
+        "value_increase_rate": 0.038467854,
+        "extracted_value_increase_rate": 3.8
+      },
+      {
+        "year": 2005,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 79157,
+        "value_increase_rate": -0.089542456,
+        "extracted_value_increase_rate": -9
+      },
+      {
+        "year": 2002,
+        "tax_paid": 1865.03,
+        "tax_increase_rate": 0,
+        "extracted_tax_increase_rate": 0,
+        "value": 86942,
+        "value_increase_rate": 0,
+        "extracted_value_increase_rate": 0
+      }
+    ],
+    "schools": [
+      {
+        "name": "Harris Elementary School",
+        "link": "https://www.greatschools.org/texas/austin/546-Harris-Elementary-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F546-Harris-Elementary-School%2F",
+        "rating": 4,
+        "level": "Primary",
+        "type": "Public",
+        "grades": "PK-5",
+        "distance": 2.3,
+        "district": "Austin Independent School District",
+        "enrollment": 284,
+        "student_teacher_ratio": 10.83
+      },
+      {
+        "name": "Webb Middle School",
+        "link": "https://www.greatschools.org/texas/austin/593-Webb-Middle-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F593-Webb-Middle-School%2F",
+        "rating": 2,
+        "level": "Middle",
+        "type": "Public",
+        "grades": "6-8",
+        "distance": 2.1,
+        "district": "Austin Independent School District",
+        "enrollment": 502,
+        "student_teacher_ratio": 11.79
+      },
+      {
+        "name": "Northeast Early College High School",
+        "link": "https://www.greatschools.org/texas/austin/576-Reagan-High-School/",
+        "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F576-Reagan-High-School%2F",
+        "rating": 3,
+        "level": "High",
+        "type": "Public",
+        "grades": "9-12",
+        "distance": 1,
+        "district": "Austin Independent School District",
+        "enrollment": 972,
+        "student_teacher_ratio": 13.95
+      }
+    ],
+    "home_value_history": [
+      {
+        "date": "2016-12-31",
+        "value": 276090
+      },
+      {
+        "date": "2017-01-31",
+        "value": 279235
+      },
+      {
+        "date": "2017-02-28",
+        "value": 285643
+      },
+      {
+        "date": "2017-03-31",
+        "value": 289170
+      },
+      {
+        "date": "2017-04-30",
+        "value": 293826
+      },
+      {
+        "date": "2017-05-31",
+        "value": 297992
+      },
+      {
+        "date": "2017-06-30",
+        "value": 293298
+      },
+      {
+        "date": "2017-07-31",
+        "value": 293107
+      },
+      {
+        "date": "2017-08-31",
+        "value": 298615
+      },
+      {
+        "date": "2017-09-30",
+        "value": 303753
+      },
+      {
+        "date": "2017-10-31",
+        "value": 308684
+      },
+      {
+        "date": "2017-11-30",
+        "value": 311070
+      },
+      {
+        "date": "2017-12-31",
+        "value": 312330
+      },
+      {
+        "date": "2018-01-31",
+        "value": 312901
+      },
+      {
+        "date": "2018-02-28",
+        "value": 318468
+      },
+      {
+        "date": "2018-03-31",
+        "value": 308225
+      },
+      {
+        "date": "2018-04-30",
+        "value": 313997
+      },
+      {
+        "date": "2018-05-31",
+        "value": 319548
+      },
+      {
+        "date": "2018-06-30",
+        "value": 318518
+      },
+      {
+        "date": "2018-07-31",
+        "value": 324879
+      },
+      {
+        "date": "2018-08-31",
+        "value": 315072
+      },
+      {
+        "date": "2018-09-30",
+        "value": 329522
+      },
+      {
+        "date": "2018-10-31",
+        "value": 306605
+      },
+      {
+        "date": "2018-11-30",
+        "value": 317639
+      },
+      {
+        "date": "2018-12-31",
+        "value": 323267
+      },
+      {
+        "date": "2019-01-31",
+        "value": 340057
+      },
+      {
+        "date": "2019-02-28",
+        "value": 338855
+      },
+      {
+        "date": "2019-03-31",
+        "value": 332683
+      },
+      {
+        "date": "2019-04-30",
+        "value": 338368
+      },
+      {
+        "date": "2019-05-31",
+        "value": 345090
+      },
+      {
+        "date": "2019-06-30",
+        "value": 345946
+      },
+      {
+        "date": "2019-07-31",
+        "value": 342612
+      },
+      {
+        "date": "2019-08-31",
+        "value": 342926
+      },
+      {
+        "date": "2019-09-30",
+        "value": 357215
+      },
+      {
+        "date": "2019-10-31",
+        "value": 350116
+      },
+      {
+        "date": "2019-11-30",
+        "value": 348741
+      },
+      {
+        "date": "2019-12-31",
+        "value": 337948
+      },
+      {
+        "date": "2020-01-31",
+        "value": 335579
+      },
+      {
+        "date": "2020-02-29",
+        "value": 338006
+      },
+      {
+        "date": "2020-03-31",
+        "value": 346712
+      },
+      {
+        "date": "2020-04-30",
+        "value": 362506
+      },
+      {
+        "date": "2020-05-31",
+        "value": 375518
+      },
+      {
+        "date": "2020-06-30",
+        "value": 385139
+      },
+      {
+        "date": "2020-07-31",
+        "value": 389706
+      },
+      {
+        "date": "2020-08-31",
+        "value": 392580
+      },
+      {
+        "date": "2020-09-30",
+        "value": 399890
+      },
+      {
+        "date": "2020-10-31",
+        "value": 398514
+      },
+      {
+        "date": "2020-11-30",
+        "value": 397156
+      },
+      {
+        "date": "2020-12-31",
+        "value": 400370
+      },
+      {
+        "date": "2021-01-31",
+        "value": 407818
+      },
+      {
+        "date": "2021-02-28",
+        "value": 430205
+      },
+      {
+        "date": "2021-03-31",
+        "value": 456911
+      },
+      {
+        "date": "2021-04-30",
+        "value": 499856
+      },
+      {
+        "date": "2021-05-31",
+        "value": 517771
+      },
+      {
+        "date": "2021-06-30",
+        "value": 528200
+      },
+      {
+        "date": "2021-07-31",
+        "value": 520000
+      },
+      {
+        "date": "2021-08-31",
+        "value": 502200
+      },
+      {
+        "date": "2021-09-30",
+        "value": 485300
+      },
+      {
+        "date": "2021-10-31",
+        "value": 485900
+      },
+      {
+        "date": "2021-11-30",
+        "value": 492700
+      },
+      {
+        "date": "2021-12-31",
+        "value": 502800
+      },
+      {
+        "date": "2022-01-31",
+        "value": 507400
+      },
+      {
+        "date": "2022-02-28",
+        "value": 523400
+      },
+      {
+        "date": "2022-03-31",
+        "value": 569100
+      },
+      {
+        "date": "2022-04-30",
+        "value": 578300
+      },
+      {
+        "date": "2022-05-31",
+        "value": 579600
+      },
+      {
+        "date": "2022-06-30",
+        "value": 565400
+      },
+      {
+        "date": "2022-07-31",
+        "value": 538000
+      },
+      {
+        "date": "2022-08-31",
+        "value": 509100
+      },
+      {
+        "date": "2022-09-30",
+        "value": 490900
+      },
+      {
+        "date": "2022-10-31",
+        "value": 480200
+      },
+      {
+        "date": "2022-11-30",
+        "value": 461000
+      },
+      {
+        "date": "2022-12-31",
+        "value": 447900
+      },
+      {
+        "date": "2023-01-31",
+        "value": 444800
+      },
+      {
+        "date": "2023-02-28",
+        "value": 443400
+      },
+      {
+        "date": "2023-03-31",
+        "value": 448800
+      },
+      {
+        "date": "2023-04-30",
+        "value": 456600
+      },
+      {
+        "date": "2023-05-31",
+        "value": 462400
+      },
+      {
+        "date": "2023-06-30",
+        "value": 465600
+      },
+      {
+        "date": "2023-07-31",
+        "value": 455700
+      },
+      {
+        "date": "2023-08-31",
+        "value": 438400
+      },
+      {
+        "date": "2023-09-30",
+        "value": 441400
+      },
+      {
+        "date": "2023-10-31",
+        "value": 423800
+      },
+      {
+        "date": "2023-11-30",
+        "value": 412300
+      },
+      {
+        "date": "2023-12-31",
+        "value": 410400
+      },
+      {
+        "date": "2024-01-31",
+        "value": 410700
+      },
+      {
+        "date": "2024-02-29",
+        "value": 425100
+      },
+      {
+        "date": "2024-03-31",
+        "value": 438100
+      },
+      {
+        "date": "2024-04-30",
+        "value": 446700
+      },
+      {
+        "date": "2024-05-31",
+        "value": 448500
+      },
+      {
+        "date": "2024-06-30",
+        "value": 440400
+      },
+      {
+        "date": "2024-07-31",
+        "value": 426500
+      },
+      {
+        "date": "2024-08-31",
+        "value": 419400
+      },
+      {
+        "date": "2024-09-30",
+        "value": 401000
+      },
+      {
+        "date": "2024-10-31",
+        "value": 401400
+      },
+      {
+        "date": "2024-11-30",
+        "value": 403400
+      },
+      {
+        "date": "2024-12-31",
+        "value": 397500
+      },
+      {
+        "date": "2025-01-31",
+        "value": 391900
+      },
+      {
+        "date": "2025-02-28",
+        "value": 390500
+      },
+      {
+        "date": "2025-03-31",
+        "value": 398700
+      },
+      {
+        "date": "2025-04-30",
+        "value": 403700
+      },
+      {
+        "date": "2025-05-31",
+        "value": 399700
+      },
+      {
+        "date": "2025-06-30",
+        "value": 395100
+      },
+      {
+        "date": "2025-07-31",
+        "value": 384400
+      },
+      {
+        "date": "2025-08-31",
+        "value": 372000
+      },
+      {
+        "date": "2025-09-30",
+        "value": 364200
+      },
+      {
+        "date": "2025-10-31",
+        "value": 376000
+      },
+      {
+        "date": "2025-11-30",
+        "value": 361800
+      },
+      {
+        "date": "2025-12-31",
+        "value": 361700
+      },
+      {
+        "date": "2026-01-31",
+        "value": 360100
+      },
+      {
+        "date": "2026-02-28",
+        "value": 362800
+      },
+      {
+        "date": "2026-03-31",
+        "value": 372000
+      },
+      {
+        "date": "2026-04-30",
+        "value": 381300
+      },
+      {
+        "date": "2026-05-31",
+        "value": 382400
+      },
+      {
+        "date": "2026-06-30",
+        "value": 386700
+      },
+      {
+        "date": "2026-07-31",
+        "value": 379500
+      },
+      {
+        "date": "2026-08-31",
+        "value": 370000
+      },
+      {
+        "date": "2026-09-30",
+        "value": 366700
+      },
+      {
+        "date": "2026-10-31",
+        "value": 365300
+      },
+      {
+        "date": "2026-11-30",
+        "value": 362000
+      },
+      {
+        "date": "2026-12-24",
+        "value": 481600
+      }
+    ],
+    "nearby_regions": {
+      "cities": [
+        {
+          "name": "Austin",
+          "link": "https://www.zillow.com/austin-tx/"
+        },
+        {
+          "name": "Buda",
+          "link": "https://www.zillow.com/buda-tx/"
+        },
+        {
+          "name": "Cedar Park",
+          "link": "https://www.zillow.com/cedar-park-tx/"
+        },
+        {
+          "name": "Del Valle",
+          "link": "https://www.zillow.com/del-valle-tx/"
+        },
+        {
+          "name": "Dripping Springs",
+          "link": "https://www.zillow.com/dripping-springs-tx/"
+        },
+        {
+          "name": "Lakeway",
+          "link": "https://www.zillow.com/lakeway-tx/"
+        },
+        {
+          "name": "Leander",
+          "link": "https://www.zillow.com/leander-tx/"
+        },
+        {
+          "name": "Manor",
+          "link": "https://www.zillow.com/manor-tx/"
+        },
+        {
+          "name": "Marble Falls",
+          "link": "https://www.zillow.com/marble-falls-tx/"
+        },
+        {
+          "name": "Pflugerville",
+          "link": "https://www.zillow.com/pflugerville-tx/"
+        }
+      ],
+      "neighborhoods": [
+        {
+          "name": "Downtown",
+          "link": "https://www.zillow.com/downtown-austin-tx/"
+        },
+        {
+          "name": "East Oak Hill",
+          "link": "https://www.zillow.com/east-oak-hill-austin-tx/"
+        },
+        {
+          "name": "Franklin Park",
+          "link": "https://www.zillow.com/franklin-park-austin-tx/"
+        },
+        {
+          "name": "Jollyville",
+          "link": "https://www.zillow.com/jollyville-austin-tx/"
+        },
+        {
+          "name": "North Austin",
+          "link": "https://www.zillow.com/north-austin-austin-tx/"
+        },
+        {
+          "name": "Pleasant Valley",
+          "link": "https://www.zillow.com/pleasant-valley-austin-tx/"
+        },
+        {
+          "name": "Riverside",
+          "link": "https://www.zillow.com/riverside-austin-tx/"
+        },
+        {
+          "name": "West Oak Hill",
+          "link": "https://www.zillow.com/west-oak-hill-austin-tx/"
+        },
+        {
+          "name": "West University",
+          "link": "https://www.zillow.com/west-university-austin-tx/"
+        },
+        {
+          "name": "Windsor Park",
+          "link": "https://www.zillow.com/windsor-park-austin-tx/"
+        }
+      ],
+      "zipcodes": [
+        {
+          "name": "78704",
+          "link": "https://www.zillow.com/austin-tx-78704/"
+        },
+        {
+          "name": "78717",
+          "link": "https://www.zillow.com/austin-tx-78717/"
+        },
+        {
+          "name": "78723",
+          "link": "https://www.zillow.com/austin-tx-78723/"
+        },
+        {
+          "name": "78741",
+          "link": "https://www.zillow.com/austin-tx-78741/"
+        },
+        {
+          "name": "78744",
+          "link": "https://www.zillow.com/austin-tx-78744/"
+        },
+        {
+          "name": "78745",
+          "link": "https://www.zillow.com/austin-tx-78745/"
+        },
+        {
+          "name": "78748",
+          "link": "https://www.zillow.com/austin-tx-78748/"
+        },
+        {
+          "name": "78753",
+          "link": "https://www.zillow.com/austin-tx-78753/"
+        },
+        {
+          "name": "78758",
+          "link": "https://www.zillow.com/austin-tx-78758/"
+        },
+        {
+          "name": "78759",
+          "link": "https://www.zillow.com/austin-tx-78759/"
+        }
+      ]
+    }
+  }
+}
