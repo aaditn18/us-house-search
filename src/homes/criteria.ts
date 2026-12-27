@@ -37,7 +37,7 @@ export type Criteria = {
 export type Priority = "must" | "nice";
 
 /**
- * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Nice: Townhouse", or an
+ * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Bonus: Townhouse", or an
  * Unchecked Request, such as "Can't check: charming".
  */
 export type Chip = { label: string; priority: Priority | "unchecked" };
@@ -224,7 +224,7 @@ export function withoutChip(search: RefinedSearch, label: string): RefinedSearch
 
 /**
  * What changed from one search's Criteria to the next, in the chips' words: "Under $600k" to "Under $540k", a
- * priority change such as "2+ bd" to "Nice: 2+ bd", an added "2+ ba" or a removed "Condo".
+ * priority change such as "2+ bd" to "Bonus: 2+ bd", an added "2+ ba" or a removed "Condo".
  */
 export type Change = { added: string[]; removed: string[]; changed: { from: string; to: string }[] };
 
@@ -263,7 +263,7 @@ function wordsByField(criteria: Criteria): Map<Criterion["field"], string> {
 
 function chipLabel(label: string, priority: Priority, wish?: Criterion): string {
   const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
-  return priority === "nice" ? `Nice: ${words}` : words;
+  return priority === "nice" ? `Bonus: ${words}` : words;
 }
 
 // The one rule for every kind of Criterion: the wish is built the same way as its need, from ideally, as a

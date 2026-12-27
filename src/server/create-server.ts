@@ -295,8 +295,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     if (!isSnapshot(found)) {
       const unavailable = found.missing === "unavailable";
       const summary = unavailable
-        ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
-        : `${city} isn't cached yet, so there are no Homes to show.`;
+        ? `${city} listings can't be loaded right now, so there are no homes to show.`
+        : `${city} listings aren't available yet, so there are no homes to show.`;
       // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
       const chips = chipsFor(criteria, uncheckedRequests);
       const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
@@ -375,6 +375,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         "Zips, price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or",
         "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
         "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
+        "When you talk to the person, call a must-have required and a nice-to-have a bonus, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
         "the same shape and within the need, for any of those criteria: '3+ beds, ideally 4' is beds { min: 3,",
         "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",

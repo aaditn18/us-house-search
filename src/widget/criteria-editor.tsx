@@ -16,6 +16,7 @@ import {
   criteriaInput,
   insideList,
   insideRange,
+  PRICE_MOST,
   ROOMS_MOST,
   SQUARE_FEET_MOST,
   toCriteria,
@@ -109,14 +110,38 @@ function inputOf(form: Form, { criteria }: RefinedSearch) {
   };
 }
 
-// What each row takes, said to the person when the schema rejects that row.
-const rules: Partial<Record<keyof Criteria, string>> = {
-  price: "Check the price: whole dollars above $0, the lowest at most the highest.",
-  beds: `Check the beds: whole numbers from 0 to ${ROOMS_MOST}, the fewest at most the most.`,
-  baths: `Check the baths: whole or half baths from 0 to ${ROOMS_MOST}, the fewest at most the most.`,
-  squareFeet: `Check the square feet: whole numbers from 1 to ${SQUARE_FEET_MOST.toLocaleString("en-US")}, the smallest at most the largest.`,
-  zips: `Check the ZIPs: 5-digit codes, at most ${ZIPS_MOST}.`,
+const many = new Intl.NumberFormat("en-US");
+
+// What the person reads under a row the shared schema rejects: a value out of its range, or a min above its max. The
+// schema's own messages are written for ChatGPT, so the person gets these instead.
+const rangeNouns: Record<RangeField, string> = {
+  price: "price",
+  beds: "beds",
+  baths: "baths",
+  squareFeet: "square feet",
 };
+const valueRules: Record<RangeField, string> = {
+  price: `The price must be whole dollars, from $1 to $${many.format(PRICE_MOST)}.`,
+  beds: `Beds must be a whole number, from 0 to ${ROOMS_MOST}.`,
+  baths: `Baths must be a whole or half number, such as 2 or 2.5, from 0 to ${ROOMS_MOST}.`,
+  squareFeet: `Square feet must be a whole number, from 1 to ${many.format(SQUARE_FEET_MOST)}.`,
+};
+
+// An issue on a bound or a ZIP carries its path below the field; one on the whole range is its min and max disagreeing,
+// since the editor never sends a Wish the schema could refuse.
+function problemOf({ code, path }: { code: string; path: PropertyKey[] }): [keyof Criteria, string] | null {
+  const field = path[0];
+  if (field === "zips") {
+    const tooMany = code === "too_big" && path.length === 2;
+    return [
+      "zips",
+      tooMany ? `Enter at most ${ZIPS_MOST} ZIP codes.` : "Each ZIP code must be 5 digits, such as 78704.",
+    ];
+  }
+  if (field !== "price" && field !== "beds" && field !== "baths" && field !== "squareFeet") return null;
+  const noun = rangeNouns[field];
+  return [field, path.length > 1 ? valueRules[field] : `The min ${noun} can't be more than the max ${noun}.`];
+}
 
 const rows: { field: RangeField; legend: string; step: number }[] = [
   { field: "price", legend: "Price", step: 1 },
@@ -142,7 +167,7 @@ export function CriteriaEditor({
   onClose: () => void;
 }) {
   const [form, setForm] = useState(() => formOf(search));
-  const [invalid, setInvalid] = useState<Set<keyof Criteria>>(new Set());
+  const [problems, setProblems] = useState<Partial<Record<keyof Criteria, string>>>({});
   const dialog = useRef<HTMLDialogElement>(null);
 
   // A native modal dialog, so the platform holds keyboard focus inside it and makes the panel behind it inert. It opens
@@ -159,7 +184,9 @@ export function CriteriaEditor({
   const applyForm = () => {
     const parsed = criteriaInput.safeParse(inputOf(form, search));
     if (!parsed.success) {
-      setInvalid(new Set(parsed.error.issues.map(({ path }) => path[0] as keyof Criteria)));
+      // One message a row, the first the schema found: it checks a min against its max only once both values pass.
+      const found = parsed.error.issues.map(problemOf).filter((problem) => problem !== null);
+      setProblems(Object.fromEntries([...found].reverse()));
       return;
     }
     const criteria = toCriteria(form.city, parsed.data);
@@ -175,15 +202,15 @@ export function CriteriaEditor({
     <label>
       Priority
       <select value={value} onChange={(event) => onChange(event.target.value as Priority)}>
-        <option value="must">Must-have</option>
-        <option value="nice">Nice-to-have</option>
+        <option value="must">Required</option>
+        <option value="nice">Bonus</option>
       </select>
     </label>
   );
   const problem = (field: keyof Criteria) =>
-    invalid.has(field) && (
+    problems[field] && (
       <p className="problem" role="alert">
-        {rules[field]}
+        {problems[field]}
       </p>
     );
 
@@ -247,7 +274,7 @@ export function CriteriaEditor({
           </select>
         </fieldset>
         {rows.map(({ field, legend, step }) => (
-          <fieldset key={field} data-row={field} aria-invalid={invalid.has(field)}>
+          <fieldset key={field} data-row={field} aria-invalid={problems[field] !== undefined}>
             <legend>{legend}</legend>
             <label>
               Min
@@ -297,7 +324,7 @@ export function CriteriaEditor({
             set("propertyTypes", { ...form.propertyTypes, priority: value }),
           )}
         </fieldset>
-        <fieldset data-row="zips" aria-invalid={invalid.has("zips")}>
+        <fieldset data-row="zips" aria-invalid={problems.zips !== undefined}>
           <legend>ZIPs</legend>
           <label>
             ZIP codes
@@ -315,7 +342,7 @@ export function CriteriaEditor({
         {search.uncheckedRequests.length > 0 && (
           <fieldset data-row="unchecked">
             <legend>Can't check</legend>
-            {form.uncheckedRequests.length === 0 && <p className="hint">All removed.</p>}
+            {form.uncheckedRequests.length === 0 && <p className="hint">All removed. Apply to update the search.</p>}
             <ul>
               {form.uncheckedRequests.map((request) => (
                 <li key={request}>

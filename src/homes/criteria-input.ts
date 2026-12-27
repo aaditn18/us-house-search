@@ -16,7 +16,9 @@ export const statusOrder =
   "forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price " +
   `($${count.format(SALE_PRICE_FROM)} or more is forSale, less is forRent), otherwise forSale.`;
 
-const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
+/** The highest price a search takes, in dollars. */
+export const PRICE_MOST = 100_000_000;
+const dollars = z.number().int("criteria.price must be whole dollars").positive().max(PRICE_MOST);
 
 // must: a Home has to meet it. nice: it only ranks the Homes that meet every must-have.
 const priority = z

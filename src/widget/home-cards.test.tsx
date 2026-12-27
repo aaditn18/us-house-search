@@ -127,13 +127,13 @@ test("shows each Criterion as a chip above the cards, marked as a must-have for 
       .getAllByRole("listitem")
       .map((chip) => chip.textContent),
   ).toEqual(["Austin, TX", "For sale", "Under $600k"]);
-  expect(within(row).getByText("Under $600k").getAttribute("aria-label")).toBe("Under $600k, must-have");
+  expect(within(row).getByText("Under $600k").getAttribute("aria-label")).toBe("Under $600k, required");
 });
 
 test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and by name", () => {
   const chips: Chip[] = [
     { label: "Under $600k", priority: "must" },
-    { label: "Nice: Townhouse", priority: "nice" },
+    { label: "Bonus: Townhouse", priority: "nice" },
     { label: "Can't check: charming", priority: "unchecked" },
   ];
   render(<HomeCards {...result([forSale], undefined, chips)} />);
@@ -141,8 +141,8 @@ test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and b
   const row = screen.getByRole("list", { name: "Criteria" });
   const chip = (label: string) => within(row).getByText(label);
   expect(chip("Under $600k").className).toBe("chip must");
-  expect(chip("Nice: Townhouse").className).toBe("chip nice");
-  expect(chip("Nice: Townhouse").getAttribute("aria-label")).toBe("Nice: Townhouse, nice-to-have");
+  expect(chip("Bonus: Townhouse").className).toBe("chip nice");
+  expect(chip("Bonus: Townhouse").getAttribute("aria-label")).toBe("Bonus: Townhouse, bonus");
   expect(chip("Can't check: charming").className).toBe("chip unchecked");
   expect(chip("Can't check: charming").getAttribute("aria-label")).toBe("Can't check: charming, not applied");
 });
@@ -153,7 +153,7 @@ test("names a wish inside its must-have chip, for screen readers too", () => {
 
   const chip = within(screen.getByRole("list", { name: "Criteria" })).getByText("3+ bd, ideally 4 bd");
   expect(chip.className).toBe("chip must");
-  expect(chip.getAttribute("aria-label")).toBe("3+ bd, ideally 4 bd, must-have");
+  expect(chip.getAttribute("aria-label")).toBe("3+ bd, ideally 4 bd, required");
 });
 
 test("shows a sale price in full and a rent per month", () => {
@@ -354,7 +354,7 @@ test("the carousel in the chat keeps today's count line and has no title", () =>
 });
 
 test("a Results Panel with no Homes shows only its message, with no title, count or note", () => {
-  const message = "San Francisco, CA isn't cached yet, so there are no Homes to show.";
+  const message = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
   const { result: searched } = inPanel([], { matches: 0 });
   render(<HomeCards result={{ ...searched, summary: message, note: null }} homes={[]} layout="panel" />);
 
@@ -390,7 +390,7 @@ test("the Results Panel shows 10 Homes, and each Show more adds 10 until the res
   expect(cardCount()).toBe(25);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   // Every Match is shown, so there is nothing to narrow.
-  expect(screen.queryByText(/add a filter to narrow it/)).toBeNull();
+  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
 });
 
 test("with more than 50 Matches, the end of the 50 says how many there are and to add a filter", () => {
@@ -400,7 +400,7 @@ test("with more than 50 Matches, the end of the 50 says how many there are and t
 
   expect(cardCount()).toBe(50);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  const end = screen.getByText("Showing 50 of 1,234: add a filter to narrow it");
+  const end = screen.getByText("Showing 50 of 1,234 matches. Add a filter to narrow them down.");
   expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(end)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
@@ -409,7 +409,7 @@ test("with more than 50 Matches, the end of the 50 says how many there are and t
 test("the end message waits until the last Homes are shown", () => {
   render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
 
-  expect(screen.queryByText(/add a filter to narrow it/)).toBeNull();
+  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
 });
 
 test("a carousel in the chat shows its first 10 Homes, with no Show more", () => {
@@ -474,7 +474,7 @@ test.each([
 test("a carousel in the chat shows its chips with no ×: only the Results Panel refines a search", () => {
   render(<HomeCards {...editable()} layout="carousel" onRefine={() => {}} />);
 
-  expect(screen.getAllByRole("listitem", { name: /must-have|not applied/ })).toHaveLength(5);
+  expect(screen.getAllByRole("listitem", { name: /required|not applied/ })).toHaveLength(5);
   expect(removeButtons()).toEqual([]);
 });
 
@@ -578,7 +578,7 @@ test("the editor changes a Criterion's bounds and switches another between Must-
     removed: [],
     changed: [
       { from: "Under $600k", to: "Under $540k" },
-      { from: "3+ bd", to: "Nice: 3+ bd" },
+      { from: "3+ bd", to: "Bonus: 3+ bd" },
     ],
   });
 });
@@ -634,19 +634,51 @@ test("a Wish goes when its need becomes a nice-to-have, since only a must-have t
 });
 
 test.each([
-  ["Beds", "Min", "4", "Max", "2"],
-  ["Baths", "Min", "1.25", "Max", ""],
-  ["Square feet", "Min", "0", "Max", ""],
-])("the editor never applies %s the schema rejects, and says what that row takes", (name, first, a, second, b) => {
+  ["Price", "Min", "0", "The price must be whole dollars, from $1 to $100,000,000."],
+  ["Price", "Min", "700000", "The min price can't be more than the max price."],
+  ["Beds", "Min", "2.5", "Beds must be a whole number, from 0 to 20."],
+  ["Beds", "Max", "2", "The min beds can't be more than the max beds."],
+  ["Baths", "Min", "1.25", "Baths must be a whole or half number, such as 2 or 2.5, from 0 to 20."],
+  ["Square feet", "Min", "0", "Square feet must be a whole number, from 1 to 100,000."],
+])("the editor never applies a %s the schema rejects, and says what is wrong", (name, box, value, message) => {
   const refinements = openEditor();
 
-  setValue(row(name).getByLabelText(first), a);
-  setValue(row(name).getByLabelText(second), b);
+  setValue(row(name).getByLabelText(box), value);
   apply();
 
   expect(refinements).toEqual([]);
-  expect(row(name).getByRole("alert").textContent).toMatch(/^Check /);
+  expect(row(name).getByRole("alert").textContent).toBe(message);
   expect(screen.getByRole("dialog", { name: "All filters" })).toBeTruthy();
+});
+
+test.each([
+  ["7870", "Each ZIP code must be 5 digits, such as 78704."],
+  ["78701 78702 78703 78704 78705 78721 78722 78723 78724 78725 78726", "Enter at most 10 ZIP codes."],
+])("the editor refuses the ZIPs %s and says what is wrong", (codes, message) => {
+  const refinements = openEditor();
+
+  setValue(row("ZIPs").getByLabelText("ZIP codes"), codes);
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(row("ZIPs").getByRole("alert").textContent).toBe(message);
+});
+
+test("each Criterion's priority reads Required or Bonus", () => {
+  openEditor();
+
+  const options = row("Beds")
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(options).toEqual(["Required", "Bonus"]);
+});
+
+test("an Unchecked Request row with every request removed says what Apply does", () => {
+  openEditor();
+
+  fireEvent.click(row("Can't check").getByRole("button", { name: "Remove charming" }));
+
+  expect(row("Can't check").getByText("All removed. Apply to update the search.")).toBeTruthy();
 });
 
 test("the editor removes an Unchecked Request, and has no way to add one", () => {

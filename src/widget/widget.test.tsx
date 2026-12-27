@@ -236,7 +236,7 @@ test("when a newer search takes the side panel, this one shows its carousel in t
 test("a search with no Homes takes the side panel too, with only its message and its chips above it", async () => {
   const { host, requested, deliver } = fakeHost();
   render(<Widget host={host} />);
-  const summary = "San Francisco, CA isn't cached yet, so there are no Homes to show.";
+  const summary = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
   const result = searchResult([], summary);
   const chips: SearchResult["chips"] = [{ label: "San Francisco, CA", priority: "must" }];
 
@@ -457,7 +457,7 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   expect(refines).toEqual([{ criteria: cheaper, uncheckedRequests: [] }]);
   expect(screen.getByText("9 New St")).toBeTruthy();
   expect(contexts[0]).toContain(
-    "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Nice: 3+ bd; added 2+ ba.",
+    "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Bonus: 3+ bd; added 2+ ba.",
   );
   // The owner's decision in #54: what the person set by hand survives the next chat turn's Query Check.
   expect(contexts[0]).toContain(

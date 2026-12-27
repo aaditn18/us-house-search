@@ -26,8 +26,8 @@ function facts({ propertyType, beds, baths, squareFeet }: Home): string {
 }
 
 const priorityName = {
-  must: "must-have",
-  nice: "nice-to-have",
+  must: "required",
+  nice: "bonus",
   unchecked: "not applied",
 } satisfies Record<Chip["priority"], string>;
 
@@ -252,7 +252,8 @@ export function HomeCards({
         // The server sends only the first of many Matches, so past them only a narrower search can show the rest.
         result.matches > homes.length && (
           <p className="end">
-            Showing {count.format(homes.length)} of {count.format(result.matches)}: add a filter to narrow it
+            Showing {count.format(homes.length)} of {count.format(result.matches)} matches. Add a filter to narrow them
+            down.
           </p>
         )
       )}

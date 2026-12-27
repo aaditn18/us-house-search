@@ -59,7 +59,11 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 /* A panel chip's label opens the editor at its row; "All filters", the first chip, opens it at the top. */
 .chip .open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.chip .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.chip .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 999px; }
+/* The label's button covers the whole chip up to its ×, so a tap anywhere on the chip opens the editor. */
+.panel .chip .open { margin: -5px -12px; padding: 5px 12px; border-radius: 999px; }
+.panel .chip .open:has(+ .remove) { margin-right: 0; padding-right: 0; }
+.panel .chip .remove { margin-right: -12px; padding: 0 12px 0 6px; }
 .chip.all { background: var(--surface); color: var(--text); border-color: var(--line); }
 /* The Criteria Editor ("All filters"), a modal dialog over the panel, one row per Criterion. */
 .editor::backdrop { background: light-dark(rgb(0 0 0 / 35%), rgb(0 0 0 / 55%)); }
