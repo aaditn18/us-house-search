@@ -84,11 +84,14 @@ export type HomeFacts = {
   history: ListingEvent[] | null;
 };
 
+/** What open_home answers for one Home: its facts, and its map at the Quick Look's size, or null when maps are off. */
+export type OpenHome = { facts: HomeFacts; mapUrl: string | null };
+
 /**
- * What open_home answers for one Home: its facts, its map at the Quick Look's size (or null when maps are off), and
- * its listing photos from Zillow's image servers, empty when photos are off or none were found (ADR 0006).
+ * What home_photos answers for one Home: its listing photos on Zillow's image servers, empty when photos are off or
+ * none were found (ADR 0006).
  */
-export type OpenHome = { facts: HomeFacts; mapUrl: string | null; photos: string[] };
+export type HomePhotos = { photos: string[] };
 
 /**
  * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without

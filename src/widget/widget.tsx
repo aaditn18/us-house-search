@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
-import type { Home, OpenHome, Searched, SearchResult } from "../homes/home.ts";
+import type { Home, HomePhotos, OpenHome, Searched, SearchResult } from "../homes/home.ts";
 import { fullAddress } from "./card-parts.tsx";
 import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
@@ -133,18 +133,20 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   const refinementNote = useRef<string | null>(null);
   // Whether the model was last told a Home is open, so a new result that closes the Quick Look can say it closed.
   const homeOpen = useRef(false);
-  // Each opened Home's first listing photo, kept for as long as the widget lives, so its cards show it in every
-  // result and in the carousel (spec #68); photos are fetched only when a Home opens, never to fill cards.
-  const [firstPhotos, setFirstPhotos] = useState<Record<string, string>>({});
+  // Each opened Home's listing photos, by its id, kept for as long as the widget lives, so its cards show its first
+  // photo in every result and in the carousel (spec #68); photos are asked for only when a Home opens, never to fill
+  // cards, and each Home at most once.
+  const [photos, setPhotos] = useState<Record<string, string[]>>({});
+  const photosAsked = useRef(new Set<string>());
   const homes = useMemo(
     () =>
       view.kind === "results"
         ? view.homes.map((home) => {
-            const photoUrl = firstPhotos[home.id];
+            const photoUrl = photos[home.id]?.[0];
             return photoUrl ? { ...home, photoUrl } : home;
           })
         : [],
-    [view, firstPhotos],
+    [view, photos],
   );
 
   useEffect(() => {
@@ -239,15 +241,31 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       try {
         const { isError, structuredContent } = await host.callServerTool("open_home", { id: home.id });
         // Our own server built the answer from parsed values, so it needs no second parse here.
-        if (isError || !structuredContent) return null;
-        const answer = structuredContent as OpenHome;
-        const first = answer.photos[0];
-        if (first) setFirstPhotos((known) => (known[home.id] === first ? known : { ...known, [home.id]: first }));
-        return answer;
+        return isError || !structuredContent ? null : (structuredContent as OpenHome);
       } catch (error) {
         console.error("Loading the Home's facts failed:", error);
         return null;
       }
+    },
+    [host],
+  );
+  // home_photos's listing photos for one Home, asked once: a failed call means no photos, since the map stands in and
+  // the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait for a Home to stay open holds.
+  const loadPhotos = useCallback(
+    (home: Home) => {
+      if (photosAsked.current.has(home.id)) return;
+      photosAsked.current.add(home.id);
+      const found = (list: string[]) => setPhotos((known) => ({ ...known, [home.id]: list }));
+      host
+        .callServerTool("home_photos", { id: home.id })
+        // Our own server built the answer from parsed values, so it needs no second parse here.
+        .then(({ isError, structuredContent }) =>
+          found(isError ? [] : ((structuredContent as HomePhotos | undefined)?.photos ?? [])),
+        )
+        .catch((error: unknown) => {
+          console.error("Loading the Home's photos failed:", error);
+          found([]);
+        });
     },
     [host],
   );
@@ -277,6 +295,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         focusChips={view.refined ?? false}
         onOpenLink={host.openLink}
         loadHome={loadHome}
+        photos={photos}
+        loadPhotos={loadPhotos}
         onOpenHome={tellOpenHome}
       />
     );

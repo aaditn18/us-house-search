@@ -1192,10 +1192,16 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   const { tools } = await client.listTools();
 
   // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search", "open_home"]);
+  expect(tools.map((tool) => tool.name)).toEqual([
+    "search_homes",
+    "refine_search",
+    "is_newest_search",
+    "open_home",
+    "home_photos",
+  ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"]]);
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -2729,7 +2735,6 @@ test("open_home answers a cached Home's RentCast facts, newest listing event fir
       history: [{ date: "2025-08-31", event: "Sale Listing", price: 250000, removedDate: null }],
     },
     mapUrl: null,
-    photos: [],
   });
   expect(rentCast.requests.length).toBe(before);
 });
@@ -2812,8 +2817,8 @@ test("open_home logs its outcome and duration, never the Home's id, its address,
   await openHome(client, "1-Nowhere-St,-Austin,-TX-78701", meta);
 
   expect(logged).toEqual([
-    { event: "open_home", outcome: "details", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
-    { event: "open_home", outcome: "unknownHome", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
+    { event: "open_home", outcome: "details", durationMs: expect.any(Number) },
+    { event: "open_home", outcome: "unknownHome", durationMs: expect.any(Number) },
   ]);
   expect(JSON.stringify(logged)).not.toMatch(/Norwegian|Nowhere|11716|user-7f3a|chat-91c2|Austin/);
 });
@@ -2839,7 +2844,9 @@ test("with maps on, open_home answers the Quick Look's own map, larger than the 
   expect(mapUrl.searchParams.get("v")).toMatch(/^[0-9a-f]{12}$/);
 });
 
-// Listing photos (ticket #72): SerpApi's Zillow lookup, replayed from the spike's recorded answers.
+// Listing photos (ticket #72): SerpApi's Zillow lookup, replayed from the spike's recorded answers. open_home answers
+// the facts at once, and home_photos the photos, which the widget asks for once a Home has stayed open (spec #68,
+// Plan Changes).
 async function photosFor(serpApi = fakeSerpApi()) {
   const photos = createSerpApiPhotos({
     source: "serpapi",
@@ -2850,32 +2857,44 @@ async function photosFor(serpApi = fakeSerpApi()) {
   return { photos, serpApi };
 }
 const norwegianWood = "11716-Norwegian-Wood-Dr,-Austin,-TX-78758";
+const homePhotos = (client: Client, id: string, meta?: Record<string, unknown>) =>
+  client.callTool({ name: "home_photos", arguments: { id }, ...(meta ? { _meta: meta } : {}) });
 
-test("with photos on, open_home adds the Home's listing photos, looked up once by its full address", async () => {
+test("with photos on, open_home still answers only RentCast's facts and map, and sends no SerpApi request", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const client = await connect({ provider, cached, photos });
+
+  const result = await openHome(client, norwegianWood);
+
+  expect(Object.keys(result.structuredContent ?? {})).toEqual(["facts", "mapUrl"]);
+  expect(serpApi.requests).toEqual([]);
+});
+
+test("home_photos answers a cached Home's listing photos, looked up once by its full address", async () => {
   const { provider, cached } = await cachedRealAustin();
   const { photos, serpApi } = await photosFor();
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos, logged });
+  const meta = chat("user-7f3a", "chat-91c2");
 
-  const first = await openHome(client, norwegianWood);
-  const again = await openHome(client, norwegianWood);
+  const first = await homePhotos(client, norwegianWood, meta);
+  const again = await homePhotos(client, norwegianWood, meta);
 
-  const answer = first.structuredContent as { photos: string[]; facts: { hoaFee: number } };
+  const answer = first.structuredContent as { photos: string[] };
   expect(answer.photos).toHaveLength(35);
   expect(answer.photos[0]).toMatch(
     /^https:\/\/photos\.zillowstatic\.com\/fp\/[0-9a-f]+-uncropped_scaled_within_1536_1152\.jpg$/,
   );
-  // RentCast's facts stay as they were: ticket #73 adds what Zillow knows beside them.
-  expect(answer.facts.hoaFee).toBe(350);
   expect(again.structuredContent).toEqual(first.structuredContent);
   expect(serpApi.requests.map((url) => url.searchParams.get("address"))).toEqual([
     "11716 Norwegian Wood Dr, Austin, TX 78758",
   ]);
   expect(logged).toEqual([
-    { event: "open_home", outcome: "photosFetched", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
-    { event: "open_home", outcome: "photosFromCache", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+    { event: "home_photos", outcome: "photosFetched", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+    { event: "home_photos", outcome: "photosFromCache", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
   ]);
-  expect(JSON.stringify(logged)).not.toMatch(/Norwegian|11716|zillowstatic/);
+  expect(JSON.stringify(logged)).not.toMatch(/Norwegian|11716|zillowstatic|user-7f3a|chat-91c2|Austin/);
 });
 
 // An answer with a property and none of its photos, as SerpApi shapes one, with the lists the spike saw left empty.
@@ -2889,19 +2908,19 @@ test.each([
   ],
   ["the request fails", { status: 500, body: {} }, "failed"],
   ["the answer has no photos", { status: 200, body: noImages }, "none"],
-])("when %s, open_home answers only RentCast's facts and logs why there are no photos", async (_, served, why) => {
+])("when %s, home_photos answers no photos, not an error, and logs why", async (_, served, why) => {
   const { provider, cached } = await cachedRealAustin();
   const { photos } = await photosFor(fakeSerpApi(served));
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos, logged });
 
-  const result = await openHome(client, norwegianWood);
+  const result = await homePhotos(client, norwegianWood);
 
   expect(result.isError ?? false).toBe(false);
-  expect(result.structuredContent).toMatchObject({ photos: [], facts: { yearBuilt: 1983 } });
+  expect(result.structuredContent).toEqual({ photos: [] });
   expect(logged).toEqual([
     {
-      event: "open_home",
+      event: "home_photos",
       outcome: "noPhotos",
       noPhotos: why,
       photos: 0,
@@ -2911,22 +2930,43 @@ test.each([
   ]);
 });
 
-test("open_home spends no SerpApi request on a Home in no cached Snapshot", async () => {
+test("with photos off, home_photos answers no photos and logs that they are off", async () => {
   const { provider, cached } = await cachedRealAustin();
-  const { photos, serpApi } = await photosFor();
-  const client = await connect({ provider, cached, photos });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos: null, logged });
 
-  const result = await openHome(client, "1-Nowhere-St,-Austin,-TX-78701");
+  const result = await homePhotos(client, norwegianWood);
 
-  expect(result.isError).toBe(true);
-  expect(serpApi.requests).toEqual([]);
+  expect(result.structuredContent).toEqual({ photos: [] });
+  expect(logged).toEqual([
+    { event: "home_photos", outcome: "off", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
+  ]);
 });
 
-test("open_home says it reaches the outside world only when listing photos are on", async () => {
-  const { photos } = await photosFor();
-  const hint = async (client: Client) =>
-    (await client.listTools()).tools.find(({ name }) => name === "open_home")?.annotations?.openWorldHint;
+test("home_photos answers a Home in no cached Snapshot with an error, and spends no SerpApi request", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos, logged });
 
-  expect(await hint(await connect({ photos }))).toBe(true);
-  expect(await hint(await connect({ photos: null }))).toBe(false);
+  const result = await homePhotos(client, "1-Nowhere-St,-Austin,-TX-78701");
+
+  expect(result.isError).toBe(true);
+  expect((result.content as { text: string }[])[0]?.text).toBe(
+    "No cached Home has this id: open only a Home from a search result.",
+  );
+  expect(serpApi.requests).toEqual([]);
+  expect(logged).toEqual([expect.objectContaining({ event: "home_photos", outcome: "unknownHome", requestsUsed: 0 })]);
+});
+
+test("home_photos is the widget's own, and says it reaches the outside world only when listing photos are on", async () => {
+  const { photos } = await photosFor();
+  const tool = async (client: Client) => (await client.listTools()).tools.find(({ name }) => name === "home_photos");
+
+  const on = await tool(await connect({ photos }));
+  const off = await tool(await connect({ photos: null }));
+
+  expect(on?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: true });
+  expect(off?.annotations?.openWorldHint).toBe(false);
+  expect((on?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
 });

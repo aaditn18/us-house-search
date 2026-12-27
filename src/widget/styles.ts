@@ -263,8 +263,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .fact-grid dt { font-size: 12px; color: var(--muted); }
 .fact-grid dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
-.history li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
+.history .status-line { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; color: var(--text); }
 .history p, .quick-look .loading { font-size: 14px; color: var(--muted); }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }

@@ -41,8 +41,8 @@ Reasons**, **Handoff** button and sample questions to ask ChatGPT about it.
 _Avoid_: home view, property view, details page, modal
 
 **Listing Photo**:
-One of a **Home**'s photos from its listing, found through SerpApi's Zillow lookup only when the Home opens in the
-**Quick Look**, and shown from Zillow's own image servers (ADR 0006). Once found, the Home's first one takes the place of
+One of a **Home**'s photos from its listing, found through SerpApi's Zillow lookup only once the Home has stayed open
+in the **Quick Look**, and shown from Zillow's own image servers (ADR 0006). Once found, the Home's first one takes the place of
 its map on its **Home Cards**.
 _Avoid_: image, picture (a Home's picture is its photo, its map or its street)
 
