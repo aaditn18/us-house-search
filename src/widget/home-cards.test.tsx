@@ -304,7 +304,7 @@ function inPanel(
 }
 
 test.each([
-  [38, 0, "38 matches"],
+  [38, 0, "Showing 1 to 2 of 38 matches"],
   [1, 0, "1 match"],
   [6, 4, "6 matches · 4 similar"],
   [0, 1, "0 matches · 1 similar"],
@@ -419,15 +419,20 @@ const many = (n: number): Home[] =>
 const cardCount = () => within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/).length;
 const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Show more" }));
 
-test("the Results Panel shows 10 Homes, and each Show more adds 10 until the result's Homes run out", () => {
+test("the Results Panel shows 10 Homes at a time, and each Show more swaps in the next 10 and says which they are", () => {
   render(<HomeCards {...inPanel(many(25))} />);
-  expect(cardCount()).toBe(10);
+  const first = () =>
+    within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/)[0]?.textContent;
+  expect([cardCount(), first()]).toEqual([10, "1 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 1 to 10 of 25 matches")).toBeTruthy();
 
   showMore();
-  expect(cardCount()).toBe(20);
+  expect([cardCount(), first()]).toEqual([10, "11 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 11 to 20 of 25 matches")).toBeTruthy();
   showMore();
 
-  expect(cardCount()).toBe(25);
+  expect([cardCount(), first()]).toEqual([5, "21 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 21 to 25 of 25 matches")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 

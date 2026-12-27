@@ -266,7 +266,7 @@ const manyHomes = (n: number, street: string) =>
   Array.from({ length: n }, (_, index) => home(`${index + 1} ${street}`));
 const cardsShown = () => within(screen.getByRole("list", { name: "Homes" })).getAllByRole("listitem").length;
 
-test("Show more adds 10 Homes from the result the panel holds, with no call to the server", async () => {
+test("Show more swaps in the next 10 Homes from the result the panel holds, with no call to the server", async () => {
   const { host, toolCalls, deliver } = fakeHost();
   render(<Widget host={host} />);
   await deliver(searchResult(manyHomes(30, "Copy St")));
@@ -274,7 +274,9 @@ test("Show more adds 10 Homes from the result the panel holds, with no call to t
 
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
 
-  expect(cardsShown()).toBe(20);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("11 Copy St")).toBeTruthy();
+  expect(screen.queryByText("10 Copy St")).toBeNull();
   // Only the newest-search check, which every arriving result makes (ADR 0004).
   expect(before).toEqual(["is_newest_search"]);
   expect(toolCalls).toEqual(before);
@@ -347,8 +349,9 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
 
   expect(loadedBefore).toEqual([]);
   expect(moreRequests).toEqual([{ criteria: panelCriteria, uncheckedRequests: [], after: "50 Copy St" }]);
-  expect(cardsShown()).toBe(60);
-  expect(screen.getByText("60 Copy St")).toBeTruthy();
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("51 Copy St")).toBeTruthy();
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
   // The Results Map moves to the page the press showed: Homes 51 to 60.
   expect(maps.sent.at(-1)).toMatchObject({ kind: "show", map: { first: 51, total: 120 } });
 
@@ -357,11 +360,11 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
   await showMoreTimes(1);
 
   expect(moreRequests.map(({ after }) => after)).toEqual(["50 Copy St", "100 Copy St"]);
-  expect(cardsShown()).toBe(110);
+  expect(screen.getByText("Showing 101 to 110 of 120 matches")).toBeTruthy();
   await showMoreTimes(1);
-  expect(cardsShown()).toBe(120);
+  expect(screen.getByText("Showing 111 to 120 of 120 matches")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  // Up to 120 cards and 12 presses: slow on a busy machine, and a timed-out test would go on pressing in the next one.
+  // 12 presses: slow on a busy machine, and a timed-out test would go on pressing Show more in the next one.
 }, 20_000);
 
 test("when loading more Homes fails, the panel keeps its Homes, says so, and loads again only when pressed", async () => {
@@ -371,7 +374,7 @@ test("when loading more Homes fails, the panel keeps its Homes, says so, and loa
 
   await showMoreTimes(5);
 
-  expect(cardsShown()).toBe(50);
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
   expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
   expect(moreRequests).toHaveLength(1);
   await showMoreTimes(1);
@@ -395,8 +398,9 @@ test("a second press while the next Homes load sends no second request, and Home
   await act(async () => answer(nextMatches(49, 12)));
 
   expect(moreRequests).toHaveLength(1);
-  expect(cardsShown()).toBe(60);
-  expect(screen.getAllByText("50 Copy St")).toHaveLength(1);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("51 Copy St")).toBeTruthy();
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
 });
 
 test("Homes that load after a new result arrived are dropped, and an answer with none says to try again", async () => {
@@ -418,7 +422,7 @@ test("Homes that load after a new result arrived are dropped, and an answer with
   expect(screen.queryByText("51 Copy St")).toBeNull();
   await showMoreTimes(5);
   await act(async () => answer(nextMatches(51, 0)));
-  expect(cardsShown()).toBe(50);
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
   expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
 });
 
@@ -895,7 +899,7 @@ test("Back to results shows the grid again with its Show more pages and scroll, 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
 
   expect(screen.queryByRole("article")).toBeNull();
-  expect(cardsShown()).toBe(20);
+  expect(cardsShown()).toBe(10);
   expect(window.scrollY).toBe(400);
   expect(document.activeElement).toBe(openButton("14 Copy St, Austin, TX 78723"));
 });
