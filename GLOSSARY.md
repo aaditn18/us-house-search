@@ -46,6 +46,12 @@ in the **Quick Look**, and shown from Zillow's own image servers (ADR 0006). Onc
 its map on its **Home Cards**.
 _Avoid_: image, picture (a Home's picture is its photo, its map or its street)
 
+**From Zillow**:
+The **Quick Look**'s section holding only Zillow's description of the **Home**, headed "Description", at the bottom,
+just above the button that opens it on Zillow. It comes from the same lookup as the **Listing Photos**, and the widget-only tool
+`zillow_listing` answers both. Every other fact is RentCast's, so the two sources never overlap.
+_Avoid_: Zillow data, extra details
+
 **Results Panel**:
 The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
 and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds

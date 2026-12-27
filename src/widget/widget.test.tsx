@@ -22,7 +22,7 @@ afterEach(() => {
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
  * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
  * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
- * answers with `details`, as its server tests pin down, and records each Home id it is asked for; home_photos answers
+ * answers with `details`, as its server tests pin down, and records each Home id it is asked for; zillow_listing answers
  * with `photosFor`, no photos by default, and records each id too.
  */
 function fakeHost({
@@ -37,7 +37,7 @@ function fakeHost({
   panelFails = false,
   linkFails = false,
   details = async () => ({ isError: true }),
-  photosFor = async () => ({ structuredContent: { photos: [] } }),
+  photosFor = async () => ({ structuredContent: { photos: [], description: null } }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -107,7 +107,7 @@ function fakeHost({
         homeRequests.push(args.id);
         return details(args);
       }
-      if (name === "home_photos") {
+      if (name === "zillow_listing") {
         photoRequests.push(args.id);
         return photosFor(args);
       }
@@ -1142,12 +1142,12 @@ test("when ChatGPT refuses the open Home's context update, nothing is sent to th
   errors.mockRestore();
 });
 
-// Listing photos (ticket #72): home_photos's photos, on Zillow's image servers, as its server test pins them down.
+// Listing photos (ticket #72): zillow_listing's photos, on Zillow's image servers, as its server test pins them down.
 const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_scaled_within_1536_1152.jpg`;
 const threePhotos = [photo(1), photo(2), photo(3)];
 const cardMap = "https://homes.example.dev/map/4217?v=1";
 const withPhotos = async ({ id }: Record<string, unknown>): Promise<ToolResult> => ({
-  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [] },
+  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [], description: null },
 });
 // How long a Home stays open before its photos are asked for (spec #68, Plan Changes).
 const DWELL_MS = 500;
@@ -1325,4 +1325,41 @@ test("stepping to the next Home shows only its own picture, never the one before
   expect(maps).toEqual(["Map of 1907 Cedar Ave"]);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
   errors.mockRestore();
+});
+
+// The From Zillow description (ticket #73), as zillow_listing answers it.
+const description = "Corner lot with a new roof.";
+async function zillowPanel(answer: string | null) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ photosFor: async () => ({ structuredContent: { photos: [], description: answer } }) });
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+}
+
+test("once a Home has stayed open, its description from Zillow shows at the bottom, just above the Zillow button", async () => {
+  await zillowPanel(description);
+
+  const section = within(quickLook()).getByRole("region", { name: "Description" });
+  expect(section.textContent).toBe(`Description${description}`);
+  // After RentCast's facts and listing status, and just before the Handoff button.
+  const status = within(quickLook()).getByRole("region", { name: "Listing status" });
+  const button = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
+  expect(status.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(section.nextElementSibling).toBe(button);
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
+test("a Home with Zillow's photos and no description credits Zillow too", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ photosFor: withPhotos }, mappedHomes());
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
+test("with no description from Zillow, no From Zillow section shows, and the data is RentCast's alone", async () => {
+  await zillowPanel(null);
+
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast.")).toBeTruthy();
 });

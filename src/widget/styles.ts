@@ -265,6 +265,9 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .history .status-line { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; color: var(--text); }
 .history p, .quick-look .loading { font-size: 14px; color: var(--muted); }
+.from-zillow { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.from-zillow h4 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.from-zillow .description { margin: 0; white-space: pre-line; }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }

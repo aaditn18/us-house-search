@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { capitalized, typeNames } from "../homes/criteria.ts";
-import type { Home, HomeFacts, ListingEvent, OpenHome } from "../homes/home.ts";
+import type { Home, HomeFacts, ListingEvent, OpenHome, ZillowListing } from "../homes/home.ts";
 import {
   count,
   dollars,
@@ -43,8 +43,8 @@ export function QuickLook({
   onOpen,
   onBack,
   load,
-  photos,
-  loadPhotos,
+  listings,
+  loadListing,
   onOpenLink,
 }: {
   /** The search's Homes in the grid's order: the Matches, then the Similar Homes. */
@@ -55,10 +55,10 @@ export function QuickLook({
   onBack: () => void;
   /** open_home's answer for one Home, or null when it failed. */
   load: (home: Home) => Promise<OpenHome | null>;
-  /** Each opened Home's listing photos, by its id, once home_photos has answered. */
-  photos: Record<string, string[]>;
-  /** Asks for one Home's photos; the widget asks each Home at most once. */
-  loadPhotos: (home: Home) => void;
+  /** Each opened Home's photos and Zillow description, by its id, once zillow_listing has answered. */
+  listings: Record<string, ZillowListing>;
+  /** Asks zillow_listing about one Home; the widget asks each Home at most once. */
+  loadListing: (home: Home) => void;
   onOpenLink: (url: string) => Promise<void>;
 }) {
   const narrow = useNarrow();
@@ -80,12 +80,13 @@ export function QuickLook({
   const answer = answers[home.id];
   // Photos cost a SerpApi request, so they are asked for only once a Home has stayed open, never for one an arrow
   // steps past (spec #68, Plan Changes); the facts above come at once.
-  const homePhotos = photos[home.id];
+  const listing = listings[home.id];
   useEffect(() => {
-    if (homePhotos !== undefined) return;
-    const asking = setTimeout(() => loadPhotos(home), PHOTO_DWELL_MS);
+    if (listing !== undefined) return;
+    const asking = setTimeout(() => loadListing(home), PHOTO_DWELL_MS);
     return () => clearTimeout(asking);
-  }, [home, homePhotos, loadPhotos]);
+  }, [home, listing, loadListing]);
+  const description = listing?.description ?? null;
 
   // Focus lands on the heading when a Home opens from a card, never when an arrow steps, which keeps its own focus.
   // The heading is keyed by its Home, so this runs as each new one mounts.
@@ -162,7 +163,7 @@ export function QuickLook({
           key={`picture ${home.id}`}
           home={home}
           sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
-          photos={homePhotos ?? []}
+          photos={listing?.photos ?? []}
         />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
@@ -185,8 +186,21 @@ export function QuickLook({
         ) : (
           <Facts home={home} facts={answer.facts} />
         )}
+        {/* Zillow's description of the Home, the one thing taken from Zillow (spec #68, Plan Changes), at the bottom,
+            just above the button that opens the Home on Zillow. */}
+        {description && (
+          <section className="from-zillow" aria-labelledby="from-zillow">
+            <h4 id="from-zillow">Description</h4>
+            <p className="description">{description}</p>
+          </section>
+        )}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
-        <p className="source">Listing data from RentCast.</p>
+        <p className="source">
+          {/* Zillow is credited whenever it supplied something shown: a photo or the description. */}
+          {listing && (listing.photos.length > 0 || description)
+            ? "Listing data from RentCast and Zillow."
+            : "Listing data from RentCast."}
+        </p>
       </article>
     </div>
   );
@@ -196,7 +210,7 @@ export function QuickLook({
 const SWIPE_PX = 40;
 
 /**
- * The open Home's picture: its map, or once home_photos has found its listing photos, a gallery of them with a Map
+ * The open Home's picture: its map, or once zillow_listing has found its listing photos, a gallery of them with a Map
  * switch (ADR 0006). The gallery remembers its photo while the map shows.
  */
 function Picture({ home, sharperUrl, photos }: { home: Home; sharperUrl: string | null; photos: string[] }) {
@@ -324,8 +338,7 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
           </div>
         ))}
       </dl>
-      {/* Only the newest listing event, the Listing's status now (the owner's decision during #72); the whole history
-          stays in open_home's answer for the "From Zillow" price history (#73). */}
+      {/* Only the newest listing event, the Listing's status now (the owner's decision during #72). */}
       <section className="history" aria-labelledby="listing-status">
         <h4 id="listing-status">Listing status</h4>
         {latest ? (

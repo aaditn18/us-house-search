@@ -1197,7 +1197,7 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "refine_search",
     "is_newest_search",
     "open_home",
-    "home_photos",
+    "zillow_listing",
   ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
@@ -2845,7 +2845,7 @@ test("with maps on, open_home answers the Quick Look's own map, larger than the 
 });
 
 // Listing photos (ticket #72): SerpApi's Zillow lookup, replayed from the spike's recorded answers. open_home answers
-// the facts at once, and home_photos the photos, which the widget asks for once a Home has stayed open (spec #68,
+// the facts at once, and zillow_listing the photos, which the widget asks for once a Home has stayed open (spec #68,
 // Plan Changes).
 async function photosFor(serpApi = fakeSerpApi()) {
   const photos = createSerpApiPhotos({
@@ -2857,8 +2857,8 @@ async function photosFor(serpApi = fakeSerpApi()) {
   return { photos, serpApi };
 }
 const norwegianWood = "11716-Norwegian-Wood-Dr,-Austin,-TX-78758";
-const homePhotos = (client: Client, id: string, meta?: Record<string, unknown>) =>
-  client.callTool({ name: "home_photos", arguments: { id }, ...(meta ? { _meta: meta } : {}) });
+const zillowListing = (client: Client, id: string, meta?: Record<string, unknown>) =>
+  client.callTool({ name: "zillow_listing", arguments: { id }, ...(meta ? { _meta: meta } : {}) });
 
 test("with photos on, open_home still answers only RentCast's facts and map, and sends no SerpApi request", async () => {
   const { provider, cached } = await cachedRealAustin();
@@ -2871,15 +2871,15 @@ test("with photos on, open_home still answers only RentCast's facts and map, and
   expect(serpApi.requests).toEqual([]);
 });
 
-test("home_photos answers a cached Home's listing photos, looked up once by its full address", async () => {
+test("zillow_listing answers a cached Home's listing photos, looked up once by its full address", async () => {
   const { provider, cached } = await cachedRealAustin();
   const { photos, serpApi } = await photosFor();
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos, logged });
   const meta = chat("user-7f3a", "chat-91c2");
 
-  const first = await homePhotos(client, norwegianWood, meta);
-  const again = await homePhotos(client, norwegianWood, meta);
+  const first = await zillowListing(client, norwegianWood, meta);
+  const again = await zillowListing(client, norwegianWood, meta);
 
   const answer = first.structuredContent as { photos: string[] };
   expect(answer.photos).toHaveLength(35);
@@ -2891,14 +2891,42 @@ test("home_photos answers a cached Home's listing photos, looked up once by its 
     "11716 Norwegian Wood Dr, Austin, TX 78758",
   ]);
   expect(logged).toEqual([
-    { event: "home_photos", outcome: "photosFetched", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
-    { event: "home_photos", outcome: "photosFromCache", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+    {
+      event: "zillow_listing",
+      outcome: "photosFetched",
+      photos: 35,
+      description: true,
+      requestsUsed: 1,
+      durationMs: expect.any(Number),
+    },
+    {
+      event: "zillow_listing",
+      outcome: "photosFromCache",
+      photos: 35,
+      description: true,
+      requestsUsed: 1,
+      durationMs: expect.any(Number),
+    },
   ]);
   expect(JSON.stringify(logged)).not.toMatch(/Norwegian|11716|zillowstatic|user-7f3a|chat-91c2|Austin/);
 });
 
+test("zillow_listing answers the Home's description from Zillow, from the same one lookup", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const client = await connect({ provider, cached, photos });
+
+  const result = await zillowListing(client, norwegianWood);
+
+  // Only the photos and the description: RentCast covers the rest (spec #68, Plan Changes).
+  const answer = result.structuredContent as { photos: string[]; description: string };
+  expect(Object.keys(answer)).toEqual(["photos", "description"]);
+  expect(answer.description).toMatch(/^Charming townhome, effortless living\. {2}Nestled in the desirable Gracywoods/);
+  expect(serpApi.requests).toHaveLength(1);
+});
+
 // An answer with a property and none of its photos, as SerpApi shapes one, with the lists the spike saw left empty.
-const noImages = { property_results: { images: [] }, schools: [], tax_history: [], price_history: [] };
+const noImages = { property_results: { images: [] } };
 
 test.each([
   [
@@ -2908,60 +2936,70 @@ test.each([
   ],
   ["the request fails", { status: 500, body: {} }, "failed"],
   ["the answer has no photos", { status: 200, body: noImages }, "none"],
-])("when %s, home_photos answers no photos, not an error, and logs why", async (_, served, why) => {
+])("when %s, zillow_listing answers no photos, not an error, and logs why", async (_, served, why) => {
   const { provider, cached } = await cachedRealAustin();
   const { photos } = await photosFor(fakeSerpApi(served));
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos, logged });
 
-  const result = await homePhotos(client, norwegianWood);
+  const result = await zillowListing(client, norwegianWood);
 
   expect(result.isError ?? false).toBe(false);
-  expect(result.structuredContent).toEqual({ photos: [] });
+  expect(result.structuredContent).toEqual({ photos: [], description: null });
   expect(logged).toEqual([
     {
-      event: "home_photos",
+      event: "zillow_listing",
       outcome: "noPhotos",
       noPhotos: why,
       photos: 0,
+      description: false,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
   ]);
 });
 
-test("with photos off, home_photos answers no photos and logs that they are off", async () => {
+test("with photos off, zillow_listing answers no photos and logs that they are off", async () => {
   const { provider, cached } = await cachedRealAustin();
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos: null, logged });
 
-  const result = await homePhotos(client, norwegianWood);
+  const result = await zillowListing(client, norwegianWood);
 
-  expect(result.structuredContent).toEqual({ photos: [] });
+  expect(result.structuredContent).toEqual({ photos: [], description: null });
   expect(logged).toEqual([
-    { event: "home_photos", outcome: "off", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
+    {
+      event: "zillow_listing",
+      outcome: "off",
+      photos: 0,
+      description: false,
+      requestsUsed: null,
+      durationMs: expect.any(Number),
+    },
   ]);
 });
 
-test("home_photos answers a Home in no cached Snapshot with an error, and spends no SerpApi request", async () => {
+test("zillow_listing answers a Home in no cached Snapshot with an error, and spends no SerpApi request", async () => {
   const { provider, cached } = await cachedRealAustin();
   const { photos, serpApi } = await photosFor();
   const logged: LogEntry[] = [];
   const client = await connect({ provider, cached, photos, logged });
 
-  const result = await homePhotos(client, "1-Nowhere-St,-Austin,-TX-78701");
+  const result = await zillowListing(client, "1-Nowhere-St,-Austin,-TX-78701");
 
   expect(result.isError).toBe(true);
   expect((result.content as { text: string }[])[0]?.text).toBe(
     "No cached Home has this id: open only a Home from a search result.",
   );
   expect(serpApi.requests).toEqual([]);
-  expect(logged).toEqual([expect.objectContaining({ event: "home_photos", outcome: "unknownHome", requestsUsed: 0 })]);
+  expect(logged).toEqual([
+    expect.objectContaining({ event: "zillow_listing", outcome: "unknownHome", requestsUsed: 0 }),
+  ]);
 });
 
-test("home_photos is the widget's own, and says it reaches the outside world only when listing photos are on", async () => {
+test("zillow_listing is the widget's own, and says it reaches the outside world only when listing photos are on", async () => {
   const { photos } = await photosFor();
-  const tool = async (client: Client) => (await client.listTools()).tools.find(({ name }) => name === "home_photos");
+  const tool = async (client: Client) => (await client.listTools()).tools.find(({ name }) => name === "zillow_listing");
 
   const on = await tool(await connect({ photos }));
   const off = await tool(await connect({ photos: null }));
