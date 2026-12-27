@@ -361,7 +361,8 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
   await showMoreTimes(1);
   expect(cardsShown()).toBe(120);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-});
+  // Up to 120 cards and 12 presses: slow on a busy machine, and a timed-out test would go on pressing in the next one.
+}, 20_000);
 
 test("when loading more Homes fails, the panel keeps its Homes, says so, and loads again only when pressed", async () => {
   const { host, moreRequests, deliver } = fakeHost();

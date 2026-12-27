@@ -347,12 +347,23 @@ test("pages after the first are sent at most 4 at a time, and their Listings kee
   const rentCast = fakeRentCast({ sale: { body: many } });
   let open = 0;
   let most = 0;
-  // RentCast's fake, answering each page 5 ms later, so pages sent together overlap.
+  let held: (() => void)[] = [];
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  // RentCast's fake, holding each later page's answer until no new page has come for 50 ms: a provider that keeps to
+  // its cap has every page it may send open by then, and one with no cap would have all 11.
   const slow = async (input: string | URL | Request, init?: RequestInit) => {
-    open += 1;
-    most = Math.max(most, open);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    open -= 1;
+    if (new URL(input instanceof Request ? input.url : input).searchParams.has("offset")) {
+      open += 1;
+      most = Math.max(most, open);
+      const answered = new Promise<void>((resolve) => held.push(resolve));
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        for (const release of held) release();
+        held = [];
+      }, 50);
+      await answered;
+      open -= 1;
+    }
     return rentCast.fetch(input, init);
   };
   const provider = createRentCastProvider({
