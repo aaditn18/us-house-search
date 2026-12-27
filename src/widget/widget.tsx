@@ -12,6 +12,10 @@ import type { DisplayMode, Host, ToolResult } from "./host.ts";
 // sends a call without ids (it sent them on every call in the #50 hand check).
 const FRESH_MS = 60_000;
 
+// The longest the chat shows "Opening results…" before the carousel, since the bridge's own timeout is a minute; the
+// timing marks show how long the newest check and the panel request really take. A grant after it still opens the panel.
+const OPENING_MS = 5_000;
+
 /**
  * Whether this answer is its chat's newest, by our server, which remembers each chat's newest answer; null when the
  * server can't say, so the caller falls back to the answer's age.
@@ -75,12 +79,16 @@ async function tellModel(host: Host, refinement: PanelRefinement, result: Search
 }
 
 /**
- * One step of a widget taking the side panel, timed in milliseconds from the widget's start, so a hand check in ChatGPT
- * shows where a handover's time goes (ticket #65). It never holds the search's words or Criteria.
+ * One step of a widget taking the side panel, so a hand check in ChatGPT shows where a handover's time goes (ticket
+ * #65): `ms` from the widget's start, and `at`, the wall clock, which lines two widgets' marks up with each other and
+ * with the server's log. `started` also says how long the iframe took to load and connect. A mark never holds the
+ * search's words or Criteria.
  */
 export type TimingMark = {
   step: "started" | "result" | "newest" | "panelAsked" | "mode" | "panelAnswered";
   ms: number;
+  at: number;
+  sinceLoad?: number;
   newest?: boolean | null;
   mode?: DisplayMode;
 };
@@ -105,9 +113,10 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
 
   useEffect(() => {
     const started = performance.now();
-    const mark = (step: TimingMark["step"], detail: Omit<TimingMark, "step" | "ms"> = {}) =>
-      log.current({ step, ms: Math.round(performance.now() - started), ...detail });
-    mark("started");
+    const mark = (step: TimingMark["step"], detail: Omit<TimingMark, "step" | "ms" | "at"> = {}) =>
+      log.current({ step, ms: Math.round(performance.now() - started), at: Date.now(), ...detail });
+    // performance.now() counts from the iframe's own start.
+    mark("started", { sinceLoad: Math.round(started) });
     const unsubscribe = [
       host.onDisplayModeChange(() => {
         setMode(host.displayMode().mode);
@@ -128,6 +137,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         const searchedAt = (_meta as Partial<Searched> | undefined)?.searchedAt;
         if (typeof searchedAt === "number" && host.displayMode().offered.includes("fullscreen")) {
           setOpening(true);
+          const giveUp = setTimeout(() => setOpening(false), OPENING_MS);
           isNewest(host, searchedAt)
             .then(async (newest) => {
               mark("newest", { newest });
@@ -138,7 +148,10 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
             })
             .catch((error: unknown) => console.error("The side panel request failed:", error))
             // Granted, refused or not asked, the widget now shows what its mode says.
-            .finally(() => setOpening(false));
+            .finally(() => {
+              clearTimeout(giveUp);
+              setOpening(false);
+            });
         }
       }),
       host.onToolCancelled(() => setView({ kind: "failed" })),

@@ -142,7 +142,7 @@ test("a cached Home's map is fetched once from Geoapify, centered on the Home, a
   expect(`${sent.origin}${sent.pathname}`).toBe("https://maps.geoapify.com/v1/staticmap");
   expect(Object.fromEntries(sent.searchParams)).toEqual({
     style: "osm-bright",
-    // The most a tile shows, at twice its size for sharp screens: the owner's decision in ticket #65.
+    // The most a Home Card's map shows, at twice its size for sharp screens: the owner's decision in ticket #65.
     width: "300",
     height: "220",
     scaleFactor: "2",
@@ -155,11 +155,24 @@ test("a cached Home's map is fetched once from Geoapify, centered on the Home, a
 
 test("a served map tells the browser to keep it, so a refined search repaints its repeated Homes at once", async () => {
   const { base } = await startWithMaps();
+  const url = new URL((await mapUrls(base)).get(berkman?.id ?? "") ?? "");
 
-  const response = await fetch(`${base}${berkmanMap}`);
+  const response = await fetch(`${base}${url.pathname}${url.search}`);
 
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+});
+
+test.each([
+  ["an old version, from a widget restarted after its Home moved", "?v=000000000000"],
+  ["no version", ""],
+])("a map URL with %s still gets the Home's map, but the browser doesn't keep it", async (_, search) => {
+  const { base } = await startWithMaps();
+
+  const response = await fetch(`${base}${berkmanMap}${search}`);
+
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
 
 test.each([

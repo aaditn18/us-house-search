@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
@@ -16,8 +16,8 @@ afterEach(cleanup);
  * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
  * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
- * is_newest_search's answer until `answerNewest()`, and `keepsInline` is ChatGPT answering a panel request by keeping
- * the widget in the chat.
+ * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
+ * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -28,6 +28,7 @@ function fakeHost({
   refusedMessages = 0,
   holdNewest = false,
   keepsInline = false,
+  panelFails = false,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -37,6 +38,7 @@ function fakeHost({
   refusedMessages?: number;
   holdNewest?: boolean;
   keepsInline?: boolean;
+  panelFails?: boolean;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -76,6 +78,7 @@ function fakeHost({
     onDisplayModeChange: (listener) => subscribe(modeChanges, listener),
     requestFullscreen: async () => {
       requested.push("fullscreen");
+      if (panelFails) throw new Error("ChatGPT didn't answer the display mode request.");
       if (offered.includes("fullscreen") && !keepsInline) setMode("fullscreen");
     },
     callServerTool: async (name, args) => {
@@ -176,6 +179,11 @@ test("the widget logs each step of taking the side panel, timed from its start, 
   expect(marks.find(({ step }) => step === "newest")).toMatchObject({ newest: true });
   expect(marks.find(({ step }) => step === "mode")).toMatchObject({ mode: "fullscreen" });
   for (const { ms } of marks) expect(ms).toBeGreaterThanOrEqual(0);
+  // A wall-clock time on every mark, so two widgets' marks and the server's log line up in one timeline.
+  const now = Date.now();
+  for (const { at } of marks) expect(Math.abs((at as number) - now)).toBeLessThan(5_000);
+  // How long the iframe took to load and connect before the widget started, which ms can't show.
+  expect(marks[0]?.sinceLoad).toBeGreaterThanOrEqual(0);
   // Never the person's request or its Criteria (CLAUDE.md, Security).
   expect(JSON.stringify(marks)).not.toMatch(/3 bed|Austin|600000/);
 });
@@ -193,10 +201,31 @@ test("while a new search may still take the side panel, the chat shows only Open
   expect(screen.queryByText("Opening results…")).toBeNull();
 });
 
+test("a stalled round trip gives way to the carousel after 5 seconds, and a late grant still opens the panel", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const { host, deliver, answerNewest } = fakeHost({ holdNewest: true });
+    render(<Widget host={host} />);
+    await deliver(searchResult([home("4217 Berkman Dr")]));
+
+    await act(async () => vi.advanceTimersByTime(4_999));
+    expect(screen.getByText("Opening results…")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(screen.queryByText("Opening results…")).toBeNull();
+    expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+
+    await answerNewest();
+    expect(screen.getByRole("region", { name: "Results panel" })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test.each([
   ["the server says it isn't the newest", { newest: false }, Date.now()],
   ["it is too old, where the server can't name the chat", { newest: null }, Date.now() - 10 * 60_000],
   ["ChatGPT keeps it in the chat when it asks", { keepsInline: true }, Date.now()],
+  ["its panel request fails", { panelFails: true }, Date.now()],
 ])("a search shows its carousel in the chat once %s", async (_, host, searchedAt) => {
   const fake = fakeHost(host);
   render(<Widget host={fake.host} />);
