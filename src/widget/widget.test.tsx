@@ -17,7 +17,8 @@ afterEach(cleanup);
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
  * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
- * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does.
+ * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
+ * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -29,6 +30,7 @@ function fakeHost({
   holdNewest = false,
   keepsInline = false,
   panelFails = false,
+  linkFails = false,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -39,6 +41,7 @@ function fakeHost({
   holdNewest?: boolean;
   keepsInline?: boolean;
   panelFails?: boolean;
+  linkFails?: boolean;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -51,6 +54,7 @@ function fakeHost({
   const refines: Record<string, unknown>[] = [];
   const contexts: string[] = [];
   const messages: string[] = [];
+  const opened: string[] = [];
   let refusals = 0;
   // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
   let releaseNewest = () => {};
@@ -103,6 +107,10 @@ function fakeHost({
       }
       messages.push(text);
     },
+    openLink: async (url) => {
+      if (linkFails) throw new Error("ChatGPT refused to open the link.");
+      opened.push(url);
+    },
   };
   const deliver = (result: ToolResult) =>
     act(async () => {
@@ -121,6 +129,7 @@ function fakeHost({
     refines,
     contexts,
     messages,
+    opened,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
@@ -142,10 +151,14 @@ function home(id: string, similar = false): Home {
     location: { lat: 30.30561, lng: -97.69873 },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: `https://www.zillow.com/homes/${id.replaceAll(" ", "-")}-Austin-TX-78723_rb/`,
     matchReasons: [],
     similar,
   };
 }
+
+const zillowButton = (address: string) =>
+  screen.getByRole("button", { name: `See property on Zillow, ${address}` }) as HTMLButtonElement;
 
 // search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes and the time of
 // the search in _meta. A new result was made just now.
@@ -309,6 +322,57 @@ test("in the side panel, the Results Panel shows every Match and Similar Home th
   expect(within(within(panel).getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(3);
   expect(within(panel).getByText("Similar")).toBeTruthy();
   expect(within(panel).getByText("2 matches · 1 similar")).toBeTruthy();
+});
+
+test.each([
+  ["the Results Panel's grid", true],
+  ["an earlier search's carousel", false],
+] as const)("a Home Card in %s opens that Home on Zillow through ChatGPT", async (_, newest) => {
+  const { host, opened, deliver } = fakeHost({ newest });
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr"), home("1907 Cedar Ave")]));
+  expect(screen.queryByRole("region", { name: "Results panel" }) !== null).toBe(newest);
+
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(opened).toEqual(["https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/"]);
+});
+
+test("a Home from a search made before Homes carried their link still opens its own Zillow page", async () => {
+  const { host, opened, deliver } = fakeHost({ newest: false });
+  render(<Widget host={host} />);
+  // ChatGPT serves an old chat's saved answer to the newest widget build (create-server.test.ts, older widget address).
+  const { detailsUrl: _, ...older } = home("222 West Ave, Unit 2304");
+  await deliver(searchResult([older as Home]));
+
+  await act(async () => fireEvent.click(zillowButton("222 West Ave, Unit 2304, Austin, TX 78723")));
+
+  expect(opened).toEqual(["https://www.zillow.com/homes/222-West-Ave-Unit-2304-Austin-TX-78723_rb/"]);
+});
+
+test("the Zillow button is a keyboard-reachable button named with its Home's address", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  const button = zillowButton("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(button.textContent).toBe("See property on Zillow");
+  expect(button.tabIndex).toBe(0);
+});
+
+test("when ChatGPT refuses to open a Home's link, the failure is logged and the card stays as it was", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { host, deliver } = fakeHost({ linkFails: true });
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+  const card = screen.getByRole("list", { name: "Homes" }).innerHTML;
+
+  await act(async () => fireEvent.click(zillowButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(errors).toHaveBeenCalledWith("Opening the Home's link failed:", expect.any(Error));
+  expect(screen.getByRole("list", { name: "Homes" }).innerHTML).toBe(card);
+  errors.mockRestore();
 });
 
 test("when a newer search takes the side panel, this one shows its carousel in the chat", async () => {

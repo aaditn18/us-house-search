@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { handoffUrl } from "./handoff.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, PropertyType, SquareFeet, Status } from "./home.ts";
 
 // A fact RentCast may leave out of a record; we keep it as null so the card can say "unknown".
@@ -98,6 +99,13 @@ function tagged(response: unknown, status: Status) {
 
 // The parse above is where these values cross the trust boundary, so this is the one place they get their brands.
 function toHome(record: z.infer<typeof listing>, status: Status): Home {
+  // The unit (addressLine2) keeps two apartments in one building apart.
+  const address = {
+    line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
+    city: record.city,
+    state: record.state,
+    zip: record.zipCode,
+  };
   return {
     id: record.id as HomeId,
     status,
@@ -107,16 +115,11 @@ function toHome(record: z.infer<typeof listing>, status: Status): Home {
     beds: record.bedrooms,
     baths: record.bathrooms,
     squareFeet: record.squareFootage as SquareFeet | null,
-    // The unit (addressLine2) keeps two apartments in one building apart.
-    address: {
-      line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
-      city: record.city,
-      state: record.state,
-      zip: record.zipCode,
-    },
+    address,
     location: { lat: record.latitude, lng: record.longitude },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: handoffUrl(address),
     matchReasons: [],
     similar: false,
   };

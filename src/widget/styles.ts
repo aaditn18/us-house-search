@@ -170,4 +170,10 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .reasons { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.35; }
 .reasons .missed, .reasons .unknown { color: var(--muted); }
 .reasons .met .mark { color: var(--accent); font-weight: 700; }
+/* The card's one button, in the accent as the vision's buttons are. */
+.handoff {
+  display: block; width: 100%; margin-top: 10px; padding: 7px 12px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--accent); color: #ffffff; font: inherit; font-size: 13px; font-weight: 600;
+}
+.handoff:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;

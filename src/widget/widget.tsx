@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
-import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts";
+import { handoffUrl } from "../homes/handoff.ts";
+import type { Home, Searched, SearchResult } from "../homes/home.ts";
 import { HomeCards, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 
@@ -42,10 +43,15 @@ type View =
 function answerOf({ isError, structuredContent, _meta }: ToolResult): { result: SearchResult; homes: Home[] } | null {
   // Our own server built both parts from parsed values, so they need no second parse here. The full Homes come in
   // _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
-  const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
-  if (!isError && structuredContent && !homes) console.error("A search result arrived without _meta.homes");
-  return isError || !structuredContent || !homes ? null : { result: structuredContent as SearchResult, homes };
+  const sent = (_meta as { homes?: Older[] } | undefined)?.homes;
+  if (!isError && structuredContent && !sent) console.error("A search result arrived without _meta.homes");
+  if (isError || !structuredContent || !sent) return null;
+  const homes = sent.map((home) => ({ ...home, detailsUrl: home.detailsUrl ?? handoffUrl(home.address) }));
+  return { result: structuredContent as SearchResult, homes };
 }
+
+// A Home saved in a chat before #70, which ChatGPT still serves to the newest widget, has no detailsUrl.
+type Older = Omit<Home, "detailsUrl"> & Partial<Pick<Home, "detailsUrl">>;
 
 // What the model is told after a Refinement in the panel, for its next turn: its Change, and the search the panel now
 // shows, since the model never sees refine_search's answer (spec #49). ChatGPT keeps only a widget's last update, so it
@@ -201,6 +207,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         onDraft={setDraft}
         refining={refining}
         focusChips={view.refined ?? false}
+        onOpenLink={host.openLink}
       />
     );
   }
