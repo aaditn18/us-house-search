@@ -88,8 +88,8 @@ export function HomeCards({
   refining?: "updating" | "failed" | null;
   /** Whether the chips take keyboard focus as they show: after a Refinement, whose × went with the old search. */
   focusChips?: boolean;
-  /** Opens a link in the person's browser, for each card's Handoff; without it the cards have no Handoff button. */
-  onOpenLink?: (url: string) => Promise<void>;
+  /** Opens a link in the person's browser, for each card's Handoff. */
+  onOpenLink: (url: string) => Promise<void>;
 }) {
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
@@ -319,7 +319,7 @@ export function HomeCards({
   );
 }
 
-function HomeCard({ home, onOpenLink }: { home: Home; onOpenLink?: ((url: string) => Promise<void>) | undefined }) {
+function HomeCard({ home, onOpenLink }: { home: Home; onOpenLink: (url: string) => Promise<void> }) {
   const { status, price, address, mapUrl, detailsUrl, matchReasons, similar } = home;
   const fullAddress = `${address.line}, ${address.city}, ${address.state} ${address.zip}`;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
@@ -361,21 +361,19 @@ function HomeCard({ home, onOpenLink }: { home: Home; onOpenLink?: ((url: string
             ))}
           </ul>
         )}
-        {onOpenLink && (
-          <button
-            type="button"
-            className="handoff"
-            aria-label={`${HANDOFF_LABEL}, ${fullAddress}`}
-            // A refused link leaves the card as it was: the person can press it again.
-            onClick={() =>
-              void onOpenLink(detailsUrl).catch((error: unknown) =>
-                console.error("Opening the Home's link failed:", error),
-              )
-            }
-          >
-            {HANDOFF_LABEL}
-          </button>
-        )}
+        <button
+          type="button"
+          className="handoff"
+          aria-label={`${HANDOFF_LABEL}, ${fullAddress}`}
+          // A refused link leaves the card as it was: the person can press it again.
+          onClick={() =>
+            void onOpenLink(detailsUrl).catch((error: unknown) =>
+              console.error("Opening the Home's link failed:", error),
+            )
+          }
+        >
+          {HANDOFF_LABEL}
+        </button>
       </div>
     </li>
   );

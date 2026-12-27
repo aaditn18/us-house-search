@@ -13,6 +13,7 @@ export const HANDOFF_ORIGIN = "https://www.zillow.com";
  * Home's page, unit included (spike #69), such as `/homes/222-West-Ave-Unit-2304-Austin-TX-78701_rb/`.
  */
 export function handoffUrl({ line, city, state, zip }: Home["address"]): string {
-  const words = `${line} ${city} ${state} ${zip}`.replace(/[,#]/g, " ").trim().split(/\s+/);
+  // A slash, as in "22nd 1/2 St", breaks words too: a path segment can't hold one, even encoded.
+  const words = `${line} ${city} ${state} ${zip}`.replace(/[,#/]/g, " ").trim().split(/\s+/);
   return `${HANDOFF_ORIGIN}/homes/${words.map(encodeURIComponent).join("-")}_rb/`;
 }

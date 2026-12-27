@@ -47,7 +47,7 @@ function result(
   homes: Home[],
   summary = "2 matches in Austin, TX, from all 2 of the city's listings.",
   chips: Chip[] = [],
-): { result: SearchResult; homes: Home[]; layout: Layout } {
+): { result: SearchResult; homes: Home[]; layout: Layout; onOpenLink: (url: string) => Promise<void> } {
   const refs = homes.map(({ id, status, price, beds, baths, squareFeet, matchReasons }, index) => ({
     position: index + 1,
     status,
@@ -84,8 +84,11 @@ function result(
     updatedDaysAgo: null,
   };
   // What a card shows is the same in either layout; these tests render the carousel.
-  return { result: { ...searched, ...counts }, homes, layout: "carousel" };
+  return { result: { ...searched, ...counts }, homes, layout: "carousel", onOpenLink: noLink };
 }
+
+// These tests never press a card's Handoff button.
+const noLink = async () => {};
 
 function card(addressText: string) {
   return within(screen.getByText(addressText).closest("li") as HTMLElement);
@@ -273,7 +276,9 @@ test.each([
 ])("data %i days old says so below the cards", (days, line) => {
   const { result: searched, homes, layout } = result([forSale, forRent]);
 
-  render(<HomeCards result={{ ...searched, updatedDaysAgo: days }} homes={homes} layout={layout} />);
+  render(
+    <HomeCards result={{ ...searched, updatedDaysAgo: days }} homes={homes} layout={layout} onOpenLink={noLink} />,
+  );
 
   const updated = screen.getByText(line);
   // Below the carousel, not in the line above it.
@@ -286,11 +291,16 @@ test.each([
 function inPanel(
   homes: Home[],
   { matches = homes.length, similar = 0, updatedDaysAgo = null as number | null } = {},
-): { result: SearchResult; homes: Home[]; layout: Layout } {
+): { result: SearchResult; homes: Home[]; layout: Layout; onOpenLink: (url: string) => Promise<void> } {
   const searched = result(homes, "38 matches in Austin, TX, from 1,000 of the city's 9,612 listings.").result;
   const title = "3+ bed homes for sale in Austin, TX under $600k";
   const note = "From 1,000 of Austin's 9,612 listings.";
-  return { result: { ...searched, title, note, matches, similar, updatedDaysAgo }, homes, layout: "panel" };
+  return {
+    result: { ...searched, title, note, matches, similar, updatedDaysAgo },
+    homes,
+    layout: "panel",
+    onOpenLink: async () => {},
+  };
 }
 
 test.each([
@@ -316,7 +326,7 @@ test.each([
 test("the Results Panel's search bar shows the search's own words, between the title and the chips", () => {
   const { result: searched, homes } = inPanel([forSale]);
   const chips: Chip[] = [{ label: "Austin, TX", priority: "must" }];
-  render(<HomeCards result={{ ...searched, chips }} homes={homes} layout="panel" />);
+  render(<HomeCards result={{ ...searched, chips }} homes={homes} layout="panel" onOpenLink={noLink} />);
 
   const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
   expect(bar.value).toBe("homes in Austin");
@@ -371,7 +381,9 @@ test("the carousel in the chat keeps today's count line and has no title", () =>
 test("a Results Panel with no Homes shows only its message, with no title, count or note", () => {
   const message = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
   const { result: searched } = inPanel([], { matches: 0 });
-  render(<HomeCards result={{ ...searched, summary: message, note: null }} homes={[]} layout="panel" />);
+  render(
+    <HomeCards result={{ ...searched, summary: message, note: null }} homes={[]} layout="panel" onOpenLink={noLink} />,
+  );
 
   expect(screen.getByText(message)).toBeDefined();
   expect(screen.queryByRole("heading")).toBeNull();
@@ -382,7 +394,7 @@ test("a Results Panel with no Homes shows the search bar above its chips and mes
   const message = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
   const { result: searched } = inPanel([], { matches: 0 });
   const chips: Chip[] = [{ label: "San Francisco, CA", priority: "must" }];
-  render(<HomeCards result={{ ...searched, summary: message, chips }} homes={[]} layout="panel" />);
+  render(<HomeCards result={{ ...searched, summary: message, chips }} homes={[]} layout="panel" onOpenLink={noLink} />);
 
   const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
   expect(bar.value).toBe("homes in Austin");

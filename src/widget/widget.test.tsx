@@ -325,17 +325,29 @@ test("in the side panel, the Results Panel shows every Match and Similar Home th
 });
 
 test.each([
-  ["the Results Panel's grid", "fullscreen"],
-  ["an earlier search's carousel", "inline"],
-] as const)("a Home Card in %s opens that Home on Zillow through ChatGPT", async (_, shownIn) => {
-  const { host, opened, deliver, setMode } = fakeHost();
+  ["the Results Panel's grid", true],
+  ["an earlier search's carousel", false],
+] as const)("a Home Card in %s opens that Home on Zillow through ChatGPT", async (_, newest) => {
+  const { host, opened, deliver } = fakeHost({ newest });
   render(<Widget host={host} />);
   await deliver(searchResult([home("4217 Berkman Dr"), home("1907 Cedar Ave")]));
-  await setMode(shownIn);
+  expect(screen.queryByRole("region", { name: "Results panel" }) !== null).toBe(newest);
 
   await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
 
   expect(opened).toEqual(["https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/"]);
+});
+
+test("a Home from a search made before Homes carried their link still opens its own Zillow page", async () => {
+  const { host, opened, deliver } = fakeHost({ newest: false });
+  render(<Widget host={host} />);
+  // ChatGPT serves an old chat's saved answer to the newest widget build (create-server.test.ts, older widget address).
+  const { detailsUrl: _, ...older } = home("222 West Ave, Unit 2304");
+  await deliver(searchResult([older as Home]));
+
+  await act(async () => fireEvent.click(zillowButton("222 West Ave, Unit 2304, Austin, TX 78723")));
+
+  expect(opened).toEqual(["https://www.zillow.com/homes/222-West-Ave-Unit-2304-Austin-TX-78723_rb/"]);
 });
 
 test("the Zillow button is a keyboard-reachable button named with its Home's address", async () => {
