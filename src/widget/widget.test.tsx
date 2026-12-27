@@ -1336,7 +1336,11 @@ const fromZillow = {
     { name: "Webb Middle School", rating: null, distanceMiles: null },
   ],
   taxHistory: [{ year: 2025, taxPaid: 9876, value: 512000 }],
-  priceHistory: [{ date: "2013-04-23", event: "Listed for sale", price: 196800, source: "Unlock MLS" }],
+  priceHistory: [
+    // Texas sale prices are often not public, so Zillow lists many sales with no price, as De Verne's answer does.
+    { date: "2013-05-29", event: "Sold", price: null, source: "Public Record" },
+    { date: "2013-04-23", event: "Listed for sale", price: 196800, source: "Unlock MLS" },
+  ],
 };
 async function zillowPanel(answer: unknown, details = answered()) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1355,7 +1359,10 @@ test("once a Home has stayed open, the facts Zillow adds show From Zillow, below
       .map((row) => row.textContent);
   expect(rows("Schools")).toEqual(["Harris Elementary School4/10 · 2.3 mi", "Webb Middle Schoolrating unknown"]);
   expect(rows("Tax history")).toEqual(["2025$9,876 tax · $512,000 assessed"]);
-  expect(rows("Price history")).toEqual(["Apr 23, 2013Listed for sale$196,800"]);
+  expect(rows("Price history")).toEqual(["May 29, 2013Soldprice unknown", "Apr 23, 2013Listed for sale$196,800"]);
+  // The section comes after the Handoff button, so a long description never pushes the button down (spec #68).
+  const button = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
+  expect(button.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
 });
 

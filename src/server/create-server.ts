@@ -170,6 +170,8 @@ export type ZillowListingLog = {
   noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
   /** How many listing photos the answer holds. */
   photos: number;
+  /** Whether the answer holds From Zillow facts, which the Quick Look then shows. */
+  fromZillow: boolean;
   /** SerpApi requests the app sent in the cap's 31-day window, or null when photos are off. */
   requestsUsed: number | null;
   durationMs: number;
@@ -625,14 +627,16 @@ export async function createServer({
     },
   );
 
-  // One cached Home's listing photos (ADR 0006), a call of its own so open_home's facts never wait for SerpApi. The
-  // widget asks only once a Home has stayed open, so stepping past one spends no request (spec #68, Plan Changes).
+  // One cached Home's listing photos and From Zillow facts, from one SerpApi lookup (ADR 0006): a call of its own so
+  // open_home's facts never wait for SerpApi. The widget asks only once a Home has stayed open, so stepping past one
+  // spends no request (spec #68, Plan Changes).
   registerAppTool(
     server,
     "zillow_listing",
     {
-      title: "One home's listing photos",
-      description: "Only for the US House Search widget: one cached Home's listing photos for the Quick Look.",
+      title: "One home's Zillow listing",
+      description:
+        "Only for the US House Search widget: one cached Home's listing photos and From Zillow facts for the Quick Look.",
       // It reaches SerpApi only when listing photos are on.
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: photos !== null },
       _meta: { ui: { visibility: ["app"] } },
@@ -644,6 +648,7 @@ export async function createServer({
         event: "zillow_listing",
         outcome: "failed",
         photos: 0,
+        fromZillow: false,
         requestsUsed: null,
       };
       try {
@@ -662,6 +667,7 @@ export async function createServer({
           photos: shown,
           fromZillow: listing ? fromZillow(found.facts, listing.facts) : null,
         };
+        entry.fromZillow = answer.fromZillow !== null;
         return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
       } finally {
         if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);

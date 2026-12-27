@@ -87,7 +87,7 @@ export function QuickLook({
     const asking = setTimeout(() => loadListing(home), PHOTO_DWELL_MS);
     return () => clearTimeout(asking);
   }, [home, listing, loadListing]);
-  const zillow = listing?.fromZillow ?? null;
+  const fromZillow = listing?.fromZillow ?? null;
 
   // Focus lands on the heading when a Home opens from a card, never when an arrow steps, which keeps its own focus.
   // The heading is keyed by its Home, so this runs as each new one mounts.
@@ -185,11 +185,13 @@ export function QuickLook({
         ) : answer === "failed" ? (
           <p className="loading">Couldn't load this home's facts.</p>
         ) : (
-          <Facts home={home} facts={answer.facts} hoaFromZillow={zillow?.hoaFee != null} />
+          <Facts home={home} facts={answer.facts} hoaFromZillow={fromZillow?.hoaFee != null} />
         )}
-        {zillow && <ZillowFacts facts={zillow} />}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
-        <p className="source">{zillow ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}</p>
+        {fromZillow && <FromZillowSection facts={fromZillow} />}
+        <p className="source">
+          {fromZillow ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}
+        </p>
       </article>
     </div>
   );
@@ -365,7 +367,7 @@ function historyPrice({ event, price, removedDate }: ListingEvent): string {
  * What Zillow adds to RentCast's facts, through SerpApi (ADR 0006): only what RentCast lacks, as the server's one rule
  * works it out, so nothing here repeats the fact grid or the listing status. It shows only when it holds something.
  */
-function ZillowFacts({ facts: zillow }: { facts: FromZillow }) {
+function FromZillowSection({ facts: zillow }: { facts: FromZillow }) {
   return (
     <section className="from-zillow" aria-labelledby="from-zillow">
       <h4 id="from-zillow">From Zillow</h4>
@@ -401,7 +403,7 @@ function ZillowFacts({ facts: zillow }: { facts: FromZillow }) {
         rows={zillow.priceHistory.map(({ date, event, price }) => [
           day.format(Date.parse(`${date}T00:00:00Z`)),
           event,
-          price === null ? "" : dollars.format(price),
+          price === null ? "price unknown" : dollars.format(price),
         ])}
       />
     </section>

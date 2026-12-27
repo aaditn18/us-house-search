@@ -2891,11 +2891,19 @@ test("zillow_listing answers a cached Home's listing photos, looked up once by i
     "11716 Norwegian Wood Dr, Austin, TX 78758",
   ]);
   expect(logged).toEqual([
-    { event: "zillow_listing", outcome: "photosFetched", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+    {
+      event: "zillow_listing",
+      outcome: "photosFetched",
+      photos: 35,
+      fromZillow: true,
+      requestsUsed: 1,
+      durationMs: expect.any(Number),
+    },
     {
       event: "zillow_listing",
       outcome: "photosFromCache",
       photos: 35,
+      fromZillow: true,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
@@ -2955,6 +2963,7 @@ test.each([
       outcome: "noPhotos",
       noPhotos: why,
       photos: 0,
+      fromZillow: false,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
@@ -2970,7 +2979,14 @@ test("with photos off, zillow_listing answers no photos and logs that they are o
 
   expect(result.structuredContent).toEqual({ photos: [], fromZillow: null });
   expect(logged).toEqual([
-    { event: "zillow_listing", outcome: "off", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
+    {
+      event: "zillow_listing",
+      outcome: "off",
+      photos: 0,
+      fromZillow: false,
+      requestsUsed: null,
+      durationMs: expect.any(Number),
+    },
   ]);
 });
 

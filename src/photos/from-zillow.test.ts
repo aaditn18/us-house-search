@@ -18,6 +18,10 @@ const rentCast: HomeFacts = {
 // Zillow's facts with nothing in them.
 const nothing: ZillowFacts = { description: null, monthlyHoaFee: null, schools: [], taxHistory: [], priceHistory: [] };
 
+test("with nothing from Zillow, there is no From Zillow section", () => {
+  expect(fromZillow(rentCast, nothing)).toBeNull();
+});
+
 test("an HOA fee both sources have shows once, from RentCast", () => {
   expect(fromZillow(rentCast, { ...nothing, monthlyHoaFee: 679 as Dollars })).toBeNull();
 });
@@ -59,6 +63,9 @@ test("Zillow's price history shows only the dates RentCast's listings don't cove
       listed("2026-12-23", "Listed for sale", 559000),
       // Zillow records a listing a few days before RentCast does, so a week before RentCast's date counts as covered.
       listed("2026-12-17", "Listed for sale", 559000),
+      // A week before RentCast's Dec 22 is the last day covered; the day before it is not.
+      listed("2026-12-15", "Price change", 569000),
+      listed("2026-12-14", "Price change", 574000),
       listed("2026-12-01", "Price change", 579000),
       listed("2024-06-10", "Listing removed", 645000),
       listed("2024-04-03", "Price change", 645000),
@@ -68,6 +75,7 @@ test("Zillow's price history shows only the dates RentCast's listings don't cove
   };
 
   expect(fromZillow({ ...rentCast, history }, zillow)?.priceHistory.map(({ date }) => date)).toEqual([
+    "2026-12-14",
     "2026-12-01",
     "2024-06-10",
     "2019-11-27",
