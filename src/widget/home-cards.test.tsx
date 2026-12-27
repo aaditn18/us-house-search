@@ -496,3 +496,211 @@ test("after a refinement fails, the panel keeps its chips and Homes and says to 
   expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+// Ticket #54: the "All filters" editor, opened from the Results Panel's chips.
+function editableWith(criteria: Criteria, uncheckedRequests: string[]) {
+  const searched = inPanel([forSale]);
+  const chips = chipsFor(criteria, uncheckedRequests);
+  return { ...searched, result: { ...searched.result, criteria, uncheckedRequests, chips } };
+}
+const row = (name: string) => within(screen.getByRole("group", { name }));
+const setValue = (element: HTMLElement, value: string) => fireEvent.change(element, { target: { value } });
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+function openEditor(criteria = panelCriteria, uncheckedRequests = ["charming"]) {
+  const refinements: PanelRefinement[] = [];
+  render(
+    <HomeCards
+      {...editableWith(criteria, uncheckedRequests)}
+      onRefine={(refinement) => refinements.push(refinement)}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "All filters" }));
+  return refinements;
+}
+const austinForSale = { city: "Austin, TX", status: "forSale" } as const;
+
+test("All filters, the first chip, opens the editor over the panel, and Cancel closes it with nothing applied", () => {
+  const refinements = openEditor();
+
+  expect(within(screen.getByRole("list", { name: "Criteria" })).getAllByRole("listitem")[0]?.textContent).toBe(
+    "All filters",
+  );
+  expect(screen.getByRole("dialog", { name: "All filters" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(refinements).toEqual([]);
+});
+
+test.each([
+  ["3+ bd", "Beds"],
+  ["Under $600k", "Price"],
+  ["For sale", "Status"],
+  ["Can't check: charming", "Can't check"],
+])("tapping the %s chip opens the editor at its %s row", (label, name) => {
+  render(<HomeCards {...editable()} onRefine={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: label }));
+
+  expect(screen.getByRole("dialog", { name: "All filters" })).toBeTruthy();
+  expect(screen.getByRole("group", { name }).contains(document.activeElement)).toBe(true);
+});
+
+test("the editor adds a Criterion the search lacked, such as 2+ baths, and applies it as a refinement", () => {
+  const refinements = openEditor();
+
+  setValue(row("Baths").getByLabelText("Min"), "2");
+  apply();
+
+  expect(refinements).toEqual([
+    {
+      criteria: { ...panelCriteria, baths: { min: 2, priority: "must" } },
+      uncheckedRequests: ["charming"],
+      change: { added: ["2+ ba"], removed: [], changed: [] },
+    },
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the editor changes a Criterion's bounds and switches another between Must-have and Nice-to-have", () => {
+  const refinements = openEditor();
+
+  setValue(row("Price").getByLabelText("Max"), "540000");
+  setValue(row("Beds").getByLabelText("Priority"), "nice");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    ...austinForSale,
+    price: { max: 540000, priority: "must" },
+    beds: { min: 3, priority: "nice" },
+  });
+  expect(refinements[0]?.change).toEqual({
+    added: [],
+    removed: [],
+    changed: [
+      { from: "Under $600k", to: "Under $540k" },
+      { from: "3+ bd", to: "Nice: 3+ bd" },
+    ],
+  });
+});
+
+test("City and Status can be changed but not removed or made nice-to-haves, and Status is only for sale or for rent", () => {
+  openEditor();
+
+  const options = (name: string) =>
+    row(name)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+  expect(options("City")).toEqual(["Austin, TX", "San Francisco, CA"]);
+  expect(options("Status")).toEqual(["For sale", "For rent"]);
+  expect(row("City").queryByLabelText("Priority")).toBeNull();
+  expect(row("Status").queryByLabelText("Priority")).toBeNull();
+});
+
+test("switching the Status clears the price, since a sale total and a monthly rent are different units", () => {
+  const refinements = openEditor();
+
+  setValue(row("Status").getByRole("combobox"), "forRent");
+  expect((row("Price").getByLabelText("Max") as HTMLInputElement).value).toBe("");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    city: "Austin, TX",
+    status: "forRent",
+    beds: { min: 3, priority: "must" },
+  });
+});
+
+test.each([
+  ["5", { min: 3, max: 5, priority: "must", ideally: { min: 4, max: 4 } }],
+  ["3", { min: 3, max: 3, priority: "must" }],
+])("a Wish of 4 beds stays when beds become 3 to %s only if it still lies within them", (most, beds) => {
+  const criteria: Criteria = { ...austinForSale, beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } } };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("Beds").getByLabelText("Max"), most);
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({ ...austinForSale, beds });
+});
+
+test("a Wish goes when its need becomes a nice-to-have, since only a must-have takes one", () => {
+  const criteria: Criteria = { ...austinForSale, beds: { min: 3, priority: "must", ideally: { min: 4, max: 4 } } };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("Beds").getByLabelText("Priority"), "nice");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({ ...austinForSale, beds: { min: 3, priority: "nice" } });
+});
+
+test.each([
+  ["Beds", "Min", "4", "Max", "2"],
+  ["Baths", "Min", "1.25", "Max", ""],
+  ["Square feet", "Min", "0", "Max", ""],
+])("the editor never applies %s the schema rejects, and says what that row takes", (name, first, a, second, b) => {
+  const refinements = openEditor();
+
+  setValue(row(name).getByLabelText(first), a);
+  setValue(row(name).getByLabelText(second), b);
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(row(name).getByRole("alert").textContent).toMatch(/^Check /);
+  expect(screen.getByRole("dialog", { name: "All filters" })).toBeTruthy();
+});
+
+test("the editor removes an Unchecked Request, and has no way to add one", () => {
+  const refinements = openEditor();
+
+  expect(row("Can't check").queryByRole("textbox")).toBeNull();
+  fireEvent.click(row("Can't check").getByRole("button", { name: "Remove charming" }));
+  apply();
+
+  expect(refinements).toEqual([
+    {
+      criteria: panelCriteria,
+      uncheckedRequests: [],
+      change: { added: [], removed: ["Can't check: charming"], changed: [] },
+    },
+  ]);
+});
+
+test("the editor sets property types and ZIPs, each with its priority", () => {
+  const refinements = openEditor(panelCriteria, []);
+
+  fireEvent.click(row("Property types").getByLabelText("Townhouse"));
+  fireEvent.click(row("Property types").getByLabelText("Condo"));
+  setValue(row("ZIPs").getByLabelText("ZIP codes"), "78704, 78703");
+  setValue(row("ZIPs").getByLabelText("Priority"), "nice");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    ...panelCriteria,
+    propertyTypes: { types: ["condo", "townhouse"], priority: "must" },
+    zips: { codes: ["78704", "78703"], priority: "nice" },
+  });
+});
+
+test("applying the editor with nothing changed only closes it", () => {
+  const refinements = openEditor();
+
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Criteria the person sets run as set, even a rent of up to $600,000 (the owner's decision in #54)", () => {
+  const refinements = openEditor(panelCriteria, []);
+
+  setValue(row("Status").getByRole("combobox"), "forRent");
+  setValue(row("Price").getByLabelText("Max"), "600000");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    city: "Austin, TX",
+    status: "forRent",
+    price: { max: 600000, priority: "must" },
+    beds: { min: 3, priority: "must" },
+  });
+});

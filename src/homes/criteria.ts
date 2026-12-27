@@ -185,23 +185,40 @@ export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[
   ];
 }
 
-const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+/** How an Unchecked Request reads on its chip, such as "Can't check: charming". */
+export const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+
+/** How a property type reads on its own, such as "Single-family". */
+export const typeLabel = (type: PropertyType) => capitalized(typeNames[type]);
 
 /** A search as the Results Panel refines it and refine_search runs it: its Criteria and Unchecked Requests. */
 export type RefinedSearch = { criteria: Criteria; uncheckedRequests: string[] };
+
+/** What a chip shows: one part of the Criteria, or an Unchecked Request. */
+export type ChipSource = { field: keyof Criteria } | { request: string };
+
+/** The part of the search the chip with this label shows, or null for a label no chip has. */
+export function chipSource({ criteria, uncheckedRequests }: RefinedSearch, label: string): ChipSource | null {
+  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
+  if (request !== undefined) return { request };
+  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
+  return chip ? { field: chip.field } : null;
+}
 
 /**
  * The search without the chip with this label, as the chip's × removes it: null for City and Status, which every
  * search needs, and for a label no chip has.
  */
-export function withoutChip({ criteria, uncheckedRequests }: RefinedSearch, label: string): RefinedSearch | null {
-  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
-  if (request !== undefined)
-    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== request) };
-  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
-  if (!chip || chip.field === "city" || chip.field === "status") return null;
+export function withoutChip(search: RefinedSearch, label: string): RefinedSearch | null {
+  const source = chipSource(search, label);
+  const { criteria, uncheckedRequests } = search;
+  if (!source) return null;
+  if ("request" in source) {
+    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== source.request) };
+  }
+  if (source.field === "city" || source.field === "status") return null;
   const rest = { ...criteria };
-  delete rest[chip.field];
+  delete rest[source.field];
   return { criteria: rest, uncheckedRequests };
 }
 

@@ -428,3 +428,22 @@ test("when a Refinement fails, keyboard focus stays on the × that started it", 
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(document.activeElement).toBe(remove);
 });
+
+test("applying the All filters editor runs refine_search with the edited Criteria and tells the model the Change", async () => {
+  const cheaper: Criteria = { ...panelCriteria, price: { max: 540000 as Dollars, priority: "must" } };
+  const { host, refines, contexts, deliver } = fakeHost({
+    refined: async () => editableResult([home("9 New St")], cheaper),
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  fireEvent.click(screen.getByRole("button", { name: "Under $600k" }));
+  fireEvent.change(within(screen.getByRole("group", { name: "Price" })).getByLabelText("Max"), {
+    target: { value: "540000" },
+  });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  expect(refines).toEqual([{ criteria: cheaper, uncheckedRequests: [] }]);
+  expect(screen.getByText("9 New St")).toBeTruthy();
+  expect(contexts[0]).toContain("The person changed the search in the panel: Under $600k → Under $540k.");
+});

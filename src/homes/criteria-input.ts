@@ -1,0 +1,187 @@
+import { z } from "zod";
+import type { CoveredCity } from "./covered-cities.ts";
+import type { Bounds, Criteria, Priority, Range } from "./criteria.ts";
+import { type Dollars, propertyTypes, type SquareFeet } from "./home.ts";
+import { SALE_PRICE_FROM } from "./query-check.ts";
+
+// The trust boundary where a search's Criteria arrive, from ChatGPT (search_homes) or from the Results Panel
+// (refine_search, and the "All filters" editor, which checks its Criteria here before it sends them): one schema, so
+// the panel can never send Criteria the tools reject.
+
+const count = new Intl.NumberFormat("en-US");
+
+// How ChatGPT picks the one Status of a search (ADR 0005); the query check rejects a price that contradicts it.
+export const statusOrder =
+  "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' mean " +
+  "forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price " +
+  `($${count.format(SALE_PRICE_FROM)} or more is forSale, less is forRent), otherwise forSale.`;
+
+const dollars = z.number().int("criteria.price must be whole dollars").positive().max(100_000_000);
+
+// must: a Home has to meet it. nice: it only ranks the Homes that meet every must-have.
+const priority = z
+  .enum(["must", "nice"])
+  .describe(
+    "must when the person needs it; nice when they would like it, however they say so ('ideally', 'I'd love').",
+  );
+
+const IDEALLY =
+  "A wish within this must-have, in the same shape: '3+ beds, ideally 4' is beds { min: 3, priority: 'must', " +
+  "ideally: { min: 4, max: 4 } }.";
+
+// The two rules every wish follows, whatever its kind: only a must-have takes one, and it lies within that must-have.
+const mustOnly = ({ priority, ideally }: { priority: Priority; ideally?: unknown }) =>
+  ideally === undefined || priority === "must";
+const mustOnlyError = (name: string) => ({
+  message: `criteria.${name}.ideally needs priority must; a nice-to-have takes no wish`,
+});
+const withinError = (name: string) => ({ message: `criteria.${name}.ideally must lie within criteria.${name}` });
+
+export type Bound = { min?: number | undefined; max?: number | undefined };
+const ordered = ({ min, max }: Bound) => min === undefined || max === undefined || min <= max;
+// A bound the wish leaves open is its need's, since the need already filters on it: "1,500–2,500 sq ft, ideally
+// 2,000+" wishes for 2,000–2,500.
+export const insideRange = (need: Bound, wish: Bound) => {
+  const [min, max] = [wish.min ?? need.min, wish.max ?? need.max];
+  return (
+    (need.min === undefined || (min !== undefined && min >= need.min)) &&
+    (need.max === undefined || (max !== undefined && max <= need.max)) &&
+    ordered({ min, max })
+  );
+};
+export const insideList = (need: string[], wish: string[]) => wish.every((item) => need.includes(item));
+
+// A min-max pair, both optional, with min ≤ max, a priority and an optional wish: the shape of every range Criterion.
+function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least, most]: [string, string]) {
+  const pair = { min: bound.optional().describe(least), max: bound.optional().describe(most) };
+  return z
+    .object({
+      ...pair,
+      priority,
+      ideally: z
+        .object(pair)
+        .refine(ordered, { message: `criteria.${name}.ideally.min must be at most criteria.${name}.ideally.max` })
+        .optional()
+        .describe(IDEALLY),
+    })
+    .refine(ordered, { message: `criteria.${name}.min must be at most criteria.${name}.max` })
+    .refine(mustOnly, mustOnlyError(name))
+    .refine((range) => range.ideally === undefined || insideRange(range, range.ideally), withinError(name))
+    .optional();
+}
+
+const zipList = z
+  .array(z.string().regex(/^\d{5}$/, "each of criteria.zips must be 5 digits"))
+  .min(1)
+  .max(10, "criteria.zips takes at most 10 ZIPs");
+const typeList = z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length);
+
+// The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
+export const criteriaInput = z.object({
+  city: z
+    .string()
+    .max(100, "criteria.city must be at most 100 characters")
+    .optional()
+    .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+  zips: z
+    .object({ codes: zipList, priority, ideally: z.object({ codes: zipList }).optional().describe(IDEALLY) })
+    .refine(mustOnly, mustOnlyError("zips"))
+    .refine(({ codes, ideally }) => ideally === undefined || insideList(codes, ideally.codes), withinError("zips"))
+    .optional()
+    .describe(
+      "5-digit ZIP codes the person named, or that cover a neighborhood or area they named; as a must-have, a " +
+        "Home in any qualifies.",
+    ),
+  status: z.enum(["forSale", "forRent"], { error: statusOrder }).describe(statusOrder),
+  price: rangeInput("price", dollars, [
+    "The lowest price in dollars: a total for sale, or a rent per month.",
+    "The highest price in dollars: a total for sale, or a rent per month.",
+  ]),
+  beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), [
+    "The fewest bedrooms wanted.",
+    "The most bedrooms wanted; 0 is a studio.",
+  ]),
+  baths: rangeInput("baths", z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20), [
+    "The fewest bathrooms wanted.",
+    "The most bathrooms wanted.",
+  ]),
+  squareFeet: rangeInput("squareFeet", z.number().int("criteria.squareFeet must be whole").min(1).max(100_000), [
+    "The smallest size wanted, in square feet.",
+    "The largest size wanted, in square feet.",
+  ]),
+  propertyTypes: z
+    .object({ types: typeList, priority, ideally: z.object({ types: typeList }).optional().describe(IDEALLY) })
+    .refine(mustOnly, mustOnlyError("propertyTypes"))
+    .refine(
+      ({ types, ideally }) => ideally === undefined || insideList(types, ideally.types),
+      withinError("propertyTypes"),
+    )
+    .optional()
+    .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
+});
+
+export const uncheckedInput = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1, "each of uncheckedRequests must have text")
+      .max(60, "each of uncheckedRequests is at most 60 characters"),
+  )
+  .max(5, "uncheckedRequests takes at most 5")
+  .optional()
+  // Parsed once here, so no tool shows one request's chip twice.
+  .transform((requests) => [...new Set(requests ?? [])])
+  .describe("What the person asked for that no criterion can express, in their words, such as 'charming'.");
+
+// An empty range is no bound at all, and an absent bound leaves no key behind. A minimum of 0 holds for every Home with
+// the fact on record, so it filters on nothing; kept, it would only hide the Homes whose fact is unknown.
+function boundsOf<T extends number>(range: Bound | undefined): Bounds<T> | undefined {
+  const min = range?.min === 0 ? undefined : range?.min;
+  const max = range?.max;
+  if (min === undefined && max === undefined) return undefined;
+  return { ...(min === undefined ? {} : { min: min as T }), ...(max === undefined ? {} : { max: max as T }) };
+}
+
+// A range with its wish. A need with no bounds but a wish is the wish alone, as a nice-to-have ("ideally 4 beds").
+function rangeOf<T extends number>(
+  range: (Bound & { priority: Priority; ideally?: Bound | undefined }) | undefined,
+): Range<T> | undefined {
+  if (!range) return undefined;
+  const [need, wish] = [boundsOf<T>(range), boundsOf<T>(range.ideally)];
+  if (!need) return wish ? { ...wish, priority: "nice" } : undefined;
+  if (range.priority === "nice") return { ...need, priority: "nice" };
+  return { ...need, priority: "must", ...(wish ? { ideally: wish } : {}) };
+}
+
+const once = <V>(items: V[]) => [...new Set(items)];
+
+/** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
+export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
+  const { status, price, zips, beds, baths, squareFeet, propertyTypes } = input;
+  const zipCodes: Criteria["zips"] = zips && {
+    codes: once(zips.codes),
+    ...(zips.priority === "nice"
+      ? { priority: "nice" }
+      : { priority: "must", ...(zips.ideally ? { ideally: { codes: once(zips.ideally.codes) } } : {}) }),
+  };
+  const types: Criteria["propertyTypes"] = propertyTypes && {
+    types: once(propertyTypes.types),
+    ...(propertyTypes.priority === "nice"
+      ? { priority: "nice" }
+      : {
+          priority: "must",
+          ...(propertyTypes.ideally ? { ideally: { types: once(propertyTypes.ideally.types) } } : {}),
+        }),
+  };
+  const [bedRange, bathRange, sizeRange] = [rangeOf(beds), rangeOf(baths), rangeOf<SquareFeet>(squareFeet)];
+  const facts = {
+    ...(zipCodes ? { zips: zipCodes } : {}),
+    ...(bedRange ? { beds: bedRange } : {}),
+    ...(bathRange ? { baths: bathRange } : {}),
+    ...(sizeRange ? { squareFeet: sizeRange } : {}),
+    ...(types ? { propertyTypes: types } : {}),
+  };
+  const priced = rangeOf<Dollars>(price);
+  return { city, status, ...facts, ...(priced ? { price: priced } : {}) };
+}
