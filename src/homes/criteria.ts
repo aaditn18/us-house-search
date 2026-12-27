@@ -181,8 +181,28 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
 export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
   return [
     ...criteriaOf(criteria).map(({ label, priority, wish }) => ({ label: chipLabel(label, priority, wish), priority })),
-    ...uncheckedRequests.map((request) => ({ label: `Can't check: ${request}`, priority: "unchecked" as const })),
+    ...uncheckedRequests.map((request) => ({ label: uncheckedLabel(request), priority: "unchecked" as const })),
   ];
+}
+
+const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+
+/** A search as the Results Panel edits it and refine_search runs it: its Criteria and Unchecked Requests. */
+export type EditedSearch = { criteria: Criteria; uncheckedRequests: string[] };
+
+/**
+ * The search without the chip with this label, as the chip's × removes it: null for City and Status, which every
+ * search needs, and for a label no chip has.
+ */
+export function withoutChip(criteria: Criteria, uncheckedRequests: string[], label: string): EditedSearch | null {
+  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
+  if (request !== undefined)
+    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== request) };
+  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
+  if (!chip || chip.field === "city" || chip.field === "status") return null;
+  const rest = { ...criteria };
+  delete rest[chip.field];
+  return { criteria: rest, uncheckedRequests };
 }
 
 /**

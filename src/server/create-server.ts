@@ -39,7 +39,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
-import type { ChatIds, ChatMemory } from "./chat-memory.ts";
+import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
 
@@ -165,6 +165,18 @@ const criteriaInput = z.object({
     .optional()
     .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
 });
+
+const uncheckedInput = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1, "each of uncheckedRequests must have text")
+      .max(60, "each of uncheckedRequests is at most 60 characters"),
+  )
+  .max(5, "uncheckedRequests takes at most 5")
+  .optional()
+  .describe("What the person asked for that no criterion can express, in their words, such as 'charming'.");
 
 const kindFor: Record<Status, ListingKind> = { forSale: "sale", forRent: "rental" };
 
@@ -307,7 +319,7 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes call. */
+  /** Receives one entry per search_homes or refine_search call. */
   log: (entry: SearchLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
@@ -320,11 +332,11 @@ export type Outcome =
   "results" | "askedForCity" | "uncoveredCity" | "mismatch" | "notCached" | "unavailable" | "failed";
 
 /**
- * What each search_homes call logs, even when it fails: what happened, where the Homes came from, and counts. Never
+ * What each search_homes or refine_search call logs, even when it fails: what happened, where the Homes came from, and counts. Never
  * the request text, so no search is ever tied to a person.
  */
 export type SearchLog = {
-  event: "search_homes";
+  event: "search_homes" | "refine_search";
   outcome: Outcome;
   source: Source | null;
   /** The oldest served Snapshot's age, in whole days. */
@@ -361,6 +373,44 @@ export type SearchLog = {
 
 const isSnapshot = (found: Snapshot | NoSnapshot): found is Snapshot => !("missing" in found);
 
+type Entry = Omit<SearchLog, "durationMs">;
+type ResultParts = Omit<SearchResult, "query" | "uncheckedRequests" | "homes">;
+
+// The parts of a result that ran no search: a city still to name, or one with no Snapshot.
+const nothing = {
+  chips: [],
+  title: null,
+  note: null,
+  matches: 0,
+  similar: 0,
+  checked: 0,
+  sample: false,
+  staleDays: null,
+  change: null,
+  cheaperMax: {},
+  headline: null,
+  updatedDaysAgo: null,
+} satisfies Partial<ResultParts>;
+
+/** How a search's answer is sent, with the log entry filled to match. */
+function replyFor(
+  entry: Entry,
+  { query, uncheckedRequests }: { query: string; uncheckedRequests: string[] },
+  searched: Searched,
+) {
+  // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
+  return (outcome: Outcome, result: ResultParts, text = result.summary, homes: Home[] = []) => {
+    Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
+    const widget: WidgetHomes & Searched = { homes, ...searched };
+    return {
+      content: [{ type: "text" as const, text }],
+      // The model sees the first PLACES, as it did before the panel held more for "Show more".
+      structuredContent: { query, uncheckedRequests, ...result, homes: homes.slice(0, PLACES).map(toRef) },
+      _meta: widget,
+    };
+  };
+}
+
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
 export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
@@ -386,6 +436,112 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
     }),
   );
+
+  // Runs one search tool call and logs it once, even when it fails: what happened, never the request.
+  const logged = async <R>(
+    event: SearchLog["event"],
+    meta: Record<string, unknown> | undefined,
+    chat: Chat | null,
+    run: (entry: Entry) => Promise<R>,
+  ): Promise<R> => {
+    const started = performance.now();
+    const entry: Entry = {
+      event,
+      outcome: "failed",
+      source: null,
+      ageDays: null,
+      requestsUsed: null,
+      homes: 0,
+      matches: 0,
+      similar: 0,
+      ids: idsSent(meta),
+      metaKeys: Object.keys(meta ?? {}).sort(),
+      skipped: 0,
+      skippedFields: [],
+      ...(chat ? { chatKnown: chat.known } : {}),
+    };
+    try {
+      return await run(entry);
+    } finally {
+      const requestsUsed = await provider.requestsUsed().catch(() => null);
+      log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
+    }
+  };
+
+  // One search once its Criteria are settled, for search_homes after its query check and for refine_search: the
+  // change from the chat's last Criteria, matching over the city's Snapshot, the result, and the model's text.
+  const answer = async (
+    entry: Entry,
+    { query, criteria, uncheckedRequests }: { query: string; criteria: Criteria; uncheckedRequests: string[] },
+    chat: Chat | null,
+    searched: Searched,
+  ) => {
+    const reply = replyFor(entry, { query, uncheckedRequests }, searched);
+    const { city } = criteria;
+    const change = chat?.last ? changeBetween(chat.last, criteria) : null;
+    chat?.accept(criteria);
+    // Only the Snapshot the Status needs, so a search for sale never spends a request on rentals.
+    const found = await provider.snapshot(city, kindFor[criteria.status]);
+    if (found.error) entry.errors = [found.error];
+    if (!isSnapshot(found)) {
+      const unavailable = found.missing === "unavailable";
+      const summary = unavailable
+        ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
+        : `${city} isn't cached yet, so there are no Homes to show.`;
+      // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
+      const chips = chipsFor(criteria, uncheckedRequests);
+      const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
+      return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
+    }
+
+    const { listings, ageDays, source } = found;
+    const parsed = homesFromRentCast({ forSale: [], forRent: [], [criteria.status]: listings });
+    Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
+    // A refresh may have dropped Homes, so their saved maps go too. A failed cleanup only leaves files behind, so it
+    // never fails the search.
+    if (source === "live") {
+      await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+    }
+    const { matches, similar } = matchHomes(parsed.homes, criteria);
+    // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
+    const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
+      ...home,
+      mapUrl: maps?.urlFor(home.id) ?? null,
+    }));
+    const staleDays = source === "stale" ? ageDays : null;
+    const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };
+    // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
+    const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;
+    const counts = { matches: matches.length, similar: similar.length };
+    const summary = countLine(city, place, counts, coverage, staleDays);
+    const result = {
+      city,
+      criteria,
+      chips: chipsFor(criteria, uncheckedRequests),
+      title: titleFor(criteria),
+      summary,
+      note: coverageNote(city, coverage, staleDays),
+      ...counts,
+      checked: coverage.checked,
+      sample: !coverage.complete,
+      staleDays,
+      change,
+      // From the Homes the model sees, so "cheaper" reads the same price as before.
+      cheaperMax: cheaperMax(sent.slice(0, PLACES)),
+      headline: headlineFor(parsed.homes, criteria, matches),
+      // Data a day old or more says so below the cards, unless the stale notice already gives its age.
+      updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
+    };
+    const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
+    const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
+    const headline = ` Headline: ${result.headline.fact}`;
+    const text = [
+      // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
+      `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
+      replyRule(result.headline),
+    ].join(" ");
+    return reply("results", result, text, sent);
+  };
 
   registerAppTool(
     server,
@@ -440,82 +596,26 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           .max(500, "query must be 1 to 500 characters")
           .describe("The person's latest message, word for word, such as '3 bed in Austin under $600k'."),
         criteria: criteriaInput,
-        uncheckedRequests: z
-          .array(
-            z
-              .string()
-              .trim()
-              .min(1, "each of uncheckedRequests must have text")
-              .max(60, "each of uncheckedRequests is at most 60 characters"),
-          )
-          .max(5, "uncheckedRequests takes at most 5")
-          .optional()
-          .describe("What the person asked for that no criterion can express, in their words, such as 'charming'."),
+        uncheckedRequests: uncheckedInput,
         mismatchReason: z
           .enum(mismatchReasons)
           .optional()
           .describe("Only when resending criteria the tool said disagree with a number the person stated, on purpose."),
       }),
     },
-    async (args, ctx) => {
-      const started = performance.now();
+    (args, ctx) => {
       // On every answer, so a widget ChatGPT restarts with this answer later can tell it isn't new (ADR 0004).
       const searched: Searched = { searchedAt: Date.now() };
       // Opened for every answer, even one that only asks for a city, since any answer can hold the side panel: the
       // chat remembers its newest, which is_newest_search compares a widget's answer with.
       const chat = memory.chat(idsOf(ctx.mcpReq._meta));
       chat?.answered(searched.searchedAt);
-      const entry: Omit<SearchLog, "durationMs"> = {
-        event: "search_homes",
-        outcome: "failed",
-        source: null,
-        ageDays: null,
-        requestsUsed: null,
-        homes: 0,
-        matches: 0,
-        similar: 0,
-        ids: idsSent(ctx.mcpReq._meta),
-        metaKeys: Object.keys(ctx.mcpReq._meta ?? {}).sort(),
-        skipped: 0,
-        skippedFields: [],
-        ...(chat ? { chatKnown: chat.known } : {}),
-      };
-      try {
+      return logged("search_homes", ctx.mcpReq._meta, chat, async (entry) => {
         const { query } = args;
         const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
         // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
         const named = args.criteria.city || null;
         const city = (named && coveredCityIn(named)) ?? coveredCityIn(query);
-        // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
-        const reply = (
-          outcome: Outcome,
-          result: Omit<SearchResult, "query" | "uncheckedRequests" | "homes">,
-          text = result.summary,
-          homes: Home[] = [],
-        ) => {
-          Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-          const widget: WidgetHomes & Searched = { homes, ...searched };
-          return {
-            content: [{ type: "text" as const, text }],
-            // The model sees the first PLACES, as it did before the panel held more for "Show more".
-            structuredContent: { query, uncheckedRequests, ...result, homes: homes.slice(0, PLACES).map(toRef) },
-            _meta: widget,
-          };
-        };
-        const nothing = {
-          chips: [],
-          title: null,
-          note: null,
-          matches: 0,
-          similar: 0,
-          checked: 0,
-          sample: false,
-          staleDays: null,
-          change: null,
-          cheaperMax: {},
-          headline: null,
-          updatedDaysAgo: null,
-        };
 
         if (named && !city) {
           entry.outcome = "uncoveredCity";
@@ -524,6 +624,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         }
         if (!city) {
           const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
+          const reply = replyFor(entry, { query, uncheckedRequests }, searched);
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
         const criteria = toCriteria(city, args.criteria);
@@ -558,77 +659,40 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const text = `${message} ${fix}`;
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
-        const change = chat?.last ? changeBetween(chat.last, criteria) : null;
-        chat?.accept(criteria);
-        // Only the Snapshot the Status needs, so a search for sale never spends a request on rentals.
-        const found = await provider.snapshot(city, kindFor[criteria.status]);
-        if (found.error) entry.errors = [found.error];
-        if (!isSnapshot(found)) {
-          const unavailable = found.missing === "unavailable";
-          const summary = unavailable
-            ? `${city} is unavailable right now: live data can't be fetched, so there are no Homes to show.`
-            : `${city} isn't cached yet, so there are no Homes to show.`;
-          // The Criteria still show as chips, so the Results Panel can be refined from there (spec #49).
-          const chips = chipsFor(criteria, uncheckedRequests);
-          const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
-          return reply(unavailable ? "unavailable" : "notCached", result, `${summary}${changeWords(change)}`);
-        }
+        return answer(entry, { query, criteria, uncheckedRequests }, chat, searched);
+      });
+    },
+  );
 
-        const { listings, ageDays, source } = found;
-        const parsed = homesFromRentCast({ forSale: [], forRent: [], [criteria.status]: listings });
-        Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
-        // A refresh may have dropped Homes, so their saved maps go too. A failed cleanup only leaves files behind, so
-        // it never fails the search.
-        if (source === "live") {
-          await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+  // The Results Panel's chip edits (spec #49): the full Criteria the panel now shows, with no typed words, so it skips
+  // the query check, which compares numbers in typed words. Only the widget calls it, never the model.
+  registerAppTool(
+    server,
+    "refine_search",
+    {
+      title: "Refine the search",
+      description:
+        "Only for the US House Search widget: runs the Results Panel's edited Criteria as search_homes does.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({ criteria: criteriaInput, uncheckedRequests: uncheckedInput }),
+    },
+    (args, ctx) => {
+      // Not the chat's newest answer: the widget that holds the side panel renders it, and keeps the panel.
+      const searched: Searched = { searchedAt: Date.now() };
+      const chat = memory.chat(idsOf(ctx.mcpReq._meta));
+      return logged("refine_search", ctx.mcpReq._meta, chat, async (entry) => {
+        const city = coveredCityIn(args.criteria.city ?? "");
+        if (!city) {
+          entry.outcome = "uncoveredCity";
+          const text = `criteria.city must be ${cityNames.join(" or ")}.`;
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
-        const { matches, similar } = matchHomes(parsed.homes, criteria);
-        // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
-        const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
-          ...home,
-          mapUrl: maps?.urlFor(home.id) ?? null,
-        }));
-        const staleDays = source === "stale" ? ageDays : null;
-        const coverage = {
-          checked: parsed.homes.length,
-          listings: found.total,
-          complete: found.complete,
-        };
-        // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
-        const place = criteria.zips?.priority === "must" ? orList(criteria.zips.codes) : city;
-        const counts = { matches: matches.length, similar: similar.length };
-        const summary = countLine(city, place, counts, coverage, staleDays);
-        const result = {
-          city,
-          criteria,
-          chips: chipsFor(criteria, uncheckedRequests),
-          title: titleFor(criteria),
-          summary,
-          note: coverageNote(city, coverage, staleDays),
-          ...counts,
-          checked: coverage.checked,
-          sample: !coverage.complete,
-          staleDays,
-          change,
-          // From the Homes the model sees, so "cheaper" reads the same price as before.
-          cheaperMax: cheaperMax(sent.slice(0, PLACES)),
-          headline: headlineFor(parsed.homes, criteria, matches),
-          // Data a day old or more says so below the cards, unless the stale notice already gives its age.
-          updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
-        };
-        const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
-        const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
-        const headline = ` Headline: ${result.headline.fact}`;
-        const text = [
-          // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
-          `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
-          replyRule(result.headline),
-        ].join(" ");
-        return reply("results", result, text, sent);
-      } finally {
-        const requestsUsed = await provider.requestsUsed().catch(() => null);
-        log({ ...entry, requestsUsed, durationMs: Math.round(performance.now() - started) });
-      }
+        const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
+        // A panel edit has no typed words: the widget keeps the search's own in its search bar.
+        const search = { query: "", criteria: toCriteria(city, args.criteria), uncheckedRequests };
+        return answer(entry, search, chat, searched);
+      });
     },
   );
 

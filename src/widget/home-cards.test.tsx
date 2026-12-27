@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import type { Chip } from "../homes/criteria.ts";
+import { type Chip, type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
-import { HomeCards, type Layout } from "./home-cards.tsx";
+import { HomeCards, type Layout, type PanelEdit } from "./home-cards.tsx";
 
 afterEach(cleanup);
 
@@ -427,4 +427,72 @@ test("after Show more, keyboard focus moves to the first card it added, even whe
   // The button is gone, since all 15 show; focus is on card 11 rather than lost to the page.
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("11 Copy St, Austin, TX 78723").closest("li"));
+});
+
+// A panel search with real Criteria and an Unchecked Request, its chips as the server builds them (ticket #52).
+const panelCriteria: Criteria = {
+  city: "Austin, TX",
+  status: "forSale",
+  price: { max: 600000 as Dollars, priority: "must" },
+  beds: { min: 3, priority: "must" },
+};
+function editable() {
+  const searched = inPanel([forSale]);
+  const chips = chipsFor(panelCriteria, ["charming"]);
+  return {
+    ...searched,
+    result: { ...searched.result, criteria: panelCriteria, uncheckedRequests: ["charming"], chips },
+  };
+}
+const removeButtons = () =>
+  screen.queryAllByRole("button", { name: /^Remove / }).map((button) => button.getAttribute("aria-label"));
+
+test("in the Results Panel every chip but City and Status has a ×, a Can't check chip too", () => {
+  render(<HomeCards {...editable()} onEdit={() => {}} />);
+
+  expect(removeButtons()).toEqual(["Remove Under $600k", "Remove 3+ bd", "Remove Can't check: charming"]);
+});
+
+test.each([
+  [
+    "3+ bd",
+    {
+      criteria: { city: "Austin, TX", status: "forSale", price: { max: 600000, priority: "must" } },
+      uncheckedRequests: ["charming"],
+    },
+  ],
+  ["Can't check: charming", { criteria: panelCriteria, uncheckedRequests: [] }],
+])("pressing the × on %s edits the search without that chip", (label, search) => {
+  const edits: PanelEdit[] = [];
+  render(<HomeCards {...editable()} onEdit={(edit) => edits.push(edit)} />);
+
+  fireEvent.click(screen.getByRole("button", { name: `Remove ${label}` }));
+
+  expect(edits).toEqual([{ ...search, change: [`removed ${label}`] }]);
+});
+
+test("a carousel in the chat shows its chips with no ×: only the Results Panel edits a search", () => {
+  render(<HomeCards {...editable()} layout="carousel" onEdit={() => {}} />);
+
+  expect(screen.getAllByRole("listitem", { name: /must-have|not applied/ })).toHaveLength(5);
+  expect(removeButtons()).toEqual([]);
+});
+
+test("while an edit runs, the grid dims under Updating… and the chips take no second edit", () => {
+  const edits: PanelEdit[] = [];
+  render(<HomeCards {...editable()} onEdit={(edit) => edits.push(edit)} editing="updating" />);
+
+  expect(screen.getByRole("status").textContent).toBe("Updating…");
+  expect(screen.getByRole("list", { name: "Homes" }).getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
+  expect(edits).toEqual([]);
+});
+
+test("after an edit fails, the panel keeps its chips and Homes and says to try again", () => {
+  render(<HomeCards {...editable()} onEdit={() => {}} editing="failed" />);
+
+  expect(screen.getByRole("alert").textContent).toBe("Couldn't update the search. Try again.");
+  expect(removeButtons()).toEqual(["Remove Under $600k", "Remove 3+ bd", "Remove Can't check: charming"]);
+  expect(screen.getByText("4217 Berkman Dr, Austin, TX 78723")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });

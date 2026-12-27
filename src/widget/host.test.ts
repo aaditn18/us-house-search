@@ -15,6 +15,8 @@ function fakeBridge(context: McpUiHostContext = {}) {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getHostContext: () => context,
     requestDisplayMode: async ({ mode }: { mode: string }) => ({ mode }),
+    // As the bridge documents, a message ChatGPT rejects comes back with isError rather than throwing.
+    sendMessage: async () => ({ isError: true }),
   };
   const emit = (event: string, params: Record<string, unknown> = {}) => {
     for (const handler of handlers.get(event) ?? []) handler(params);
@@ -66,4 +68,13 @@ test("the mode ChatGPT grants wins over the mode in the context it sent at conne
   await host.requestFullscreen();
 
   expect(host.displayMode()).toEqual({ mode: "fullscreen", offered: ["inline", "fullscreen"] });
+});
+
+test("a chat message ChatGPT rejects fails, so the widget never takes it as sent", async () => {
+  const { app } = fakeBridge();
+  const host = hostFrom(app);
+
+  await expect(host.sendMessage("I changed the search in the panel: removed 3+ bd.")).rejects.toThrow(
+    "ChatGPT refused the chat message.",
+  );
 });
