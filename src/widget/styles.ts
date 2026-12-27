@@ -103,6 +103,8 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 }
 .editor .actions .apply { border-color: var(--accent); background: var(--accent); color: #fff; }
 .editor :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A new search's one line in the chat while it takes the side panel, quiet so nothing flashes. */
+.opening { margin: 4px 0; font-size: 14px; color: var(--muted); }
 .updating, .failed { margin: 0 0 12px; font-size: 14px; }
 .updating { color: var(--muted); }
 .failed { color: light-dark(#a1281f, #ff8a80); }

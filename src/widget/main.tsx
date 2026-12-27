@@ -3,7 +3,10 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type Host, hostFrom } from "./host.ts";
 import { css } from "./styles.ts";
-import { Widget } from "./widget.tsx";
+import { type TimingMark, Widget } from "./widget.tsx";
+
+// Each step of taking the side panel, for a hand check with the browser console open (ticket #65).
+const logTiming = (mark: TimingMark) => console.info("us-house-search timing", JSON.stringify(mark));
 
 /** Connects to ChatGPT through the MCP Apps bridge (ADR 0001) and hands the widget its Host. */
 function Main() {
@@ -24,7 +27,7 @@ function Main() {
       {error ? (
         <p>Could not connect to ChatGPT: {error.message}</p>
       ) : host && app ? (
-        <Widget host={host} />
+        <Widget host={host} logTiming={logTiming} />
       ) : (
         <p>Searching homes…</p>
       )}

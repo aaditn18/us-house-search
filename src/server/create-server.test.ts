@@ -1749,7 +1749,12 @@ test.each([
 
   const homes = (result._meta as { homes: { id: string; mapUrl: string | null }[] }).homes;
   expect(homes).toHaveLength(8);
-  expect(homes[0]?.mapUrl).toBe(mapped ? "https://homes.example.dev/map/3109-Govalle-Ave%2C-Austin%2C-TX-78702" : null);
+  // The version after ? changes with the map's image request, so the browser never keeps a stale map (ticket #65).
+  if (mapped) {
+    expect(homes[0]?.mapUrl).toMatch(
+      /^https:\/\/homes\.example\.dev\/map\/3109-Govalle-Ave%2C-Austin%2C-TX-78702\?v=[0-9a-f]{12}$/,
+    );
+  } else expect(homes[0]?.mapUrl).toBeNull();
   expect(homes.every((home) => (home.mapUrl === null) === !mapped)).toBe(true);
 });
 

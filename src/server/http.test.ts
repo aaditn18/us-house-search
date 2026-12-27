@@ -142,14 +142,49 @@ test("a cached Home's map is fetched once from Geoapify, centered on the Home, a
   expect(`${sent.origin}${sent.pathname}`).toBe("https://maps.geoapify.com/v1/staticmap");
   expect(Object.fromEntries(sent.searchParams)).toEqual({
     style: "osm-bright",
-    width: "600",
-    height: "300",
+    // The most a Home Card's map shows, at twice its size for sharp screens: the owner's decision in ticket #65.
+    width: "300",
+    height: "220",
     scaleFactor: "2",
     center: `lonlat:${berkman?.longitude},${berkman?.latitude}`,
     zoom: "15",
     format: "jpeg",
     apiKey: geoapifyKey,
   });
+});
+
+test("a served map tells the browser to keep it, so a refined search repaints its repeated Homes at once", async () => {
+  const { base } = await startWithMaps();
+  const url = new URL((await mapUrls(base)).get(berkman?.id ?? "") ?? "");
+
+  const response = await fetch(`${base}${url.pathname}${url.search}`);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+});
+
+test.each([
+  ["an old version, from a widget restarted after its Home moved", "?v=000000000000"],
+  ["no version", ""],
+])("a map URL with %s still gets the Home's map, but the browser doesn't keep it", async (_, search) => {
+  const { base } = await startWithMaps();
+
+  const response = await fetch(`${base}${berkmanMap}${search}`);
+
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+});
+
+test.each([
+  ["a Geoapify failure", { geoapify: fakeGeoapify({ status: 401 }) }, berkmanMap],
+  ["an unknown Home", {}, `/map/${encodeURIComponent("1-Nowhere-St,-Austin,-TX-78701")}`],
+])("%s is never kept by the browser, so the next card asks again", async (_, options, path) => {
+  const { base } = await startWithMaps(options);
+
+  const response = await fetch(`${base}${path}`);
+
+  expect(response.ok).toBe(false);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
 
 test("a Home that isn't in any cached Snapshot gets a 404 and costs no map", async () => {
@@ -220,6 +255,37 @@ async function searchAustin(base: string) {
   });
   await client.close();
 }
+
+// The map URL search_homes gives the widget for each Home, by its id.
+async function mapUrls(base: string): Promise<Map<string, string>> {
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+  await client.close();
+  const homes = (result._meta as { homes: { id: string; mapUrl: string }[] }).homes;
+  return new Map(homes.map(({ id, mapUrl }) => [id, mapUrl]));
+}
+
+test("a Home's map URL serves its map, and only a Home that moves gets a new one, so no kept map is stale", async () => {
+  const before = await startWithMaps();
+  const moved = listings.forSale.map((listing, index) =>
+    index === 0 ? { ...(listing as object), latitude: 30.31, longitude: -97.7 } : listing,
+  );
+  // Past the Snapshot's 14 days, so the search refreshes Austin with Berkman at its new spot.
+  const after = await startWithMaps({ day: 15, rentCast: fakeRentCast({ sale: { body: moved } }) });
+
+  const [was, now] = [await mapUrls(before.base), await mapUrls(after.base)];
+
+  const id = berkman?.id ?? "";
+  expect(now.get(id)).not.toBe(was.get(id));
+  for (const [other, url] of now) if (other !== id) expect(url).toBe(was.get(other));
+  const served = new URL(now.get(id) ?? "");
+  const response = await fetch(`${after.base}${served.pathname}${served.search}`);
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+});
 
 test("a refresh that drops a Home deletes its map even when the other kind's refresh fails", async () => {
   const rentCast = fakeRentCast({ sale: { body: listings.forSale.slice(1) }, rental: { body: [], status: 500 } });
