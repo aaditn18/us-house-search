@@ -49,7 +49,7 @@ These are listed here so they are not forgotten; each is settled in that feature
 
 | Feature | Decision |
 |---|---|
-| 6 | How the arguments and Chips name several places at once; the default distance for "near a gym"; when each city's places are fetched; where travel times and addresses may be kept; whether transit is in scope, since OpenRouteService has none. The provider is settled: OpenRouteService |
+| 6 | How the arguments and Chips name several places at once; the default distance for "near a gym"; whether laundry and parks are fetched ahead too, and how often every place list is refreshed; where travel times and addresses may be kept; whether transit is in scope, since OpenRouteService has none. The provider is settled: OpenRouteService |
 | 10 | School ratings source, since free ratings data is scarce |
 
 ## Brief for feature 2, open one Home (next)
@@ -85,6 +85,8 @@ and `CLAUDE.md`.
 - **Already known (the spike's live test, 2026-12-27).** OpenRouteService timed 500 Homes to 7 places in one request
   in half a second, of 500 requests a day. Geoapify found an address with full confidence, and 129 gyms across Austin in
   5.4 seconds, too slow to fetch during a search. `rangeCriterion` already handles any number, so minutes and miles fit.
+- **Decided by the user on 2026-12-27.** Each covered city's grocery stores, gyms and schools are fetched in the
+  background when the server starts, and cached, so no search waits for them.
 - **Largest change.** Chips, **Changes** and chip removal pair by field name, one per kind; several places each need
   their own identity.
 - **Follow-ups this feature absorbs.** Row 34, and the "within X mi of an address" part of row 26. Row 18 (phrases such

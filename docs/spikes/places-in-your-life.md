@@ -119,7 +119,12 @@ The owner ran four requests, against the 500 cached Austin Homes for sale. The a
   6.9 mi away but only 16 min.
 - **Not checked:** the minutes against another maps app, and whether 129 gyms is all of them. The data is
   OpenStreetMap's, so some are probably missing, and a Home may have a closer gym than its card says.
-- **Gyms are too slow to fetch during a search** (5.4 s), so each city's places should be fetched ahead, as Snapshots are.
+- **Gyms are too slow to fetch during a search** (5.4 s). So the owner decided that each covered city's grocery stores,
+  gyms and schools are fetched in the background when the server starts:
+  - The server answers searches meanwhile; a place kind not loaded yet reads "unknown" on the cards.
+  - A list already cached is not fetched again, so a restart costs nothing. Two cities and three kinds are 6 lists, each
+    1 request per 500 places.
+  - Laundry and parks could be fetched the same way for 4 more lists; the design interview decides.
 - **Cache folder:** `prune()` in `src/maps/geoapify-maps.ts` deletes every JSON file directly in `.cache/api/geoapify/`
   that isn't a current Home's map. Saved places must live elsewhere; the test used `geoapify/places/`.
 
