@@ -82,6 +82,9 @@ export function Widget({ host }: { host: Host }) {
   const [view, setView] = useState<View>({ kind: "searching" });
   const [mode, setMode] = useState(() => host.displayMode().mode);
   const [refining, setRefining] = useState<"updating" | "failed" | null>(null);
+  // What the person typed in the search bar and hasn't sent, which a Refinement's new Results Panel keeps; null shows
+  // the search's own words, as every arriving result does.
+  const [draft, setDraft] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = [
@@ -90,6 +93,7 @@ export function Widget({ host }: { host: Host }) {
         const { _meta } = delivered;
         const answer = answerOf(delivered);
         setRefining(null);
+        setDraft(null);
         if (!answer) setView({ kind: "failed" });
         else
           setView((last) => ({ kind: "results", ...answer, arrival: last.kind === "results" ? last.arrival + 1 : 0 }));
@@ -147,6 +151,8 @@ export function Widget({ host }: { host: Host }) {
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
         onSearch={host.sendMessage}
+        draft={draft}
+        onDraft={setDraft}
         refining={refining}
         focusChips={view.refined ?? false}
       />

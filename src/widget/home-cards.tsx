@@ -67,6 +67,8 @@ export function HomeCards({
   layout,
   onRefine,
   onSearch,
+  draft = null,
+  onDraft,
   refining = null,
   focusChips = false,
 }: {
@@ -75,6 +77,9 @@ export function HomeCards({
   layout: Layout;
   /** Sends the search bar's text to ChatGPT as the person's own message, so ChatGPT stays the one parser (ADR 0003). */
   onSearch?: (text: string) => Promise<void>;
+  /** Text typed in the search bar and not sent, shown in place of the search's own words; null for those. */
+  draft?: string | null;
+  onDraft?: (text: string) => void;
   /** Runs a refinement of the Results Panel's search; without it, or in the carousel, the chips only show the search. */
   onRefine?: (refinement: PanelRefinement) => void;
   /** Where the last refinement stands: running, failed with the previous search still shown, or neither. */
@@ -87,6 +92,9 @@ export function HomeCards({
   const [shown, setShown] = useState(PAGE);
   // Whether ChatGPT refused the search bar's last message; nothing resends it by itself.
   const [searchFailed, setSearchFailed] = useState(false);
+  // One message at a time, so a double press never sends the search twice; a ref, since both presses can come before
+  // a render.
+  const sending = useRef(false);
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
   // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
   const gridRef = useRef<HTMLUListElement>(null);
@@ -251,15 +259,26 @@ export function HomeCards({
           onSubmit={(event) => {
             event.preventDefault();
             const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
-            if (!text || !onSearch) return;
+            if (!text || !onSearch || sending.current) return;
+            sending.current = true;
             setSearchFailed(false);
-            onSearch(text).catch((error: unknown) => {
-              console.error("Sending the search bar's text to the chat failed:", error);
-              setSearchFailed(true);
-            });
+            onSearch(text)
+              .catch((error: unknown) => {
+                console.error("Sending the search bar's text to the chat failed:", error);
+                setSearchFailed(true);
+              })
+              .finally(() => {
+                sending.current = false;
+              });
           }}
         >
-          <input type="search" name="query" aria-label="Search homes" defaultValue={result.query} />
+          <input
+            type="search"
+            name="query"
+            aria-label="Search homes"
+            defaultValue={draft ?? result.query}
+            onChange={(event) => onDraft?.(event.currentTarget.value)}
+          />
           <button type="submit">Search</button>
         </form>
         {searchFailed && (

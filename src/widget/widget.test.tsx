@@ -15,7 +15,7 @@ afterEach(cleanup);
  * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
  * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
- * when `contextFails` and the message when `messageFails`, as the bridge does by throwing.
+ * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -23,14 +23,14 @@ function fakeHost({
   serverDown = false,
   refined = async () => ({ isError: true }),
   contextFails = false,
-  messageFails = false,
+  refusedMessages = 0,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
   serverDown?: boolean;
   refined?: (args: Record<string, unknown>) => Promise<ToolResult>;
   contextFails?: boolean;
-  messageFails?: boolean;
+  refusedMessages?: number;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -43,6 +43,7 @@ function fakeHost({
   const refines: Record<string, unknown>[] = [];
   const contexts: string[] = [];
   const messages: string[] = [];
+  let refusals = 0;
   const subscribe = <T,>(all: Set<T>, listener: T) => {
     all.add(listener);
     return () => {
@@ -83,7 +84,10 @@ function fakeHost({
       contexts.push(text);
     },
     sendMessage: async (text) => {
-      if (messageFails) throw new Error("ChatGPT refused the chat message.");
+      if (refusals < refusedMessages) {
+        refusals += 1;
+        throw new Error("ChatGPT refused the chat message.");
+      }
       messages.push(text);
     },
   };
@@ -461,8 +465,8 @@ test.each([
   expect(messages).toEqual([]);
 });
 
-test("when ChatGPT refuses the search bar's message, the panel says so and keeps the text to try again", async () => {
-  const { host, deliver } = fakeHost({ messageFails: true });
+test("when ChatGPT refuses the search bar's message, the panel says so, keeps the text, and a retry clears it", async () => {
+  const { host, messages, deliver } = fakeHost({ refusedMessages: 1 });
   render(<Widget host={host} />);
   await deliver(searchResult([home("4217 Berkman Dr")]));
 
@@ -471,6 +475,24 @@ test("when ChatGPT refuses the search bar's message, the panel says so and keeps
 
   expect(screen.getByRole("alert").textContent).toBe("Couldn't send your search. Try again.");
   expect((searchBar() as HTMLInputElement).value).toBe("3 bed in Austin under $500k");
+  await search();
+
+  expect(messages).toEqual(["3 bed in Austin under $500k"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("pressing Search twice before ChatGPT takes the message sends it once", async () => {
+  const { host, messages, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+  const button = screen.getByRole("button", { name: "Search" });
+
+  await act(async () => {
+    fireEvent.click(button);
+    fireEvent.click(button);
+  });
+
+  expect(messages).toEqual(["3 bed in Austin"]);
 });
 
 test("after a chip edit, the search bar keeps the person's own words, since refine_search has none", async () => {
@@ -488,6 +510,30 @@ test("after a chip edit, the search bar keeps the person's own words, since refi
 
   expect(screen.getByText("9 New St")).toBeTruthy();
   expect((searchBar() as HTMLInputElement).value).toBe("3 bed in Austin");
+});
+
+test("words typed in the search bar but not sent stay through a chip edit", async () => {
+  const { host, deliver } = fakeHost({ refined: async () => editableResult([home("9 New St")], withoutBeds) });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  fireEvent.change(searchBar(), { target: { value: "3 bed in Austin with a pool" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(screen.getByText("9 New St")).toBeTruthy();
+  expect((searchBar() as HTMLInputElement).value).toBe("3 bed in Austin with a pool");
+});
+
+test("a new search result puts its own words in the search bar, over any typed there", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+  fireEvent.change(searchBar(), { target: { value: "3 bed in Austin with a pool" } });
+
+  const next = searchResult([home("9 New St")]);
+  await deliver({ ...next, structuredContent: { ...(next.structuredContent as object), query: "2 bed in Austin" } });
+
+  expect((searchBar() as HTMLInputElement).value).toBe("2 bed in Austin");
 });
 
 test("applying the All filters editor runs refine_search with the edited Criteria and tells the model the Change", async () => {
