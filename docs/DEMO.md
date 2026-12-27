@@ -43,8 +43,9 @@ Run parts 1 to 3 in one new chat, since each builds on the last, and part 4 in a
 
 - Click "Under $600k" and lower it to $500k in All filters, then Apply. The cards update, and ChatGPT's next reply
   knows what changed by hand.
-- Press Show more: the panel swaps in the next 10 Homes, and the count reads "Showing 11 to 20 of N matches". Past
-  the 50th, the next 50 load from the city's whole cache, and the map follows each page ("51–60 of N").
+- Press Next page: the panel swaps in the next 10 Homes, and the count reads "Showing 11 to 20 of N matches";
+  Previous page goes back. Past the 50th, the next 50 load from the city's whole cache, and the map follows each page
+  ("51–60 of N").
 - ChatGPT shows the Results Map after each search with Homes: the same Homes as pins. Click a pin, then open the Quick Look for its facts
   and listing history.
 

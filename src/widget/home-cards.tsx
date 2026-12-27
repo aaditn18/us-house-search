@@ -40,7 +40,7 @@ export function ResultsPanel({ children }: { children: ReactNode }) {
   );
 }
 
-// The panel shows the first PLACES, the Homes the model can name, and each "Show more" adds as many; the carousel
+// The panel shows the first PLACES, the Homes the model can name, and each "Next page" as many more; the carousel
 // shows only those first ones.
 const PAGE = PLACES;
 
@@ -112,7 +112,7 @@ export function HomeCards({
   /** Loads the search's next Matches into homes, answering whether they came. */
   loadMore?: () => Promise<boolean>;
 }) {
-  // Shows one page of PAGE Homes at a time, and "Show more" swaps in the next. It needs no server call until the
+  // Shows one page of PAGE Homes at a time, and "Next page" swaps in the next. It needs no server call until the
   // Homes the result holds run out; then it loads the search's next Matches. A new result is a new HomeCards (the
   // Widget keys it), so it starts again at the first page.
   const [page, setPage] = useState(0);
@@ -124,12 +124,18 @@ export function HomeCards({
   const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
   const visible = homes.slice(start, start + PAGE);
   const more = start + PAGE < homes.length;
-  // After "Show more", keyboard focus moves to the page's first card, which also brings it into view, so it is never
-  // lost when the button goes.
+  // After "Next page" or "Previous page", keyboard focus moves to the page's first card, which also brings it into
+  // view, so it is never lost when a button goes. Not on the first render, which turns no page.
   const gridRef = useRef<HTMLUListElement>(null);
+  const turned = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs once per page turned, so the page is what it follows.
   useEffect(() => {
-    if (page > 0) (gridRef.current?.children[0] as HTMLElement | undefined)?.focus();
+    if (turned.current) (gridRef.current?.children[0] as HTMLElement | undefined)?.focus();
   }, [page]);
+  const turnTo = (next: number) => {
+    turned.current = true;
+    setPage(next);
+  };
   // The latest listener, so a new one never reports the same page again.
   const showPage = useRef(onShowPage);
   showPage.current = onShowPage;
@@ -385,14 +391,14 @@ export function HomeCards({
   const canLoad =
     search !== null && loadMore !== undefined && result.matches > homes.filter(({ similar }) => !similar).length;
   const showMore = async () => {
-    if (more) return setPage(page + 1);
+    if (more) return turnTo(page + 1);
     if (!loadMore || loadingNow.current) return;
     loadingNow.current = true;
     setLoading("loading");
     const loaded = await loadMore();
     loadingNow.current = false;
     setLoading(loaded ? null : "failed");
-    if (loaded) setPage(page + 1);
+    if (loaded) turnTo(page + 1);
   };
   return (
     <ResultsPanel>
@@ -402,10 +408,20 @@ export function HomeCards({
       {editor}
       {progress}
       {grid}
-      {(more || canLoad) && (
-        <button type="button" className="more" aria-busy={loading === "loading"} onClick={() => void showMore()}>
-          Show more
-        </button>
+      {/* Previous page from the second page on, Next page until the search's last Match is shown. */}
+      {(page > 0 || more || canLoad) && (
+        <div className="pages">
+          {page > 0 && (
+            <button type="button" className="more" onClick={() => turnTo(page - 1)}>
+              Previous page
+            </button>
+          )}
+          {(more || canLoad) && (
+            <button type="button" className="more" aria-busy={loading === "loading"} onClick={() => void showMore()}>
+              Next page
+            </button>
+          )}
+        </div>
       )}
       {loading === "failed" && (
         <p className="failed" role="alert">
@@ -429,7 +445,7 @@ function HomeCard({
 }) {
   const address = fullAddress(home);
   return (
-    // Focusable only from code, for "Show more": it stays out of the Tab order.
+    // Focusable only from code, for "Next page" and "Previous page": it stays out of the Tab order.
     <li className={onOpen ? "card openable" : "card"} tabIndex={-1}>
       <HomePicture home={home} mapUrl={home.mapUrl} />
       <div className="body">

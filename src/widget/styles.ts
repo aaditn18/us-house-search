@@ -28,9 +28,10 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   display: grid; gap: 16px; margin: 0; padding: 0; list-style: none;
   grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 340px), calc((100% - 2 * 16px) / 3)), 1fr));
 }
-/* "Show more" sits centered under the grid, in the accent's outline; the end message takes its place past the last. */
+/* "Previous page" and "Next page" sit side by side, centered under the grid, in the accent's outline. */
+.pages { display: flex; justify-content: center; gap: 12px; margin: 16px 0 0; }
 .more {
-  display: block; margin: 16px auto 0; padding: 8px 20px; border-radius: 999px; cursor: pointer;
+  display: block; margin: 0; padding: 8px 20px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--accent); background: transparent; color: light-dark(#0F6E78, #DDF0F1);
   font: inherit; font-size: 14px; font-weight: 600;
 }

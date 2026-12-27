@@ -272,7 +272,7 @@ test("Show more swaps in the next 10 Homes from the result the panel holds, with
   await deliver(searchResult(manyHomes(30, "Copy St")));
   const before = [...toolCalls];
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
   expect(cardsShown()).toBe(10);
   expect(screen.getByText("11 Copy St")).toBeTruthy();
@@ -286,8 +286,8 @@ test("a new result starts the panel again at its first 10 Homes", async () => {
   const { host, deliver } = fakeHost();
   render(<Widget host={host} />);
   await deliver(searchResult(manyHomes(30, "Copy St")));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
   await deliver(searchResult(manyHomes(30, "Other St")));
 
@@ -327,7 +327,7 @@ function nextMatches(from: number, count: number): ToolResult {
 }
 const showMoreTimes = async (times: number) => {
   for (let click = 0; click < times; click++) {
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show more" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next page" })));
   }
 };
 
@@ -363,9 +363,26 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
   expect(screen.getByText("Showing 101 to 110 of 120 matches")).toBeTruthy();
   await showMoreTimes(1);
   expect(screen.getByText("Showing 111 to 120 of 120 matches")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   // 12 presses: slow on a busy machine, and a timed-out test would go on pressing Show more in the next one.
 }, 20_000);
+
+test("Previous page goes back over Homes loaded from the server, with no call, and the map follows", async () => {
+  const { host, moreRequests, deliver } = fakeHost({ more: async () => nextMatches(51, 50) });
+  const maps = fakeChannel();
+  render(<Widget host={host} channel={maps.join()} />);
+  await deliver(firstOf120());
+  await showMoreTimes(5);
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous page" })));
+
+  expect(moreRequests).toHaveLength(1);
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
+  expect(maps.sent.at(-1)).toMatchObject({ kind: "show", map: { first: 41 } });
+  await showMoreTimes(1);
+  expect(moreRequests).toHaveLength(1);
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
+});
 
 test("when loading more Homes fails, the panel keeps its Homes, says so, and loads again only when pressed", async () => {
   const { host, moreRequests, deliver } = fakeHost();
@@ -436,7 +453,7 @@ test("pressing a chip's × runs refine_search without it and shows its answer in
   });
   render(<Widget host={host} />);
   await deliver(editableResult(manyHomes(30, "Copy St")));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
   expect(screen.getByRole("status").textContent).toBe("Updating…");
@@ -889,7 +906,7 @@ test("the arrows step through the Matches and then the Similar Homes, and Home n
 
 test("Back to results shows the grid again with its Show more pages and scroll, and focus on the card it came from", async () => {
   await openedPanel({}, manyHomes(30, "Copy St"));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   window.scrollTo(0, 400);
   await act(async () => fireEvent.click(openButton("14 Copy St, Austin, TX 78723")));
   // The Quick Look starts at its top.

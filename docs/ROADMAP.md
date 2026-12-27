@@ -93,8 +93,8 @@ Read this with `docs/VISION.md`, FOLLOWUPS row 39, the Demo Prep List (#96), ADR
     checks.
 - **Added during the build (2026-12-28).** The owner moved paging in: each Snapshot holds every Listing of its city
   and kind, fetched 500 at a time with `offset` and no page limit (row 20, ADR 0008, replacing ADR 0002), on a RentCast
-  plan with far more requests. The Results Panel shows 10 Homes at a time, and Show more swaps in the next 10 ("Showing 11
-  to 20 of 609 matches"); it loads Matches 50 at a time, and past those it holds, the next press asks the server for
+  plan with far more requests. The Results Panel shows 10 Homes at a time, with Previous page and Next page under the grid ("Showing
+  11 to 20 of 609 matches"); it loads Matches 50 at a time, and past those it holds, the next press asks the server for
   the next 50, with no RentCast request.
 - **Not in it.** A search with no city (row 22), sold and off-market Homes, and
   cities where RentCast lists Homes under another name (such as a borough).

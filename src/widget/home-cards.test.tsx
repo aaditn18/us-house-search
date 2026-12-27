@@ -417,7 +417,7 @@ const many = (n: number): Home[] =>
     address: { ...forSale.address, line: `${index + 1} Copy St` },
   }));
 const cardCount = () => within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/).length;
-const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
 test("the Results Panel shows 10 Homes at a time, and each Show more swaps in the next 10 and says which they are", () => {
   render(<HomeCards {...inPanel(many(25))} />);
@@ -433,14 +433,33 @@ test("the Results Panel shows 10 Homes at a time, and each Show more swaps in th
 
   expect([cardCount(), first()]).toEqual([5, "21 Copy St, Austin, TX 78723"]);
   expect(screen.getByText("Showing 21 to 25 of 25 matches")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
+});
+
+test("Previous page sits beside Next page from the second page on, and neither shows where it would lead nowhere", () => {
+  render(<HomeCards {...inPanel(many(25))} />);
+  const button = (name: string) => screen.queryByRole("button", { name });
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([false, true]);
+
+  showMore();
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([true, true]);
+  expect(button("Previous page")?.parentElement).toBe(button("Next page")?.parentElement);
+  showMore();
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([true, false]);
+
+  fireEvent.click(button("Previous page") as HTMLElement);
+  fireEvent.click(button("Previous page") as HTMLElement);
+
+  expect(screen.getByText("Showing 1 to 10 of 25 matches")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText("1 Copy St, Austin, TX 78723").closest("li"));
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([false, true]);
 });
 
 test("a carousel in the chat shows its first 10 Homes, with no Show more", () => {
   render(<HomeCards {...result(many(25))} />);
 
   expect(cardCount()).toBe(10);
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
 });
 
 test("after Show more, keyboard focus moves to the first card it added, even when the button goes away", () => {
@@ -449,7 +468,7 @@ test("after Show more, keyboard focus moves to the first card it added, even whe
   showMore();
 
   // The button is gone, since all 15 show; focus is on card 11 rather than lost to the page.
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("11 Copy St, Austin, TX 78723").closest("li"));
 });
 
