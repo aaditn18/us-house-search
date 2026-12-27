@@ -9,6 +9,7 @@ import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests
 import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
+import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
 
@@ -16,6 +17,10 @@ const servers: ReturnType<typeof createHttpServer>[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
 });
+
+// With no keys, Everyday Places send no request.
+const noPlaces = (cacheDir: string) =>
+  createEverydayPlaces({ geoapifyKey: undefined, openRouteServiceKey: undefined, cacheDir, log: () => {} });
 
 // Starts the app on a free port of this machine only; no request leaves localhost.
 async function listen(server: ReturnType<typeof createHttpServer>) {
@@ -34,6 +39,7 @@ async function start() {
       maps: null,
       memory: createChatMemory(),
       cached: async () => new Map(),
+      places: noPlaces(await emptyCacheDir()),
       photos: null,
     }),
   );
@@ -90,6 +96,7 @@ async function startWithMaps(
       maps,
       memory: createChatMemory(),
       cached: cachedListings({ cacheDir, now }),
+      places: noPlaces(cacheDir),
       photos: null,
     }),
   );

@@ -87,7 +87,9 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   background: var(--surface); color: var(--text); font: inherit; font-size: 14px;
 }
 .editor input[type="number"] { width: 120px; }
-.editor fieldset[aria-invalid="true"] input { border-color: light-dark(#a1281f, #ff8a80); }
+.editor .place { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; width: 100%; }
+.editor .place label:first-child { width: 190px; }
+.editor fieldset[aria-invalid="true"] input, .editor input[aria-invalid="true"] { border-color: light-dark(#a1281f, #ff8a80); }
 .editor ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .editor ul li { display: flex; align-items: center; gap: 4px; font-size: 14px; }
 .editor .remove {

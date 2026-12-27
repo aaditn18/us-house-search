@@ -165,7 +165,7 @@ export function HomeCards({
   }, [editorAt]);
   const rowOf = (label: string): EditorRow => {
     const source = search && chipSource(search, label);
-    return source ? ("request" in source ? "unchecked" : source.field) : null;
+    return source ? ("request" in source ? "unchecked" : source.id) : null;
   };
   const editor = search && editorAt !== undefined && (
     <CriteriaEditor

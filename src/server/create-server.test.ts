@@ -6,9 +6,12 @@ import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { fakeSerpApi } from "../../tests/serpapi-fixtures.ts";
 import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
+import type { WhyNot } from "../homes/criteria.ts";
+import type { Miles, PlaceKind } from "../homes/home.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { createSerpApiPhotos, type ListingPhotos } from "../photos/serpapi-photos.ts";
+import type { EverydayPlaces } from "../places/everyday-places.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
 import { createServer } from "./create-server.ts";
 
@@ -25,6 +28,7 @@ async function connect(
     memory?: ChatMemory;
     cached?: () => Promise<CachedListings>;
     photos?: ListingPhotos | null;
+    places?: EverydayPlaces;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
@@ -36,12 +40,40 @@ async function connect(
     memory: inputs.memory ?? createChatMemory(),
     cached: inputs.cached ?? (async () => new Map()),
     photos: inputs.photos ?? null,
+    places: inputs.places ?? fakePlaces({}),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await client.connect(clientSide);
   return client;
+}
+
+/**
+ * Everyday Places that give every Home the same miles per kind; a kind given a reason can't be checked. Records the
+ * Homes each city was prepared with.
+ */
+function fakePlaces(known: Partial<Record<PlaceKind, number | WhyNot>>) {
+  const prepared: { city: string; homes: number }[] = [];
+  const places: EverydayPlaces = {
+    closest: async (_city, homes, kinds) => {
+      const asked = kinds.map((kind) => [kind, known[kind] ?? "unavailable"] as const);
+      const miles = asked.filter(([, value]) => typeof value === "number");
+      return {
+        homes: homes.map((home) => ({
+          ...home,
+          nearby: Object.fromEntries(miles.map(([kind, value]) => [kind, { miles: value as Miles, name: null }])),
+        })),
+        cantCheck: Object.fromEntries(
+          asked.filter(([, value]) => typeof value === "string").map(([kind, why]) => [`nearby:${kind}`, why]),
+        ),
+      };
+    },
+    prepare: async (city, homes) => {
+      prepared.push({ city, homes: homes.length });
+    },
+  };
+  return Object.assign(places, { prepared });
 }
 
 /** The widget address the tool advertises, which is where the client reads the widget from. */
@@ -3007,4 +3039,139 @@ test("zillow_listing is the widget's own, and says it reaches the outside world 
   expect(on?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: true });
   expect(off?.annotations?.openWorldHint).toBe(false);
   expect((on?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
+});
+
+const gymWithin = (maxMiles: number, priority = "must") => ({ kind: "gym", maxMiles, priority });
+const searchNear = (client: Client, nearby: unknown[], rest: { query?: string; uncheckedRequests?: string[] } = {}) =>
+  client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: rest.query ?? "homes in Austin near a gym",
+      criteria: { city: "Austin, TX", status: "forSale", nearby },
+      uncheckedRequests: rest.uncheckedRequests ?? [],
+    },
+  });
+const textOf = (result: { content?: unknown }) => (result.content as { text: string }[])[0]?.text ?? "";
+
+test("search_homes filters by the road miles to an Everyday Place, with its chip, reasons and data credits", async () => {
+  const client = await connect({ places: fakePlaces({ gym: 0.8 }) });
+
+  const near = await searchNear(client, [gymWithin(1)]);
+  expect(near.structuredContent).toMatchObject({
+    matches: 8,
+    title: "Homes for sale in Austin, TX",
+    note:
+      "From all 8 of Austin's listings. Road distances: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap" +
+      " contributors.",
+  });
+  const { chips, homes } = near.structuredContent as { chips: unknown[]; homes: { matchReasons: string[] }[] };
+  expect(chips).toContainEqual({ label: "Gym within 1 mi", priority: "must" });
+  expect(homes[0]?.matchReasons).toEqual(["✓ Gym 0.8 mi"]);
+
+  const tooFar = await searchNear(client, [gymWithin(0.5)]);
+  expect(tooFar.structuredContent).toMatchObject({ matches: 0 });
+});
+
+test("a search that asks for no Everyday Place carries no credits for them", async () => {
+  const client = await connect({ places: fakePlaces({ gym: 0.8 }) });
+
+  const result = await searchNear(client, []);
+
+  expect((result.structuredContent as { note: string }).note).toBe("From all 8 of Austin's listings.");
+});
+
+test.each([
+  ["loading", "Can't check: gym within 1 mi, still loading"],
+  ["unavailable", "Can't check: gym within 1 mi, not available right now"],
+] as const)(
+  "an Everyday Place that is %s is a Can't check chip, and the rest of the search still matches",
+  async (why, chip) => {
+    const client = await connect({ places: fakePlaces({ gym: why, school: 0.4 }) });
+
+    const result = await searchNear(client, [gymWithin(1), { kind: "school", maxMiles: 1, priority: "must" }]);
+
+    const content = result.structuredContent as {
+      chips: unknown[];
+      criteria: unknown;
+      homes: { matchReasons: string[] }[];
+    };
+    expect(result.structuredContent).toMatchObject({ matches: 8 });
+    expect(content.chips).toEqual([
+      { label: "Austin, TX", priority: "must" },
+      { label: "For sale", priority: "must" },
+      { label: chip, priority: "unchecked" },
+      { label: "School within 1 mi", priority: "must" },
+    ]);
+    expect(content.homes[0]?.matchReasons).toEqual(["✓ School 0.4 mi"]);
+    // It stays in the search, so the next one tries again.
+    expect(content.criteria).toMatchObject({
+      nearby: [
+        { kind: "gym", maxMiles: 1 },
+        { kind: "school", maxMiles: 1 },
+      ],
+    });
+    expect(textOf(result)).toContain(`Couldn't check this time: ${chip.replace("Can't check: ", "")}.`);
+  },
+);
+
+test("a search nothing could be worked out for carries no credits", async () => {
+  const client = await connect({ places: fakePlaces({ gym: "loading" }) });
+
+  const result = await searchNear(client, [gymWithin(1)]);
+
+  expect((result.structuredContent as { note: string }).note).toBe("From all 8 of Austin's listings.");
+});
+
+test("two Everyday Places of one kind in a search are rejected", async () => {
+  const client = await connect({ places: fakePlaces({ gym: 0.8 }) });
+
+  const result = await searchNear(client, [gymWithin(1), gymWithin(2, "nice")]);
+
+  expect(result.isError).toBe(true);
+  expect(textOf(result)).toContain("criteria.nearby takes one entry per kind");
+});
+
+test("changing one Everyday Place reads as a change to that one alone", async () => {
+  const client = await connect({ places: fakePlaces({ gym: 0.8, school: 0.4 }) });
+  const school = { kind: "school", maxMiles: 1, priority: "must" };
+  const search = (nearby: unknown[]) =>
+    client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in Austin", criteria: { city: "Austin, TX", status: "forSale", nearby } },
+      _meta: { "openai/subject": "alex", "openai/session": "chat-1" },
+    });
+
+  await search([gymWithin(1), school]);
+  const changed = await search([gymWithin(2, "nice"), school, { kind: "laundry", maxMiles: 0.5, priority: "must" }]);
+  expect((changed.structuredContent as { change: unknown }).change).toEqual({
+    added: ["Laundry within 0.5 mi"],
+    removed: [],
+    changed: [{ from: "Gym within 1 mi", to: "Preferred: Gym within 2 mi" }],
+  });
+  const dropped = await search([school]);
+  expect((dropped.structuredContent as { change: unknown }).change).toEqual({
+    added: [],
+    removed: ["Preferred: Gym within 2 mi", "Laundry within 0.5 mi"],
+    changed: [],
+  });
+});
+
+test("a live Snapshot refresh has its new Homes measured in the background, though the search asked for no place", async () => {
+  const places = fakePlaces({});
+  const client = await connect({ places });
+
+  await searchNear(client, []);
+  await searchNear(client, []);
+
+  // The second search is served from the cache, so nothing is prepared again.
+  expect(places.prepared).toEqual([{ city: "Austin, TX", homes: 8 }]);
+});
+
+test("search_homes tells ChatGPT how to read words about Everyday Places", async () => {
+  const { tools } = await (await connect()).listTools();
+  const description = tools[0]?.description ?? "";
+
+  expect(description).toContain("'near' is maxMiles 1 and 'walking distance' is maxMiles 0.5");
+  expect(description).toContain("'kid-friendly'");
+  expect(description).toContain("Parks and any other kind of place are uncheckedRequests");
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Criteria, PriceRange } from "./criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, SquareFeet, Status } from "./home.ts";
+import type { Criteria, PriceRange, Priority } from "./criteria.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, Miles, PlaceKind, SquareFeet, Status } from "./home.ts";
 import { matchHomes } from "./match-homes.ts";
 
 // A Home with only the facts a test cares about; the rest are fixed unless a test overrides them.
@@ -524,3 +524,75 @@ test("a Home that misses a need lists only the need, even when it meets the need
     ["too-big", ["✓ Under $600k", "✓ 3+ bd", "✗ 3,000 sq ft, 1,500–2,500 wanted", "✗ 4 bd wanted"]],
   ]);
 });
+
+// A Home with these road miles to its closest places; a kind given null has no route to any.
+const near = (id: string, nearby: Record<string, number | null>, facts: Partial<Home> = {}) =>
+  home(id, "forSale", 500000, null, {
+    nearby: Object.fromEntries(
+      Object.entries(nearby).map(([kind, miles]) => [
+        kind,
+        miles === null ? null : { miles: miles as Miles, name: `${kind} on 5th` },
+      ]),
+    ),
+    ...facts,
+  });
+const within = (kind: PlaceKind, miles: number, priority: Priority = "must") => ({
+  kind,
+  maxMiles: miles as Miles,
+  priority,
+});
+
+test("a must-have Everyday Place keeps only the Homes within its miles by road, the bound included", () => {
+  const found = forSaleSplit([near("close", { gym: 0.8 }), near("edge", { gym: 1 }), near("far", { gym: 1.5 })], {
+    nearby: [within("gym", 1)],
+  });
+
+  expect(ids(found.matches)).toEqual(["close", "edge"]);
+  expect(found.matches[0]?.matchReasons).toEqual(["✓ Gym 0.8 mi · gym on 5th"]);
+});
+
+test("a Home is checked against each Everyday Place on its own, and a nice-to-have one only ranks", () => {
+  const homes = [near("gym-only", { gym: 0.5, school: 3 }), near("both", { gym: 0.9, school: 0.4 })];
+
+  const both = forSaleSplit(homes, { nearby: [within("gym", 1), within("school", 1)] });
+  expect(ids(both.matches)).toEqual(["both"]);
+  const ranked = forSaleSplit(homes, { nearby: [within("gym", 1), within("school", 1, "nice")] });
+  expect(ids(ranked.matches)).toEqual(["both", "gym-only"]);
+  expect(ranked.matches[1]?.matchReasons).toEqual(["✓ Gym 0.5 mi · gym on 5th", "✗ School 3 mi, up to 1 wanted"]);
+});
+
+test("a card names the closest place only when the data has its name, and says unknown when no route is known", () => {
+  const unnamed = near("unnamed", { laundry: 0.3 });
+  const found = forSaleSplit(
+    [{ ...unnamed, nearby: { laundry: { miles: 0.3 as Miles, name: null } } }, near("no-route", { laundry: null })],
+    { nearby: [within("laundry", 1)] },
+  );
+
+  expect(found.matches[0]?.matchReasons).toEqual(["✓ Laundry 0.3 mi"]);
+  expect(ids(found.matches)).toEqual(["unnamed"]);
+  expect(found.similar[0]?.matchReasons).toEqual(["? Laundry within 1 mi unknown"]);
+});
+
+test("a missed distance never reads as the limit it is over", () => {
+  const found = forSaleSplit([near("just-over", { grocery: 1.04 })], { nearby: [within("grocery", 1)] });
+
+  expect(found.similar[0]?.matchReasons).toEqual(["✗ Grocery store 1.04 mi, up to 1 wanted"]);
+});
+
+test.each([
+  [3, 3.6, 3.7],
+  [0.5, 0.6, 0.61],
+])(
+  "with up to %s mi wanted, a Home %s mi away fills places before one %s mi away that misses less elsewhere",
+  (most, inLimit, over) => {
+    // Step 1 takes one Miss up to 20% over; the farther Home falls to step 2, behind even an unknown fact.
+    const found = forSaleSplit(
+      [near("over", { gym: over }), near("unknown", { gym: null }), near("in", { gym: inLimit })],
+      {
+        nearby: [within("gym", most)],
+      },
+    );
+
+    expect(ids(found.similar)).toEqual(["in", "unknown", "over"]);
+  },
+);

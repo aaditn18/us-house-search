@@ -2,11 +2,13 @@ import { median } from "./cheaper-max.ts";
 import {
   type Criteria,
   type Criterion,
+  type CriterionId,
   criteriaOf,
   perMonth,
   priceAmount,
   similarLimits,
   statusLabels,
+  withoutCriterion,
 } from "./criteria.ts";
 import type { Home, PropertyType, Status } from "./home.ts";
 import { consideredHomes, matchHomes, PLACES } from "./match-homes.ts";
@@ -27,7 +29,7 @@ export const STANDOUT_COMPARED = 5;
 export type Headline = { fact: string; suggestsChange: boolean };
 
 // The must-haves a headline may suggest changing: city, ZIPs and Status say where and what to search.
-type Changeable = Exclude<Criterion["field"], "city" | "zips" | "status">;
+type Changeable = Exclude<CriterionId, "city" | "zips" | "status">;
 
 /**
  * The first headline that applies (spec #22): what single must-have to drop when nothing matches; with fewer than 10
@@ -37,11 +39,14 @@ type Changeable = Exclude<Criterion["field"], "city" | "zips" | "status">;
  */
 export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]): Headline {
   const musts = criteriaOf(criteria).filter(({ priority }) => priority === "must");
-  const changeable = musts.filter((one): one is Criterion & { field: Changeable } => one.field in loosenedBy);
+  const changeable = musts.filter((one): one is Criterion & { id: Changeable } => one.id in loosenedBy);
 
   if (matches.length === 0) {
     // Counted by running the search without it, so the count is what the person would get.
-    const [best] = mostFirst(changeable, ({ field }) => matchHomes(homes, without(criteria, field), 0).matches.length);
+    const [best] = mostFirst(
+      changeable,
+      ({ id }) => matchHomes(homes, withoutCriterion(criteria, id), 0).matches.length,
+    );
     if (!best || best.count === 0) return { fact: "No single change finds a match.", suggestsChange: false };
     return { fact: `Dropping "${best.item.label}" finds ${matchCount(best.count)}.`, suggestsChange: true };
   }
@@ -55,7 +60,7 @@ export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]):
       }).length;
     const [best] = mostFirst(changeable, added);
     if (best && best.count >= HEADLINE_ADDS_AT_LEAST) {
-      const fact = `Loosening "${best.item.label}" ${loosenedBy[best.item.field]} adds ${matchCount(best.count)}.`;
+      const fact = `Loosening "${best.item.label}" ${loosenedBy[best.item.id]} adds ${matchCount(best.count)}.`;
       return { fact, suggestsChange: true };
     }
   }
@@ -64,19 +69,18 @@ export function headlineFor(homes: Home[], criteria: Criteria, matches: Home[]):
 }
 
 // How far Similar Homes' step 1 lets each kind of must-have be missed, in words.
+const placeLoosened = `by up to ${Math.round(similarLimits.placeShare * 100)}%`;
 const loosenedBy: Record<Changeable, string> = {
   price: `by up to ${Math.round(similarLimits.priceShare * 100)}%`,
   beds: `by ${similarLimits.countGap}`,
   baths: `by ${similarLimits.countGap}`,
   squareFeet: `by up to ${Math.round(similarLimits.sizeShare * 100)}%`,
   propertyTypes: "to neighboring types",
+  "nearby:gym": placeLoosened,
+  "nearby:grocery": placeLoosened,
+  "nearby:school": placeLoosened,
+  "nearby:laundry": placeLoosened,
 };
-
-function without(criteria: Criteria, field: Changeable): Criteria {
-  const fewer: Criteria = { ...criteria };
-  delete fewer[field];
-  return fewer;
-}
 
 // Each item with its count, most first; ties keep their order, so the Criteria order decides.
 function mostFirst<T>(items: T[], countOf: (item: T) => number): { item: T; count: number }[] {

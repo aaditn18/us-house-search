@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { type CoveredCity, cityNames } from "../homes/covered-cities.ts";
 import {
   type Change,
-  type Criteria,
+  type CriterionId,
   changeBetween,
+  type Nearby,
   type Priority,
+  placeNames,
   type Range,
   type RefinedSearch,
   statusLabels,
@@ -16,26 +18,29 @@ import {
   criteriaInput,
   insideList,
   insideRange,
+  PLACE_MILES,
   PRICE_MOST,
   ROOMS_MOST,
   SQUARE_FEET_MOST,
   toCriteria,
   ZIPS_MOST,
 } from "../homes/criteria-input.ts";
-import { type PropertyType, propertyTypes, type Status } from "../homes/home.ts";
+import { type PlaceKind, type PropertyType, placeKinds, propertyTypes, type Status } from "../homes/home.ts";
 
 /** Where the editor opens: at one row, from that row's chip, or at the top, from "All filters". */
-export type EditorRow = keyof Criteria | "unchecked" | null;
+export type EditorRow = CriterionId | "unchecked" | null;
 
 type RangeField = "price" | "beds" | "baths" | "squareFeet";
 type RangeForm = { min: string; max: string; priority: Priority };
 type ListForm = { text: string; priority: Priority };
+type PlaceForm = { miles: string; priority: Priority };
 type TypesForm = { types: PropertyType[]; priority: Priority };
 type Form = Record<RangeField, RangeForm> & {
   city: CoveredCity;
   status: Status;
   zips: ListForm;
   propertyTypes: TypesForm;
+  nearby: Record<PlaceKind, PlaceForm>;
   uncheckedRequests: string[];
 };
 
@@ -46,8 +51,13 @@ const rangeForm = (range: Range | undefined): RangeForm => ({
   priority: range?.priority ?? "must",
 });
 
+const placeForm = (place: Nearby | undefined): PlaceForm => ({
+  miles: text(place?.maxMiles),
+  priority: place?.priority ?? "must",
+});
+
 function formOf({ criteria, uncheckedRequests }: RefinedSearch): Form {
-  const { city, status, price, beds, baths, squareFeet, zips, propertyTypes: types } = criteria;
+  const { city, status, price, beds, baths, squareFeet, zips, propertyTypes: types, nearby } = criteria;
   return {
     city,
     status,
@@ -57,6 +67,9 @@ function formOf({ criteria, uncheckedRequests }: RefinedSearch): Form {
     squareFeet: rangeForm(squareFeet),
     zips: { text: zips?.codes.join(", ") ?? "", priority: zips?.priority ?? "must" },
     propertyTypes: { types: types?.types ?? [], priority: types?.priority ?? "must" },
+    nearby: Object.fromEntries(
+      placeKinds.map((kind) => [kind, placeForm(nearby?.find((place) => place.kind === kind))]),
+    ) as Form["nearby"],
     uncheckedRequests,
   };
 }
@@ -88,6 +101,12 @@ function listArgument<K extends string, V extends string>(
   };
 }
 
+const placesIn = ({ nearby }: Form) =>
+  placeKinds.flatMap((kind) => {
+    const maxMiles = bound(nearby[kind].miles);
+    return maxMiles === undefined ? [] : [{ kind, maxMiles, priority: nearby[kind].priority }];
+  });
+
 /** The editor's form as search_homes's criteria argument, which the shared schema then checks. */
 function inputOf(form: Form, { criteria }: RefinedSearch) {
   const codes = form.zips.text.split(/[\s,]+/).filter((code) => code !== "");
@@ -107,6 +126,8 @@ function inputOf(form: Form, { criteria }: RefinedSearch) {
       form.propertyTypes.priority,
       criteria.propertyTypes?.ideally?.types,
     ),
+    // An empty distance is no Criterion, as an empty range is.
+    nearby: placesIn(form),
   };
 }
 
@@ -129,13 +150,22 @@ const valueRules: Record<RangeField, string> = {
 
 // An issue on a bound or a ZIP carries its path below the field; one on the whole range is its min and max disagreeing,
 // since the editor never sends a Wish the schema could refuse.
-function problemOf({ code, path }: { code: string; path: PropertyKey[] }): [keyof Criteria, string] | null {
+function problemOf({ code, path }: { code: string; path: PropertyKey[] }, form: Form): [CriterionId, string] | null {
   const field = path[0];
   if (field === "zips") {
     const tooMany = code === "too_big" && path.length === 2;
     return [
       "zips",
       tooMany ? `Enter at most ${ZIPS_MOST} ZIP codes.` : "Each ZIP code must be 5 digits, such as 78704.",
+    ];
+  }
+  if (field === "nearby") {
+    const place = placesIn(form)[Number(path[1])];
+    if (!place) return null;
+    const { least, most } = PLACE_MILES;
+    return [
+      `nearby:${place.kind}`,
+      `The distance to a ${placeNames[place.kind]} must be from ${least} to ${most} miles.`,
     ];
   }
   if (field !== "price" && field !== "beds" && field !== "baths" && field !== "squareFeet") return null;
@@ -167,7 +197,7 @@ export function CriteriaEditor({
   onClose: () => void;
 }) {
   const [form, setForm] = useState(() => formOf(search));
-  const [problems, setProblems] = useState<Partial<Record<keyof Criteria, string>>>({});
+  const [problems, setProblems] = useState<Partial<Record<CriterionId, string>>>({});
   const dialog = useRef<HTMLDialogElement>(null);
 
   // A native modal dialog, so the platform holds keyboard focus inside it and makes the panel behind it inert. It opens
@@ -185,7 +215,7 @@ export function CriteriaEditor({
     const parsed = criteriaInput.safeParse(inputOf(form, search));
     if (!parsed.success) {
       // One message a row, the first the schema found: it checks a min against its max only once both values pass.
-      const found = parsed.error.issues.map(problemOf).filter((problem) => problem !== null);
+      const found = parsed.error.issues.map((issue) => problemOf(issue, form)).filter((problem) => problem !== null);
       setProblems(Object.fromEntries([...found].reverse()));
       return;
     }
@@ -198,16 +228,16 @@ export function CriteriaEditor({
     onApply({ criteria, uncheckedRequests: form.uncheckedRequests }, changed);
   };
 
-  const priority = (value: Priority, onChange: (value: Priority) => void) => (
+  const priority = (value: Priority, onChange: (value: Priority) => void, name = "Priority") => (
     <label>
       Priority
-      <select value={value} onChange={(event) => onChange(event.target.value as Priority)}>
+      <select aria-label={name} value={value} onChange={(event) => onChange(event.target.value as Priority)}>
         <option value="must">Required</option>
         <option value="nice">Preferred</option>
       </select>
     </label>
   );
-  const problem = (field: keyof Criteria) =>
+  const problem = (field: CriterionId) =>
     problems[field] && (
       <p className="problem" role="alert">
         {problems[field]}
@@ -338,6 +368,36 @@ export function CriteriaEditor({
           </label>
           {priority(form.zips.priority, (value) => set("zips", { ...form.zips, priority: value }))}
           {problem("zips")}
+        </fieldset>
+        <fieldset data-row="nearby">
+          <legend>Nearby</legend>
+          {placeKinds.map((kind) => {
+            const place = form.nearby[kind];
+            const setPlace = (part: Partial<PlaceForm>) =>
+              set("nearby", { ...form.nearby, [kind]: { ...place, ...part } });
+            const wrong = problems[`nearby:${kind}`] !== undefined;
+            return (
+              <div key={kind} className="place" data-row={`nearby:${kind}`}>
+                <label>
+                  Closest {placeNames[kind]} within
+                  <span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step={0.1}
+                      aria-label={`Closest ${placeNames[kind]} within, in miles`}
+                      aria-invalid={wrong}
+                      value={place.miles}
+                      onChange={(event) => setPlace({ miles: event.target.value })}
+                    />{" "}
+                    mi
+                  </span>
+                </label>
+                {priority(place.priority, (value) => setPlace({ priority: value }), `Priority for ${placeNames[kind]}`)}
+                {problem(`nearby:${kind}`)}
+              </div>
+            );
+          })}
         </fieldset>
         {search.uncheckedRequests.length > 0 && (
           <fieldset data-row="unchecked">

@@ -7,12 +7,16 @@ import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
   type Change,
+  type CriterionId,
   changeBetween,
   changeParts,
   chipsFor,
+  type NotChecked,
+  notCheckedIn,
   orList,
   type RefinedSearch,
   titleFor,
+  withoutCriterion,
 } from "../homes/criteria.ts";
 import { criteriaInput, statusOrder, toCriteria, uncheckedInput } from "../homes/criteria-input.ts";
 import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
@@ -39,6 +43,7 @@ import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
+import type { EverydayPlaces } from "../places/everyday-places.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
@@ -103,6 +108,10 @@ function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number |
   return `${from.charAt(0).toUpperCase()}${from.slice(1)}.${staleNotice(staleDays)}`;
 }
 
+// Both providers' data is free to use with a credit (OpenRouteService's terms, and OpenStreetMap's licence).
+const PLACE_CREDITS =
+  " Road distances: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap contributors.";
+
 // "from all 18 of the city's listings", or "from 1,000 of Austin's 9,612 listings" for a Sample: one wording for the
 // model's count line and the panel's note, so the two never describe a search differently.
 function coveredFrom({ checked, listings, complete }: Coverage, owner: string): string {
@@ -150,6 +159,8 @@ export type ServerInputs = {
   cached: () => Promise<CachedListings>;
   /** Listing photos for the Quick Look, or null when they are off (ADR 0006). */
   photos: ListingPhotos | null;
+  /** How far each Home is from the closest Everyday Places, worked out in the background. */
+  places: EverydayPlaces;
 };
 
 /**
@@ -272,6 +283,7 @@ export async function createServer({
   memory,
   cached,
   photos,
+  places,
 }: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
@@ -372,8 +384,19 @@ export async function createServer({
     // never fails the search.
     if (source === "live") {
       await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+      // Its new Homes are measured now, so a later search near a place needn't wait for them.
+      void places.prepare(city, parsed.homes);
     }
-    const { matches, similar } = matchHomes(parsed.homes, criteria);
+    // The step before matching: the Homes gain their miles, and a Criterion no Home can be checked against sits this
+    // search out, though it stays in the search's Criteria.
+    const kinds = criteria.nearby?.map(({ kind }) => kind) ?? [];
+    const { homes, cantCheck }: { homes: Home[]; cantCheck: NotChecked } =
+      kinds.length > 0 ? await places.closest(city, parsed.homes, kinds) : { homes: parsed.homes, cantCheck: {} };
+    const applied = (Object.keys(cantCheck) as Exclude<CriterionId, "city" | "status">[]).reduce(
+      withoutCriterion,
+      criteria,
+    );
+    const { matches, similar } = matchHomes(homes, applied);
     // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
     const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
       ...home,
@@ -388,10 +411,10 @@ export async function createServer({
     const result = {
       city,
       criteria,
-      chips: chipsFor(criteria, uncheckedRequests),
+      chips: chipsFor(criteria, uncheckedRequests, cantCheck),
       title: titleFor(criteria),
       summary,
-      note: coverageNote(city, coverage, staleDays),
+      note: `${coverageNote(city, coverage, staleDays)}${applied.nearby ? PLACE_CREDITS : ""}`,
       ...counts,
       checked: coverage.checked,
       sample: !coverage.complete,
@@ -399,16 +422,21 @@ export async function createServer({
       change,
       // From the Homes the model sees, so "cheaper" reads the same price as before.
       cheaperMax: cheaperMax(sent.slice(0, PLACES)),
-      headline: headlineFor(parsed.homes, criteria, matches),
+      headline: headlineFor(homes, applied, matches),
       // Data a day old or more says so below the cards, unless the stale notice already gives its age.
       updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
     };
     const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
     const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
+    const notChecked = notCheckedIn(criteria, cantCheck);
+    const later =
+      notChecked.length > 0
+        ? ` Couldn't check this time: ${notChecked.join("; ")}. Keep it in the criteria: the next search tries again.`
+        : "";
     const headline = ` Headline: ${result.headline.fact}`;
     const text = [
       // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
-      `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
+      `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${later}${changeWords(change)}${headline}`,
       replyRule(result.headline),
     ].join(" ");
     return reply("results", result, text, sent);
@@ -434,12 +462,15 @@ export async function createServer({
         "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words",
         "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
         "what you chose, so say in your reply how you read such words.",
-        "Zips, price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or",
+        "nearby is for a gym, grocery store, school or laundry close to home, in miles by road to the closest one: 'near'",
+        "is maxMiles 1 and 'walking distance' is maxMiles 0.5, unless the person gives a distance. Parks and any other",
+        "kind of place are uncheckedRequests, and so is how good a school is.",
+        "Zips, price, beds, baths, squareFeet, propertyTypes and each nearby entry take priority must when the person needs it or",
         "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
         "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
         "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
-        "the same shape and within the need, for any of those criteria: '3+ beds, ideally 4' is beds { min: 3,",
+        "the same shape and within the need, for any of those criteria but nearby: '3+ beds, ideally 4' is beds { min: 3,",
         "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",
         "'78759'], priority: must, ideally: { codes: ['78758'] } }. A wish with no need, such as 'bonus if it's in the",
         "Domain', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",
@@ -451,7 +482,8 @@ export async function createServer({
         "A mismatchReason explains a price; it never replaces one: with income, monthlyPayment, otherCost or",
         "approximate, pass the price you worked out, and with limitRemoved leave the price out.",
         "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
-        "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
+        "about the home itself, such as beds, baths or property type, or about being near a school, and never must-haves:",
+        "'kid-friendly' might be a school within 1 mile and 3+ beds, both nice. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
         "uncheckedRequests: leave them out.",
         "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes the",
