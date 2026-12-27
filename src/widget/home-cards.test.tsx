@@ -1078,7 +1078,8 @@ test("a search with 5 Commute Locations offers no sixth", () => {
 test.each([
   ["Address", "", "Enter a name and an address."],
   ["Within, in minutes", "0", "The drive must be whole minutes, from 1 to 120."],
-  ["Name", 'ut "MAIN"', "Another commute location has this name."],
+  ["Within, in minutes", "", "The drive must be whole minutes, from 1 to 120."],
+  ["Name", 'ut  "MAIN"', "Another commute location has this name."],
 ])("a Commute Location whose %s is '%s' is refused in its own row", (field, value, message) => {
   const refinements = commutePanel({ ...austinForSale, commutes: [campus, office] });
   fireEvent.click(screen.getByRole("button", { name: "≤ 25 min to office" }));

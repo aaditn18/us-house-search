@@ -172,7 +172,8 @@ function inputOf(form: Form, { criteria }: RefinedSearch) {
     commutes: commutesIn(form).map(({ name, address, minutes, priority }) => ({
       name,
       address,
-      maxMinutes: bound(minutes),
+      // An emptied box counts as 0, which the schema refuses, so its 30 for chat never replaces a limit set by hand.
+      maxMinutes: Number(minutes),
       priority,
     })),
   };
@@ -205,7 +206,7 @@ function problemOf(
   if (field === "commutes") {
     const commutes = commutesIn(form);
     // An issue on the whole list is two rows with one name, since the editor never adds a sixth: the later one is told.
-    const keys = commutes.map(({ name }) => commuteKey(name.trim()));
+    const keys = commutes.map(({ name }) => commuteKey(name));
     const at = path.length > 1 ? Number(path[1]) : keys.findIndex((key, index) => keys.indexOf(key) < index);
     const commute = commutes[at];
     if (!commute) return null;

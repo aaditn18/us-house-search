@@ -7,6 +7,9 @@ import type { PlaceKind } from "../homes/home.ts";
 /** A longitude and latitude. */
 export type Point = { lng: number; lat: number };
 
+/** A point as a key, so Homes at one spot, such as the flats of one building, share one answer. */
+export const spotOf = ({ lng, lat }: Point) => `${lng},${lat}`;
+
 /** One place on a city's list; its name is null when OpenStreetMap has none. */
 export type Place = Point & { name: string | null };
 

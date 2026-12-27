@@ -5,7 +5,14 @@ import { readJson, writeWhole } from "../cache/api-cache.ts";
 import type { CoveredCity } from "../homes/covered-cities.ts";
 import type { NotChecked } from "../homes/criteria.ts";
 import { type Home, type Miles, type PlaceKind, placeKinds } from "../homes/home.ts";
-import { createPlaceLists, type Place, type PlaceList, type PlaceListLog, type Point } from "./geoapify-places.ts";
+import {
+  createPlaceLists,
+  type Place,
+  type PlaceList,
+  type PlaceListLog,
+  type Point,
+  spotOf,
+} from "./geoapify-places.ts";
 import { PAIRS_MOST, roadMiles } from "./openrouteservice.ts";
 
 /** Homes with their closest Everyday Places added, and the Criteria no Home could be checked against, with why. */
@@ -61,8 +68,6 @@ const measurement = z.object({
 // By spot rather than by Home, since the flats of one building share one.
 const measuredSpots = z.record(z.string(), z.partialRecord(z.enum(placeKinds), measurement));
 type MeasuredSpots = z.infer<typeof measuredSpots>;
-
-const spotOf = ({ lng, lat }: Point) => `${lng},${lat}`;
 
 /** Everyday Places from Geoapify's lists and OpenRouteService's road miles, both kept on disk. */
 export function createEverydayPlaces({

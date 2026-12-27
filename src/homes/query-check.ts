@@ -102,6 +102,8 @@ function stated(query: string, match: RegExpMatchArray, value: number): Stated {
 // is not a price.
 const PRICE = /(\$)?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|mm|m|million|mil|thousand)?\b/gi;
 const SIZE_AFTER = /^\+?\s*(?:(?:-|–|to|and)\s*[\d,.]+\s*k?\+?\s*)?-?\s*(?:sq|square|sf\b|ft\b|feet|foot|acres?\b)/i;
+// "30m to my office" is a drive in minutes, though "1.2m to 1.5m" is two prices.
+const DRIVE_AFTER = /^\s*(?:drive\b|commute\b|(?:to|from)\s+(?!\$?\d))/i;
 const MONTHLY_AFTER = /^\s*(?:\/\s*mo\b|(?:a|per)\s+month\b|monthly\b)/i;
 const SCALE: Record<string, number> = {
   k: 1_000,
@@ -119,6 +121,7 @@ function statedPrices(query: string): Stated[] {
     const value = Math.round(Number(digits.replaceAll(",", "")) * (scale ? (SCALE[scale.toLowerCase()] ?? 1) : 1));
     const commasOnly = !sign && !scale;
     if (SIZE_AFTER.test(after)) return [];
+    if (!sign && scale?.toLowerCase() === "m" && DRIVE_AFTER.test(after)) return [];
     if (commasOnly && !(digits.includes(",") && (value >= 10_000 || MONTHLY_AFTER.test(after)))) return [];
     return [stated(query, match, value)];
   });

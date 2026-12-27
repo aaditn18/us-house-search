@@ -25,8 +25,8 @@ export type Nearby = { kind: PlaceKind; maxMiles: Miles; priority: Priority };
  */
 export type Commute = { name: string; address: string; maxMinutes: Minutes; priority: Priority };
 
-/** A Commute Location's name as it is told apart from the others, ignoring case. */
-export const commuteKey = (name: string) => name.toLowerCase();
+/** A Commute Location's name as it is told apart from the others, ignoring case and extra spaces. */
+export const commuteKey = (name: string) => name.replaceAll(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. Every search has one Status

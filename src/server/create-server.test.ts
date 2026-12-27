@@ -2206,6 +2206,12 @@ test.each([
   ],
   ["$1.2 mil", "homes in Austin up to $1.2 mil", { status: "forSale", price: { max: 1200000, priority: "must" } }],
   ["$1.2MM", "homes in Austin up to $1.2MM", { status: "forSale", price: { max: 1200000, priority: "must" } }],
+  [
+    "1.2m to 1.5m",
+    "1.2m to 1.5m in Austin",
+    { status: "forSale", price: { min: 1200000, max: 1500000, priority: "must" } },
+  ],
+  ["a drive in minutes", "homes in Austin, 30m to my office and 20m from UT Austin", { status: "forSale" }],
   ["4 bds", "4 bds in Austin", { status: "forSale", beds: { min: 4, max: 4, priority: "must" } }],
   ["3 brs", "3 brs in Austin", { status: "forSale", beds: { min: 3, max: 3, priority: "must" } }],
   ["ten bedrooms", "ten bedrooms in Austin", { status: "forSale", beds: { min: 10, max: 10, priority: "must" } }],
@@ -3282,11 +3288,11 @@ test("a change to one Commute Location reads as a change to that one alone, its 
 });
 
 test.each([
-  ["addressNotFound", "Can't check: office, address not found"],
-  ["unavailable", "Can't check: ≤ 25 min to office, not available right now"],
+  ["addressNotFound", "Can't check: office, address not found", "full street address"],
+  ["unavailable", "Can't check: ≤ 25 min to office, not available right now", "the next search tries again"],
 ] as const)(
   "a Commute Location that is %s is a Can't check chip, stays in the search, and the rest still matches",
-  async (why, chip) => {
+  async (why, chip, advice) => {
     const client = await connect({ commutes: fakeCommutes({ office: why, "ut austin": 20 }) });
 
     const result = await searchFrom(client, [office, campus]);
@@ -3296,6 +3302,7 @@ test.each([
     expect(chips).toContainEqual({ label: chip, priority: "unchecked" });
     expect(chips).toContainEqual({ label: "≤ 20 min to UT Austin", priority: "must" });
     expect(textOf(result)).toContain(chip.replace("Can't check: ", ""));
+    expect(textOf(result).match(/full street address|the next search tries again/g)).toEqual([advice]);
   },
 );
 

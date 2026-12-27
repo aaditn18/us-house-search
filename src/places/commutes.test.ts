@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Commute, Priority } from "../homes/criteria.ts";
 import type { Home, HomeId, Minutes } from "../homes/home.ts";
 import { createCommuteTimes } from "./commutes.ts";
 
 const recorded = async (path: string) =>
   JSON.parse(await readFile(new URL(`../../tests/fixtures/${path}.json`, import.meta.url), "utf8"));
-// Real answers recorded on 2026-12-27: the address search for 1100 Congress Ave, and three Homes' drives downtown.
+// Real answers recorded on 2026-12-27: the address search for "1100 Congress Ave, Austin, TX 78701", and three Homes' drives downtown.
 const congressAve = await recorded("geoapify/1100-congress-ave");
 const driveTimes = await recorded("openrouteservice/austin-drive-times");
 
@@ -53,22 +53,25 @@ function fakeProviders({ places = {}, drive }: { places?: Record<string, unknown
   const lookups: URL[] = [];
   const matrices: { headers: Headers; body: Record<string, unknown> & { locations: unknown[] } }[] = [];
   const down = { geoapify: false, openRouteService: false };
-  const slow = { openRouteService: false };
+  const slow = { address: "", openRouteService: false };
+  const never = (init?: RequestInit) =>
+    new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    // As the real one does, so a request made after the search gave up fails.
+    init?.signal?.throwIfAborted();
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "api.geoapify.com") {
       lookups.push(url);
+      if (slow.address && url.searchParams.get("text") === slow.address) return never(init);
       if (down.geoapify) return json({ message: "Service Unavailable" }, 503);
       return json(places[url.searchParams.get("text") ?? ""] ?? congressAve);
     }
     const body = JSON.parse(String(init?.body));
     matrices.push({ headers: new Headers(init?.headers), body });
-    if (slow.openRouteService) {
-      return new Promise<Response>((_, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-      });
-    }
+    if (slow.openRouteService) return never(init);
     if (down.openRouteService) return json({ error: "Service Unavailable" }, 503);
     return json(drive ?? { durations: body.sources.map(() => body.destinations.map(() => 1200)) });
   };
@@ -77,7 +80,7 @@ function fakeProviders({ places = {}, drive }: { places?: Record<string, unknown
 
 function timesWith(
   providers: ReturnType<typeof fakeProviders>,
-  options: { geoapifyKey?: string; openRouteServiceKey?: string; now?: () => Date } = {},
+  options: { geoapifyKey?: string; openRouteServiceKey?: string } = {},
 ) {
   const logged: Record<string, unknown>[] = [];
   const times = createCommuteTimes({
@@ -102,14 +105,14 @@ test("each Home gets its recorded drive in whole minutes, and the search gets th
   expect(found.addresses).toEqual({ office: "1100 Congress Avenue, Austin, TX 78701, United States of America" });
 });
 
-test("the address is searched near the city, and OpenRouteService gets coordinates only", async () => {
+test("the address is searched within 100 miles of the city, and OpenRouteService gets coordinates only", async () => {
   const providers = fakeProviders();
   const { times } = timesWith(providers);
 
   await times.drives(austin, homes, [office]);
 
   expect(providers.lookups[0]?.searchParams.get("text")).toBe("1100 Congress Ave");
-  expect(providers.lookups[0]?.searchParams.get("filter")).toBe("countrycode:us");
+  expect(providers.lookups[0]?.searchParams.get("filter")).toBe("circle:-97.7431,30.2672,160934");
   expect(providers.lookups[0]?.searchParams.get("bias")).toBe("proximity:-97.7431,30.2672");
   expect(providers.matrices).toHaveLength(1);
   expect(providers.matrices[0]?.headers.get("Authorization")).toBe("ors-key");
@@ -146,8 +149,8 @@ test("several Commute Locations share one request, and Homes at one spot are ask
 
 test("a new limit or name sends nothing, a new Home is the only one asked about, and all is forgotten after a day", async () => {
   const providers = fakeProviders();
-  let today = new Date("2026-12-27T12:00:00.000Z");
-  const { times } = timesWith(providers, { now: () => today });
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const { times } = timesWith(providers);
   await times.drives(austin, homes, [office]);
 
   const changed = await times.drives(austin, homes, [commute("Work", "1100 congress ave", 35)]);
@@ -160,7 +163,8 @@ test("a new limit or name sends nothing, a new Home is the only one asked about,
     [-97.739758, 30.276513],
   ]);
 
-  today = new Date("2026-12-28T12:00:00.000Z");
+  vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+  vi.useRealTimers();
   await times.drives(austin, homes, [office]);
   expect([providers.lookups.length, providers.matrices.length]).toEqual([2, 3]);
 });
@@ -170,9 +174,6 @@ test.each([
   ["a whole street", { result_type: "street" }, false],
   ["a city", { result_type: "city" }, false],
   ["an unsure match", { confidence: 0.5 }, false],
-  // San Antonio is about 75 miles from Austin, Houston about 145.
-  ["a place under 100 miles away", { lon: -98.4936, lat: 29.4241 }, true],
-  ["a place over 100 miles away", { lon: -95.3698, lat: 29.7604 }, false],
 ])("%s counts as the address: %s → %s", async (_, facts, counts) => {
   const providers = fakeProviders({ places: { "1100 Congress Ave": placeLike(facts) } });
   const { times } = timesWith(providers);
@@ -218,6 +219,27 @@ test.each(["geoapify", "openRouteService"] as const)(
   },
 );
 
+test("two Commute Locations at one address, ignoring case, look it up once", async () => {
+  const providers = fakeProviders();
+  const { times } = timesWith(providers);
+
+  const found = await times.drives(austin, homes, [office, commute("gym", "1100 CONGRESS AVE")]);
+
+  expect(providers.lookups).toHaveLength(1);
+  expect(found.homes[0]?.commutes).toEqual({ office: 20, gym: 20 });
+});
+
+test("one slow address lookup leaves the other Commute Location timed", async () => {
+  const providers = fakeProviders();
+  providers.slow.address = "gran's house";
+  const { times } = timesWith(providers);
+
+  const found = await times.drives(austin, homes, [office, commute("gran", "gran's house")]);
+
+  expect(found.cantCheck).toEqual({ "commute:gran": "unavailable" });
+  expect(found.homes[0]?.commutes).toEqual({ office: 20 });
+});
+
 test("a search gives up on a slow answer", async () => {
   const providers = fakeProviders();
   providers.slow.openRouteService = true;
@@ -250,6 +272,6 @@ test("each provider call logs its outcome, counts and duration, never an address
 
   expect(logged).toEqual([
     { event: "address_lookup", outcome: "found", durationMs: expect.any(Number) },
-    { event: "travel_times", outcome: "timed", homes: 3, places: 1, durationMs: expect.any(Number) },
+    { event: "travel_times", outcome: "timed", homes: 3, commuteLocations: 1, durationMs: expect.any(Number) },
   ]);
 });
