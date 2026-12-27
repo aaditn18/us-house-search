@@ -146,6 +146,7 @@ export function Widget({ host }: { host: Host }) {
         homes={view.homes}
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
+        onSearch={host.sendMessage}
         refining={refining}
         focusChips={view.refined ?? false}
       />

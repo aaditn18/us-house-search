@@ -15,7 +15,7 @@ afterEach(cleanup);
  * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
  * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
- * when `contextFails`, as the bridge does by throwing.
+ * when `contextFails` and the message when `messageFails`, as the bridge does by throwing.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -23,12 +23,14 @@ function fakeHost({
   serverDown = false,
   refined = async () => ({ isError: true }),
   contextFails = false,
+  messageFails = false,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
   serverDown?: boolean;
   refined?: (args: Record<string, unknown>) => Promise<ToolResult>;
   contextFails?: boolean;
+  messageFails?: boolean;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -81,6 +83,7 @@ function fakeHost({
       contexts.push(text);
     },
     sendMessage: async (text) => {
+      if (messageFails) throw new Error("ChatGPT refused the chat message.");
       messages.push(text);
     },
   };
@@ -427,6 +430,64 @@ test("when a Refinement fails, keyboard focus stays on the × that started it", 
 
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(document.activeElement).toBe(remove);
+});
+
+const searchBar = () => screen.getByRole("searchbox", { name: "Search homes" });
+const search = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Search" })));
+
+test("Search sends the bar's text to the chat as the person's own message, and runs no tool itself", async () => {
+  const { host, messages, toolCalls, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  fireEvent.change(searchBar(), { target: { value: "3 bed in Austin under $500k" } });
+  await search();
+
+  expect(messages).toEqual(["3 bed in Austin under $500k"]);
+  expect(toolCalls).toEqual(["is_newest_search"]);
+});
+
+test.each([
+  ["empty", ""],
+  ["only spaces", "   "],
+])("Search sends nothing when the bar is %s", async (_, text) => {
+  const { host, messages, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  fireEvent.change(searchBar(), { target: { value: text } });
+  await search();
+
+  expect(messages).toEqual([]);
+});
+
+test("when ChatGPT refuses the search bar's message, the panel says so and keeps the text to try again", async () => {
+  const { host, deliver } = fakeHost({ messageFails: true });
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  fireEvent.change(searchBar(), { target: { value: "3 bed in Austin under $500k" } });
+  await search();
+
+  expect(screen.getByRole("alert").textContent).toBe("Couldn't send your search. Try again.");
+  expect((searchBar() as HTMLInputElement).value).toBe("3 bed in Austin under $500k");
+});
+
+test("after a chip edit, the search bar keeps the person's own words, since refine_search has none", async () => {
+  const { host, deliver } = fakeHost({
+    // refine_search answers with an empty query, as its server tests pin down: a panel edit has no typed words.
+    refined: async () => {
+      const answer = editableResult([home("9 New St")], withoutBeds);
+      return { ...answer, structuredContent: { ...(answer.structuredContent as object), query: "" } };
+    },
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(screen.getByText("9 New St")).toBeTruthy();
+  expect((searchBar() as HTMLInputElement).value).toBe("3 bed in Austin");
 });
 
 test("applying the All filters editor runs refine_search with the edited Criteria and tells the model the Change", async () => {

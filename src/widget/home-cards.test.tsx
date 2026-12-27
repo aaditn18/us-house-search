@@ -311,6 +311,19 @@ test.each([
   },
 );
 
+test("the Results Panel's search bar shows the search's own words, between the title and the chips", () => {
+  const { result: searched, homes } = inPanel([forSale]);
+  const chips: Chip[] = [{ label: "Austin, TX", priority: "must" }];
+  render(<HomeCards result={{ ...searched, chips }} homes={homes} layout="panel" />);
+
+  const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
+  expect(bar.value).toBe("homes in Austin");
+  expect(screen.getByRole("heading").compareDocumentPosition(bar)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(bar.compareDocumentPosition(screen.getByRole("list", { name: "Criteria" }))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 test("the Results Panel's note under the grid says how much of the city was checked and how old the data is", () => {
   render(<HomeCards {...inPanel([forSale, forRent], { updatedDaysAgo: 3 })} />);
 

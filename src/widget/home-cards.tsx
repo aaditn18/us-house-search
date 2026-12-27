@@ -66,12 +66,15 @@ export function HomeCards({
   homes,
   layout,
   onRefine,
+  onSearch,
   refining = null,
   focusChips = false,
 }: {
   result: SearchResult;
   homes: Home[];
   layout: Layout;
+  /** Sends the search bar's text to ChatGPT as the person's own message, so ChatGPT stays the one parser (ADR 0003). */
+  onSearch?: (text: string) => Promise<void>;
   /** Runs a refinement of the Results Panel's search; without it, or in the carousel, the chips only show the search. */
   onRefine?: (refinement: PanelRefinement) => void;
   /** Where the last refinement stands: running, failed with the previous search still shown, or neither. */
@@ -82,6 +85,8 @@ export function HomeCards({
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
   const [shown, setShown] = useState(PAGE);
+  // Whether ChatGPT refused the search bar's last message; nothing resends it by itself.
+  const [searchFailed, setSearchFailed] = useState(false);
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
   // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
   const gridRef = useRef<HTMLUListElement>(null);
@@ -240,6 +245,29 @@ export function HomeCards({
         {result.title && <h2 className="title">{result.title}</h2>}
         <p className="count">{countOf(result)}</p>
       </header>
+      <search>
+        <form
+          className="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
+            if (!text || !onSearch) return;
+            setSearchFailed(false);
+            onSearch(text).catch((error: unknown) => {
+              console.error("Sending the search bar's text to the chat failed:", error);
+              setSearchFailed(true);
+            });
+          }}
+        >
+          <input type="search" name="query" aria-label="Search homes" defaultValue={result.query} />
+          <button type="submit">Search</button>
+        </form>
+        {searchFailed && (
+          <p className="failed" role="alert">
+            Couldn't send your search. Try again.
+          </p>
+        )}
+      </search>
       {chips}
       {editor}
       {progress}

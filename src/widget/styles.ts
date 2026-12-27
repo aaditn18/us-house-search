@@ -106,6 +106,19 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .updating, .failed { margin: 0 0 12px; font-size: 14px; }
 .updating { color: var(--muted); }
 .failed { color: light-dark(#a1281f, #ff8a80); }
+/* The search bar, as the mockup's: a wide field with a magnifier, and the accent's solid Search button at its right. */
+.search { display: flex; gap: 10px; margin: 0 0 14px; }
+.search input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 14px 0 40px; border: 1px solid var(--line); border-radius: 12px;
+  color: var(--text); font: inherit; font-size: 15px;
+  background: var(--surface) no-repeat 14px center / 16px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235F6B6D' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+}
+.search button {
+  flex: none; padding: 0 20px; border: 0; border-radius: 12px; background: var(--accent); color: #ffffff;
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.search :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .grid.dimmed { opacity: 0.45; transition: opacity 0.15s; }
 .carousel {
   display: flex; gap: 12px; margin: 0; padding: 0 0 8px; list-style: none;
