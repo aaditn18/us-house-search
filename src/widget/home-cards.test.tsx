@@ -676,7 +676,7 @@ test("the editor sets property types and ZIPs, each with its priority", () => {
 
   expect(refinements[0]?.criteria).toEqual({
     ...panelCriteria,
-    propertyTypes: { types: ["condo", "townhouse"], priority: "must" },
+    propertyTypes: { types: ["townhouse", "condo"], priority: "must" },
     zips: { codes: ["78704", "78703"], priority: "nice" },
   });
 });
@@ -703,4 +703,69 @@ test("Criteria the person sets run as set, even a rent of up to $600,000 (the ow
     price: { max: 600000, priority: "must" },
     beds: { min: 3, priority: "must" },
   });
+});
+
+test("applying with nothing changed only closes the editor, whatever order the search's property types came in", () => {
+  const criteria: Criteria = { ...austinForSale, propertyTypes: { types: ["townhouse", "condo"], priority: "must" } };
+  const refinements = openEditor(criteria, []);
+
+  apply();
+
+  expect(refinements).toEqual([]);
+});
+
+test("switching the Status drops the price's Wish too, since a sale's Wish means nothing for a rent", () => {
+  const criteria: Criteria = {
+    ...austinForSale,
+    price: { min: 400000 as Dollars, priority: "must", ideally: { min: 500000 as Dollars } },
+  };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("Status").getByRole("combobox"), "forRent");
+  setValue(row("Price").getByLabelText("Min"), "2000");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    city: "Austin, TX",
+    status: "forRent",
+    price: { min: 2000, priority: "must" },
+  });
+});
+
+test("switching the City applies it and clears the ZIPs, which belong to the old city (the owner's decision in #54)", () => {
+  const criteria: Criteria = { ...austinForSale, zips: { codes: ["78704"], priority: "must" } };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("");
+  apply();
+
+  expect(refinements).toEqual([
+    {
+      criteria: { city: "San Francisco, CA", status: "forSale" },
+      uncheckedRequests: [],
+      change: { added: [], removed: ["78704"], changed: [{ from: "Austin, TX", to: "San Francisco, CA" }] },
+    },
+  ]);
+});
+
+test("while a Refinement is updating, the chips don't open the editor, so no edit is lost", () => {
+  render(<HomeCards {...editable()} onRefine={() => {}} refining="updating" />);
+
+  const allFilters = screen.getByRole("button", { name: "All filters" });
+  expect(allFilters.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(allFilters);
+  fireEvent.click(screen.getByRole("button", { name: "3+ bd" }));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("closing the editor hands keyboard focus back to the chip that opened it", () => {
+  render(<HomeCards {...editable()} onRefine={() => {}} />);
+  const chip = screen.getByRole("button", { name: "3+ bd" });
+
+  fireEvent.click(chip);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(document.activeElement).toBe(chip);
 });

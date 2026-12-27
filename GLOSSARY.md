@@ -37,6 +37,12 @@ One **Criterion** or **Unchecked Request** of the search as the row above the **
 **Must-have** such as "Under $600k", a **Nice-to-have** such as "Nice: Townhouse", or "Can't check: charming".
 _Avoid_: tag, pill, filter button
 
+**Criteria Editor**:
+The **Results Panel**'s dialog, opened from its "All filters" **Chip** or at any Chip's row, where the person sets each
+**Criterion** and its **Must-have** or **Nice-to-have** by hand and removes **Unchecked Requests**; applying it is a
+**Refinement**.
+_Avoid_: filters editor, filter panel
+
 **Snapshot**:
 The cached **Listings** from one provider search of one city (such as Austin's rental listings), with when they
 were fetched and whether they hold every **Listing** that search matches. A Snapshot that holds only some of them

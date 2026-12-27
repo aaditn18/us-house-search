@@ -70,10 +70,17 @@ function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least,
     .optional();
 }
 
+/** The most bedrooms or bathrooms a search takes. */
+export const ROOMS_MOST = 20;
+/** The largest size a search takes, in square feet. */
+export const SQUARE_FEET_MOST = 100_000;
+/** The most ZIPs a search takes. */
+export const ZIPS_MOST = 10;
+
 const zipList = z
   .array(z.string().regex(/^\d{5}$/, "each of criteria.zips must be 5 digits"))
   .min(1)
-  .max(10, "criteria.zips takes at most 10 ZIPs");
+  .max(ZIPS_MOST, `criteria.zips takes at most ${ZIPS_MOST} ZIPs`);
 const typeList = z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length);
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
@@ -97,18 +104,20 @@ export const criteriaInput = z.object({
     "The lowest price in dollars: a total for sale, or a rent per month.",
     "The highest price in dollars: a total for sale, or a rent per month.",
   ]),
-  beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(20), [
+  beds: rangeInput("beds", z.number().int("criteria.beds must be whole").min(0).max(ROOMS_MOST), [
     "The fewest bedrooms wanted.",
     "The most bedrooms wanted; 0 is a studio.",
   ]),
-  baths: rangeInput("baths", z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(20), [
-    "The fewest bathrooms wanted.",
-    "The most bathrooms wanted.",
-  ]),
-  squareFeet: rangeInput("squareFeet", z.number().int("criteria.squareFeet must be whole").min(1).max(100_000), [
-    "The smallest size wanted, in square feet.",
-    "The largest size wanted, in square feet.",
-  ]),
+  baths: rangeInput(
+    "baths",
+    z.number().multipleOf(0.5, "criteria.baths must be whole or half baths").min(0).max(ROOMS_MOST),
+    ["The fewest bathrooms wanted.", "The most bathrooms wanted."],
+  ),
+  squareFeet: rangeInput(
+    "squareFeet",
+    z.number().int("criteria.squareFeet must be whole").min(1).max(SQUARE_FEET_MOST),
+    ["The smallest size wanted, in square feet.", "The largest size wanted, in square feet."],
+  ),
   propertyTypes: z
     .object({ types: typeList, priority, ideally: z.object({ types: typeList }).optional().describe(IDEALLY) })
     .refine(mustOnly, mustOnlyError("propertyTypes"))

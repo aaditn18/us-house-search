@@ -53,6 +53,8 @@ function refinementContext(
   return [
     `The person changed the search in the panel: ${changeParts(change).join("; ")}.`,
     `Until a later search_homes call replaces it, refine from this search: ${JSON.stringify({ criteria, uncheckedRequests })}.`,
+    // The owner's decision in #54: what the person set by hand survives the next turn's Query Check.
+    "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
     `The panel now shows: ${summary} cheaperMax: ${JSON.stringify(cheaperMax)}.`,
   ].join(" ");
 }

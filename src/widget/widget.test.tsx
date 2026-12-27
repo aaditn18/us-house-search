@@ -430,7 +430,12 @@ test("when a Refinement fails, keyboard focus stays on the × that started it", 
 });
 
 test("applying the All filters editor runs refine_search with the edited Criteria and tells the model the Change", async () => {
-  const cheaper: Criteria = { ...panelCriteria, price: { max: 540000 as Dollars, priority: "must" } };
+  const cheaper: Criteria = {
+    ...panelCriteria,
+    price: { max: 540000 as Dollars, priority: "must" },
+    beds: { min: 3, priority: "nice" },
+    baths: { min: 2, priority: "must" },
+  };
   const { host, refines, contexts, deliver } = fakeHost({
     refined: async () => editableResult([home("9 New St")], cheaper),
   });
@@ -441,9 +446,21 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   fireEvent.change(within(screen.getByRole("group", { name: "Price" })).getByLabelText("Max"), {
     target: { value: "540000" },
   });
+  fireEvent.change(within(screen.getByRole("group", { name: "Beds" })).getByLabelText("Priority"), {
+    target: { value: "nice" },
+  });
+  fireEvent.change(within(screen.getByRole("group", { name: "Baths" })).getByLabelText("Min"), {
+    target: { value: "2" },
+  });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
 
   expect(refines).toEqual([{ criteria: cheaper, uncheckedRequests: [] }]);
   expect(screen.getByText("9 New St")).toBeTruthy();
-  expect(contexts[0]).toContain("The person changed the search in the panel: Under $600k → Under $540k.");
+  expect(contexts[0]).toContain(
+    "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Nice: 3+ bd; added 2+ ba.",
+  );
+  // The owner's decision in #54: what the person set by hand survives the next chat turn's Query Check.
+  expect(contexts[0]).toContain(
+    "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
+  );
 });

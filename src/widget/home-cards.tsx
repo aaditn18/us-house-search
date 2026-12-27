@@ -9,7 +9,7 @@ import {
 } from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
-import { type EditorRow, FiltersEditor } from "./filters-editor.tsx";
+import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
@@ -101,23 +101,28 @@ export function HomeCards({
   const refine = (refinement: PanelRefinement) => {
     if (refining !== "updating") onRefine?.(refinement);
   };
-  // The "All filters" editor, open at a chip's row or at the top; closing hands focus back to what opened it.
+  // The Criteria Editor, open at a chip's row or at the top; closing hands focus back to what opened it. Like the ×, it
+  // waits while a Refinement runs, whose answer would replace the search being edited.
   const [editorAt, setEditorAt] = useState<EditorRow | undefined>(undefined);
   const opener = useRef<HTMLElement | null>(null);
-  const openEditor = (row: EditorRow) => {
-    opener.current = document.activeElement as HTMLElement | null;
+  const openEditor = (row: EditorRow, from: HTMLElement) => {
+    if (refining === "updating") return;
+    opener.current = from;
     setEditorAt(row);
   };
-  const closeEditor = () => {
-    setEditorAt(undefined);
-    opener.current?.focus();
-  };
+  const closeEditor = () => setEditorAt(undefined);
+  // Only once the dialog is gone: while it is open the modal makes the panel inert, and focus can't land there.
+  useEffect(() => {
+    if (editorAt !== undefined || !opener.current) return;
+    opener.current.focus();
+    opener.current = null;
+  }, [editorAt]);
   const rowOf = (label: string): EditorRow => {
     const source = search && chipSource(search, label);
     return source ? ("request" in source ? "unchecked" : source.field) : null;
   };
   const editor = search && editorAt !== undefined && (
-    <FiltersEditor
+    <CriteriaEditor
       search={search}
       at={editorAt}
       onClose={closeEditor}
@@ -132,7 +137,12 @@ export function HomeCards({
     <ul ref={chipsRef} className="chips" aria-label="Criteria" tabIndex={-1}>
       {search && (
         <li className="chip all">
-          <button type="button" className="open" onClick={() => openEditor(null)}>
+          <button
+            type="button"
+            className="open"
+            aria-disabled={refining === "updating"}
+            onClick={(event) => openEditor(null, event.currentTarget)}
+          >
             All filters
           </button>
         </li>
@@ -142,7 +152,12 @@ export function HomeCards({
         return (
           <li key={label} className={`chip ${priority}`} aria-label={`${label}, ${priorityName[priority]}`}>
             {search ? (
-              <button type="button" className="open" onClick={() => openEditor(rowOf(label))}>
+              <button
+                type="button"
+                className="open"
+                aria-disabled={refining === "updating"}
+                onClick={(event) => openEditor(rowOf(label), event.currentTarget)}
+              >
                 {label}
               </button>
             ) : (

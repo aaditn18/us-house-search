@@ -61,13 +61,11 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .chip .open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .chip .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 .chip.all { background: var(--surface); color: var(--text); border-color: var(--line); }
-/* The "All filters" editor sits over the panel, one row per Criterion. */
-.editor-backdrop {
-  position: fixed; inset: 0; z-index: 10; display: grid; place-items: start center; padding: 24px 16px;
-  overflow-y: auto; background: light-dark(rgb(0 0 0 / 35%), rgb(0 0 0 / 55%));
-}
+/* The Criteria Editor ("All filters"), a modal dialog over the panel, one row per Criterion. */
+.editor::backdrop { background: light-dark(rgb(0 0 0 / 35%), rgb(0 0 0 / 55%)); }
 .editor {
-  width: min(560px, 100%); padding: 20px 24px; border: 1px solid var(--line);
+  width: min(560px, calc(100% - 32px)); max-height: calc(100% - 48px); margin: 24px auto; overflow-y: auto;
+  padding: 20px 24px; border: 1px solid var(--line);
   border-radius: var(--border-radius-lg, 12px); background: var(--surface); color: var(--text);
 }
 .editor h2 { margin: 0 0 12px; font-size: 20px; }
