@@ -291,4 +291,22 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .questions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ask .failed { margin: 8px 0 0; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }
+/* The Results Map in the chat. The street picture is light in both themes, so its pins and background are too. */
+.results-map { max-width: 700px; padding: 4px 0; }
+.results-map .range { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.map-area {
+  position: relative; overflow: hidden; aspect-ratio: 700 / 420; background: #eef1ee;
+  border-radius: var(--border-radius-lg, 12px);
+}
+.map-area ul { margin: 0; padding: 0; list-style: none; }
+/* A pin is a white bubble whose pointer's tip is on its Home. */
+.map-pin {
+  position: absolute; transform: translate(-50%, calc(-100% - 7px)); padding: 3px 8px; border-radius: 999px;
+  border: 2px solid var(--accent); background: #ffffff; color: #0d0d0d; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap;
+}
+.map-pin::after {
+  content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+  border: 6px solid transparent; border-bottom: 0; border-top: 8px solid var(--accent);
+}
 `;

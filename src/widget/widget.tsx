@@ -5,6 +5,7 @@ import type { Home, OpenHome, Searched, SearchResult, WidgetHomes, ZillowListing
 import { fullAddress } from "./card-parts.tsx";
 import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
+import { type MapChannel, type MapMessage, messageIn, noChannel } from "./map-channel.ts";
 
 // How old an answer may be and still take the side panel, only when our server can't name the chat (ChatGPT sent no
 // ids, or the call failed): ChatGPT shows an answer within seconds of the server making it, while a restarted
@@ -37,17 +38,31 @@ async function isNewest(host: Host, searchedAt: number): Promise<boolean | null>
 // Refinement's answer included.
 type Answer = { result: SearchResult } & WidgetHomes;
 type View =
-  { kind: "searching" } | { kind: "failed" } | ({ kind: "results"; arrival: number; refined?: boolean } & Answer);
+  | { kind: "searching" }
+  | { kind: "failed" }
+  // searchedAt is the search_homes answer's, which a Refinement of it keeps, so its Results Map knows its own panel.
+  | ({ kind: "results"; arrival: number; refined?: boolean; searchedAt: number | null } & Answer);
 
 /** A search tool's answer as the widget renders it, or null for an error or an answer without its Homes. */
 function answerOf({ isError, structuredContent, _meta }: ToolResult): Answer | null {
   // Our own server built both parts from parsed values, so they need no second parse here. The full Homes come in
   // _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
-  const { homes: sent, addresses } = (_meta ?? {}) as { homes?: Older[]; addresses?: Record<string, string> };
+  const {
+    homes: sent,
+    addresses,
+    mapPages,
+  } = (_meta ?? {}) as Partial<Omit<WidgetHomes, "homes">> & {
+    homes?: Older[];
+  };
   if (!isError && structuredContent && !sent) console.error("A search result arrived without _meta.homes");
   if (isError || !structuredContent || !sent) return null;
   const homes = sent.map((home) => ({ ...home, detailsUrl: home.detailsUrl ?? handoffUrl(home.address) }));
-  return { result: structuredContent as SearchResult, homes, ...(addresses ? { addresses } : {}) };
+  return {
+    result: structuredContent as SearchResult,
+    homes,
+    ...(addresses ? { addresses } : {}),
+    ...(mapPages ? { mapPages } : {}),
+  };
 }
 
 // A Home saved in a chat before #70, which ChatGPT still serves to the newest widget, has no detailsUrl.
@@ -118,7 +133,16 @@ export type TimingMark = {
  * Renders each search_homes result: as the Results Panel in ChatGPT's side panel, which it asks for when its result
  * first arrives (ADR 0004), and as the inline carousel when it is in the chat, as an earlier search is.
  */
-export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?: (mark: TimingMark) => void }) {
+export function Widget({
+  host,
+  channel = noChannel,
+  logTiming = () => {},
+}: {
+  host: Host;
+  /** Where the Results Panel tells its search's Results Map which Homes it shows. */
+  channel?: MapChannel;
+  logTiming?: (mark: TimingMark) => void;
+}) {
   const [view, setView] = useState<View>({ kind: "searching" });
   const [mode, setMode] = useState(() => host.displayMode().mode);
   const [refining, setRefining] = useState<"updating" | "failed" | null>(null);
@@ -172,17 +196,21 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
             .updateModelContext(openHomeContext(null))
             .catch((error: unknown) => console.error("Telling the model the Quick Look closed failed:", error));
         }
-        const { _meta } = delivered;
+        const searchedAt = (delivered._meta as Partial<Searched> | undefined)?.searchedAt;
         const answer = answerOf(delivered);
         setRefining(null);
         setDraft(null);
         if (!answer) setView({ kind: "failed" });
         else
-          setView((last) => ({ kind: "results", ...answer, arrival: last.kind === "results" ? last.arrival + 1 : 0 }));
+          setView((last) => ({
+            kind: "results",
+            ...answer,
+            arrival: last.kind === "results" ? last.arrival + 1 : 0,
+            searchedAt: searchedAt ?? null,
+          }));
         // Only for the chat's newest answer: ChatGPT restarts a widget on a reload or a scroll back with its old
         // answer, and asking then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be
         // granted, so the widget stays the carousel there.
-        const searchedAt = (_meta as Partial<Searched> | undefined)?.searchedAt;
         if (typeof searchedAt === "number" && host.displayMode().offered.includes("fullscreen")) {
           setOpening(true);
           const giveUp = setTimeout(() => setOpening(false), OPENING_MS);
@@ -211,6 +239,25 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
     };
   }, [host]);
 
+  // The Homes the Results Panel showed last, for its search's Results Map: told as they change, and again to a map that
+  // starts later and asks.
+  const shownPage = useRef<Extract<MapMessage, { kind: "show" }> | null>(null);
+  useEffect(
+    () =>
+      channel.listen((received) => {
+        const message = messageIn(received);
+        const shown = shownPage.current;
+        if (message?.kind === "ask" && shown?.searchedAt === message.searchedAt) channel.send(shown);
+      }),
+    [channel],
+  );
+  const showPage = (page: number) => {
+    // An answer from before the Results Map holds no pages.
+    if (view.kind !== "results" || view.searchedAt === null || !view.mapPages) return;
+    shownPage.current = { kind: "show", searchedAt: view.searchedAt, map: view.mapPages[page] ?? null };
+    channel.send(shownPage.current);
+  };
+
   // A panel refinement runs refine_search, whose answer comes back only to this call, never as a tool result (spec #49).
   const refine = async (refinement: PanelRefinement) => {
     setRefining("updating");
@@ -229,7 +276,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       // The search bar keeps the person's own words, since a panel refinement has none (spec #49).
       const query = last.kind === "results" ? last.result.query : answer.result.query;
       const arrival = last.kind === "results" ? last.arrival + 1 : 0;
-      return { kind: "results", ...answer, result: { ...answer.result, query }, arrival, refined: true };
+      const searchedAt = last.kind === "results" ? last.searchedAt : null;
+      return { kind: "results", ...answer, result: { ...answer.result, query }, arrival, refined: true, searchedAt };
     });
     // The Refinement's update replaces what an open Home told the model, and its answer closes the Quick Look.
     homeOpen.current = false;
@@ -304,6 +352,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         listings={listings}
         loadListing={loadListing}
         onOpenHome={tellOpenHome}
+        onShowPage={showPage}
       />
     );
   }

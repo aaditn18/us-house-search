@@ -31,6 +31,7 @@ import type {
   SearchResult,
   Status,
   WidgetHomes,
+  WidgetMap,
   ZillowListing,
 } from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
@@ -44,6 +45,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import { resultsMaps } from "../maps/results-map.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
@@ -61,8 +63,8 @@ const replyRule = (headline: Headline) =>
     ? "no question of your own: the headline already suggests a change."
     : "one next step as a question.") +
   " Say the Homes and chips are in the panel, where the person can edit the chips, or they can just tell you what to" +
-  " change. Never list, tabulate, map or re-filter the Homes the cards show; never call a Similar Home a match; use a Home's" +
-  " reference only when the person asks about that Home; never describe who an area suits or call it safe.";
+  " change. Never list, tabulate or re-filter the Homes the cards show, or draw a map of your own; never call a Similar" +
+  " Home a match; use a Home's reference only when the person asks about that Home; never describe who an area suits or call it safe.";
 
 const kindFor: Record<Status, ListingKind> = { forSale: "sale", forRent: "rental" };
 
@@ -154,10 +156,10 @@ function countLine(
 export type ServerInputs = {
   /** Where search_homes gets each city's Snapshots. */
   provider: ListingsProvider;
-  /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
-  readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes, refine_search, open_home or zillow_listing call. */
-  log: (entry: SearchLog | OpenHomeLog | ZillowListingLog) => void;
+  /** Reads one widget's complete HTML document, once per request, so a new build is served without a restart. */
+  readWidgetHtml: (widget: WidgetName) => Promise<string>;
+  /** Receives one entry per search_homes, show_results_map, refine_search, open_home or zillow_listing call. */
+  log: (entry: SearchLog | ShowMapLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
   /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
@@ -171,6 +173,15 @@ export type ServerInputs = {
   /** The drive from each Home to the Commute Locations a person named, kept in memory only (ADR 0007). */
   commutes: CommuteTimes;
 };
+
+/** The widgets the server serves: the Home Cards of a search, and its Results Map. */
+export type WidgetName = "home-cards" | "results-map";
+
+/**
+ * What each show_results_map call logs: whether there was a map to show, and how long it took. Never the search, its
+ * Homes or the chat's ids.
+ */
+export type ShowMapLog = { event: "show_results_map"; outcome: "map" | "nothing"; durationMs: number };
 
 /**
  * What each open_home call logs: how it ended and how long it took. Never the Home's id or address, the chat's ids or
@@ -277,10 +288,15 @@ function replyFor(
     outcome: Outcome,
     result: ResultParts,
     text = result.summary,
-    { homes, addresses }: WidgetHomes = noHomes,
+    { homes, addresses, mapPages }: WidgetHomes = noHomes,
   ) => {
     Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-    const widget: WidgetHomes & Searched = { homes, ...(addresses ? { addresses } : {}), ...searched };
+    const widget: WidgetHomes & Searched = {
+      homes,
+      ...(addresses ? { addresses } : {}),
+      ...(mapPages ? { mapPages } : {}),
+      ...searched,
+    };
     return {
       content: [{ type: "text" as const, text }],
       // The model sees the first PLACES, as it did before the panel held more for "Show more".
@@ -290,7 +306,7 @@ function replyFor(
   };
 }
 
-/** Builds the US House Search MCP server: the search_homes tool and its widget. */
+/** Builds the US House Search MCP server: search_homes, show_results_map, their widgets and the tools those call. */
 export async function createServer({
   provider,
   readWidgetHtml,
@@ -302,7 +318,6 @@ export async function createServer({
   places,
   commutes,
 }: ServerInputs): Promise<McpServer> {
-  const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so it loads images only from our origin, for the maps, and from Zillow's image
   // servers when listing photos are on, which are shown from there and never copied (ADR 0006).
@@ -319,23 +334,26 @@ export async function createServer({
   };
   // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
   // a new build or a new CSP gets a new address, and ChatGPT fetches it instead of showing the old one.
-  const fingerprint = createHash("sha256")
-    .update(JSON.stringify([widgetHtml, meta]))
-    .digest("hex")
-    .slice(0, 12);
-  const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
-
-  // Every fingerprinted address gets the newest build: a chat may still hold the tool list from an older build.
-  server.registerResource(
-    "Home cards",
-    new ResourceTemplate("ui://widget/home-cards-{fingerprint}.html", {
-      list: async () => ({ resources: [{ uri: widgetUri, name: "Home cards", mimeType: RESOURCE_MIME_TYPE }] }),
-    }),
-    { mimeType: RESOURCE_MIME_TYPE },
-    async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: meta }],
-    }),
-  );
+  const registerWidget = async (name: WidgetName, title: string): Promise<string> => {
+    const html = await readWidgetHtml(name);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([html, meta]))
+      .digest("hex")
+      .slice(0, 12);
+    const newest = `ui://widget/${name}-${fingerprint}.html`;
+    // Every fingerprinted address gets the newest build: a chat may still hold the tool list from an older build.
+    server.registerResource(
+      title,
+      new ResourceTemplate(`ui://widget/${name}-{fingerprint}.html`, {
+        list: async () => ({ resources: [{ uri: newest, name: title, mimeType: RESOURCE_MIME_TYPE }] }),
+      }),
+      { mimeType: RESOURCE_MIME_TYPE },
+      async (uri) => ({ contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: html, _meta: meta }] }),
+    );
+    return newest;
+  };
+  const cardsUri = await registerWidget("home-cards", "Home cards");
+  const mapUri = await registerWidget("results-map", "Results map");
 
   // Runs one search tool call and logs it once, even when it fails: what happened, never the request.
   const logged = async <R>(
@@ -422,6 +440,8 @@ export async function createServer({
       ...home,
       mapUrl: maps?.urlFor(home) ?? null,
     }));
+    const mapPages = resultsMaps(sent);
+    chat?.mapped(searched.searchedAt, mapPages[0] ?? null);
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };
     // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
@@ -459,9 +479,15 @@ export async function createServer({
     const text = [
       // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
       `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${later}${changeWords(change)}${headline}`,
+      // The map tool finds the search by the chat's ids, so without them there is nothing to call it for.
+      ...(chat && sent.length > 0 ? ["Now call show_results_map, before you reply."] : []),
       replyRule(result.headline),
     ].join(" ");
-    return reply("results", result, text, { homes: sent, ...(timed ? { addresses: timed.addresses } : {}) });
+    return reply("results", result, text, {
+      homes: sent,
+      mapPages,
+      ...(timed ? { addresses: timed.addresses } : {}),
+    });
   };
 
   registerAppTool(
@@ -514,13 +540,14 @@ export async function createServer({
         "'kid-friendly' might be a school within 1 mile and 3+ beds, both nice. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
         "uncheckedRequests: leave them out.",
-        "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes the",
-        "cards show; never call a Similar Home a match; never describe who an area suits or call it safe.",
+        "When a result has Homes, call show_results_map next, before you reply, unless its text doesn't ask for it.",
+        "Reply as each result's text says: at most three sentences; never list, tabulate or re-filter the Homes the",
+        "cards show, or draw a map of your own; never call a Similar Home a match; never describe who an area suits or call it safe.",
         `Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it`,
         "out when they name none, and tell them when they ask for another city that it isn't covered yet.",
       ].join(" "),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-      _meta: { ui: { resourceUri: widgetUri } },
+      _meta: { ui: { resourceUri: cardsUri } },
       inputSchema: z.object({
         query: z
           .string()
@@ -596,6 +623,40 @@ export async function createServer({
     },
   );
 
+  // The Results Map (spec #89): a second tool because ChatGPT shows one widget per tool call. It takes no arguments, so
+  // code alone picks the Homes it pins.
+  registerAppTool(
+    server,
+    "show_results_map",
+    {
+      title: "Show the results on a map",
+      description: [
+        "Shows one map in the chat that pins the first Homes of the chat's newest search_homes result. Call it right",
+        "after every search_homes call that found Homes, before you reply. Never call it when a search found no Homes.",
+      ].join(" "),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { resourceUri: mapUri } },
+      inputSchema: z.object({}),
+    },
+    async (_, ctx) => {
+      const started = performance.now();
+      const newest = memory.newestAnswer(idsOf(ctx.mcpReq._meta));
+      const map = newest?.map ?? null;
+      const text = map
+        ? "The map is on screen above your reply, pinning the Homes the panel shows first. Now reply as the search" +
+          " result's text says: draw no map of your own, and don't list the Homes."
+        : "There are no Homes to map. Don't call this again until a search finds Homes, and draw no map of your own.";
+      const widget: WidgetMap = { map, ...(newest ? { searchedAt: newest.searchedAt } : {}) };
+      const outcome = map ? "map" : "nothing";
+      log({ event: "show_results_map", outcome, durationMs: Math.round(performance.now() - started) });
+      return {
+        content: [{ type: "text" as const, text }],
+        structuredContent: { pinned: map?.homes.length ?? 0 },
+        _meta: widget,
+      };
+    },
+  );
+
   // The Results Panel's chip edits (spec #49): the full Criteria the panel now shows, with no typed words, so it skips
   // the query check, which compares numbers in typed words. Only the widget calls it, never the model.
   registerAppTool(
@@ -647,7 +708,8 @@ export async function createServer({
       const newestAnswer = memory.newestAnswer(ids);
       // Null only when ChatGPT sends no ids to name the chat. A named chat with no answer in memory had its answers
       // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
-      const newest = !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer;
+      const newest =
+        !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer.searchedAt;
       return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
     },
   );

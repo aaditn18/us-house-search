@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Criteria } from "../homes/criteria.ts";
+import type { ResultsMap } from "../maps/results-map.ts";
 
 /** How long a chat's memory lasts after its last search. */
 export const CHAT_MEMORY_HOURS = 24;
@@ -24,22 +25,32 @@ export type Chat = {
   accept: (criteria: Criteria) => void;
   /** Remembers that search_homes answered at this time, so an older answer is no longer the newest (ADR 0004). */
   answered: (searchedAt: number) => void;
+  /** Remembers the Results Map of the search answered at this time, unless a newer answer has replaced it. */
+  mapped: (searchedAt: number, map: ResultsMap | null) => void;
 };
+
+/** A chat's newest search_homes answer: when it was made, in milliseconds since the epoch, and its map, if any. */
+export type NewestAnswer = { searchedAt: number; map: ResultsMap | null };
 
 export type ChatMemory = {
   /**
    * The chat these ids name, which lasts another 24 hours from now: null without both ids, so a call that lacks one
-   * gets no memory. Ids and searches are kept only as hashes, and nothing leaves the process.
+   * gets no memory. Ids and rejected searches are kept only as hashes, and nothing leaves the process.
    */
   chat: (ids: ChatIds) => Chat | null;
   /**
-   * When the chat's newest search_homes answer was made, in milliseconds since the epoch: null without both ids, or
-   * when the memory holds no answer of the chat. Only reads, so it never keeps a chat alive.
+   * The chat's newest search_homes answer: null without both ids, or when the memory holds no answer of the chat. Only
+   * reads, so it never keeps a chat alive.
    */
-  newestAnswer: (ids: ChatIds) => number | null;
+  newestAnswer: (ids: ChatIds) => NewestAnswer | null;
 };
 
-type Stored = { last: Criteria | null; rejected: Set<string>; lastSearchAt: number; newestAnswer: number | null };
+type Stored = {
+  last: Criteria | null;
+  rejected: Set<string>;
+  lastSearchAt: number;
+  newestAnswer: NewestAnswer | null;
+};
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -71,7 +82,10 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
           stored.last = criteria;
         },
         answered: (searchedAt) => {
-          stored.newestAnswer = Math.max(stored.newestAnswer ?? searchedAt, searchedAt);
+          if (searchedAt >= (stored.newestAnswer?.searchedAt ?? 0)) stored.newestAnswer = { searchedAt, map: null };
+        },
+        mapped: (searchedAt, map) => {
+          if (stored.newestAnswer?.searchedAt === searchedAt) stored.newestAnswer.map = map;
         },
       };
     },
