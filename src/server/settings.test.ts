@@ -62,7 +62,7 @@ test("listing photos come from SerpApi only when PHOTO_SOURCE is serpapi", () =>
 
 const photosOff = "Listing photos are off: PHOTO_SOURCE is none, so the Quick Look shows the map.";
 const placesOff = (missing: string) =>
-  `Everyday Places are off: ${missing} not set, so only distances already saved are checked.`;
+  `Commute times and new Everyday Places are off: ${missing} not set, so only distances already saved are checked.`;
 const rentCastOff = "Live RentCast data is off: RENTCAST_API_KEY is not set, so only cached Snapshots are served.";
 test.each([
   [

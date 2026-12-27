@@ -7,7 +7,9 @@ import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
   type Change,
+  type Criteria,
   type CriterionId,
+  capitalized,
   changeBetween,
   changeParts,
   chipsFor,
@@ -43,6 +45,7 @@ import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
+import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
@@ -109,8 +112,12 @@ function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number |
 }
 
 // Both providers' data is free to use with a credit (OpenRouteService's terms, and OpenStreetMap's licence).
-const PLACE_CREDITS =
-  " Road distances: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap contributors.";
+function placeCredits({ nearby, commutes }: Criteria): string {
+  const used = [nearby ? "road distances" : "", commutes ? "travel times" : ""].filter(Boolean).join(" and ");
+  return used === ""
+    ? ""
+    : ` ${capitalized(used)}: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap contributors.`;
+}
 
 // "from all 18 of the city's listings", or "from 1,000 of Austin's 9,612 listings" for a Sample: one wording for the
 // model's count line and the panel's note, so the two never describe a search differently.
@@ -161,6 +168,8 @@ export type ServerInputs = {
   photos: ListingPhotos | null;
   /** How far each Home is from the closest Everyday Places, worked out in the background. */
   places: EverydayPlaces;
+  /** The drive from each Home to the Commute Locations a person named, kept in memory only (ADR 0007). */
+  commutes: CommuteTimes;
 };
 
 /**
@@ -255,6 +264,8 @@ const nothing = {
   updatedDaysAgo: null,
 } satisfies Partial<ResultParts>;
 
+const noHomes: WidgetHomes = { homes: [] };
+
 /** How a search's answer is sent, with the log entry filled to match. */
 function replyFor(
   entry: Entry,
@@ -262,9 +273,14 @@ function replyFor(
   searched: Searched,
 ) {
   // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
-  return (outcome: Outcome, result: ResultParts, text = result.summary, homes: Home[] = []) => {
+  return (
+    outcome: Outcome,
+    result: ResultParts,
+    text = result.summary,
+    { homes, addresses }: WidgetHomes = noHomes,
+  ) => {
     Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-    const widget: WidgetHomes & Searched = { homes, ...searched };
+    const widget: WidgetHomes & Searched = { homes, ...(addresses ? { addresses } : {}), ...searched };
     return {
       content: [{ type: "text" as const, text }],
       // The model sees the first PLACES, as it did before the panel held more for "Show more".
@@ -284,6 +300,7 @@ export async function createServer({
   cached,
   photos,
   places,
+  commutes,
 }: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
@@ -390,8 +407,11 @@ export async function createServer({
     // The step before matching: the Homes gain their miles, and a Criterion no Home can be checked against sits this
     // search out, though it stays in the search's Criteria.
     const kinds = criteria.nearby?.map(({ kind }) => kind) ?? [];
-    const { homes, cantCheck }: { homes: Home[]; cantCheck: NotChecked } =
+    const near: { homes: Home[]; cantCheck: NotChecked } =
       kinds.length > 0 ? await places.closest(city, parsed.homes, kinds) : { homes: parsed.homes, cantCheck: {} };
+    const timed = criteria.commutes ? await commutes.drives(city, near.homes, criteria.commutes) : null;
+    const homes = timed?.homes ?? near.homes;
+    const cantCheck: NotChecked = { ...near.cantCheck, ...timed?.cantCheck };
     const applied = (Object.keys(cantCheck) as Exclude<CriterionId, "city" | "status">[]).reduce(
       withoutCriterion,
       criteria,
@@ -414,7 +434,7 @@ export async function createServer({
       chips: chipsFor(criteria, uncheckedRequests, cantCheck),
       title: titleFor(criteria),
       summary,
-      note: `${coverageNote(city, coverage, staleDays)}${applied.nearby ? PLACE_CREDITS : ""}`,
+      note: `${coverageNote(city, coverage, staleDays)}${placeCredits(applied)}`,
       ...counts,
       checked: coverage.checked,
       sample: !coverage.complete,
@@ -429,17 +449,19 @@ export async function createServer({
     const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
     const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
     const notChecked = notCheckedIn(criteria, cantCheck);
-    const later =
-      notChecked.length > 0
-        ? ` Couldn't check this time: ${notChecked.join("; ")}. Keep it in the criteria: the next search tries again.`
-        : "";
+    const whys = Object.values(cantCheck);
+    const later = [
+      notChecked.length > 0 ? ` Couldn't check this time: ${notChecked.join("; ")}.` : "",
+      whys.some((why) => why !== "addressNotFound") ? " Keep it in the criteria: the next search tries again." : "",
+      whys.includes("addressNotFound") ? " Ask the person for the full street address of any not found." : "",
+    ].join("");
     const headline = ` Headline: ${result.headline.fact}`;
     const text = [
       // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
       `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${later}${changeWords(change)}${headline}`,
       replyRule(result.headline),
     ].join(" ");
-    return reply("results", result, text, sent);
+    return reply("results", result, text, { homes: sent, ...(timed ? { addresses: timed.addresses } : {}) });
   };
 
   registerAppTool(
@@ -465,12 +487,18 @@ export async function createServer({
         "nearby is for a gym, grocery store, school or laundry close to home, in miles by road to the closest one: 'near'",
         "is maxMiles 1 and 'walking distance' is maxMiles 0.5, unless the person gives a distance. Parks and any other",
         "kind of place are uncheckedRequests, and so is how good a school is.",
-        "Zips, price, beds, baths, squareFeet, propertyTypes and each nearby entry take priority must when the person needs it or",
+        "commutes is for the drive to places in the person's life, at most 5, each with its own name, address and",
+        "maxMinutes: '25 min to my office at 1100 Congress Ave' is { name: 'office', address: '1100 Congress Ave',",
+        "maxMinutes: 25 }. Fill it only with an address or landmark the person gave ('UT Austin' is its own address):",
+        "when they gave none, pass their words ('25 min to my office') as an uncheckedRequest, and then ask for the address.",
+        "With no time given ('close to my office at …') it is 30 minutes. Only driving is covered. Walking, cycling, transit",
+        "and 'within 2 miles of' an address are uncheckedRequests.",
+        "Zips, price, beds, baths, squareFeet, propertyTypes and each nearby or commutes entry take priority must when the person needs it or",
         "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
         "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
         "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
-        "the same shape and within the need, for any of those criteria but nearby: '3+ beds, ideally 4' is beds { min: 3,",
+        "the same shape and within the need, for any of those criteria but nearby and commutes: '3+ beds, ideally 4' is beds { min: 3,",
         "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",
         "'78759'], priority: must, ideally: { codes: ['78758'] } }. A wish with no need, such as 'bonus if it's in the",
         "Domain', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",

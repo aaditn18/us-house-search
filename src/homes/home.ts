@@ -33,6 +33,8 @@ export type Dollars = Branded<number, "Dollars">;
 export type SquareFeet = Branded<number, "SquareFeet">;
 /** A distance by road in miles. */
 export type Miles = Branded<number, "Miles">;
+/** A drive in whole minutes. */
+export type Minutes = Branded<number, "Minutes">;
 /** A date and time in ISO 8601 form, such as "2026-11-02T00:00:00.000Z". */
 export type IsoDateTime = Branded<string, "IsoDateTime">;
 
@@ -55,6 +57,11 @@ export type Home = {
   location: { lat: number; lng: number };
   /** The closest Everyday Place of each kind worked out for this search; null when no road leads to any. */
   nearby?: Partial<Record<PlaceKind, ClosestPlace | null>>;
+  /**
+   * The drive to each Commute Location worked out for this search, by the name commuteKey gives it; null when no road
+   * leads there.
+   */
+  commutes?: Record<string, Minutes | null>;
   /** The Home's first listing photo, once the widget has opened it and found one (ADR 0006); the server sends null. */
   photoUrl: string | null;
   /** Where the card loads a map of the Home's location, or null when maps are off. */
@@ -124,8 +131,11 @@ export type HomeRef = {
   similar: boolean;
 };
 
-/** What search_homes gives only the widget, in the result's _meta: the full Homes it shows. */
-export type WidgetHomes = { homes: Home[] };
+/**
+ * What search_homes gives only the widget, in the result's _meta: the full Homes it shows, and the full address each
+ * Commute Location matched, by the name commuteKey gives it, which the editor shows.
+ */
+export type WidgetHomes = { homes: Home[]; addresses?: Record<string, string> };
 
 /**
  * The time search_homes answered, in milliseconds since the epoch, in every answer's _meta: a widget asks for the side

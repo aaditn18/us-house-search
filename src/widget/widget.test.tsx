@@ -1457,3 +1457,25 @@ test("a refused question's alert stays with its Home: stepping to the next Home 
 
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("the editor shows the address the server matched, and the model hears the Commute Locations edited by hand", async () => {
+  const office = { name: "office", address: "1100 Congress Ave", maxMinutes: 25, priority: "must" };
+  const criteria = { ...withoutBeds, commutes: [office] } as typeof withoutBeds;
+  const delivered = editableResult([home("4217 Berkman Dr")], criteria);
+  const answer = {
+    ...delivered,
+    _meta: { ...(delivered._meta as object), addresses: { office: "1100 Congress Avenue, Austin" } },
+  };
+  const { host, refines, contexts, deliver } = fakeHost({ refined: async () => answer });
+  render(<Widget host={host} />);
+  await deliver(answer);
+
+  fireEvent.click(screen.getByRole("button", { name: "≤ 25 min to office" }));
+  expect(screen.getByText("Matched: 1100 Congress Avenue, Austin")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Within, in minutes"), { target: { value: "35" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  const edited = { criteria: { ...withoutBeds, commutes: [{ ...office, maxMinutes: 35 }] }, uncheckedRequests: [] };
+  expect(refines).toEqual([edited]);
+  expect(contexts[0]).toContain(JSON.stringify(edited.criteria.commutes));
+});

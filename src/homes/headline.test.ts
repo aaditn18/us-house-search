@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Criteria } from "./criteria.ts";
 import { headlineFor } from "./headline.ts";
-import type { Dollars, Home, HomeId, Miles, PropertyType, SquareFeet, Status } from "./home.ts";
+import type { Dollars, Home, HomeId, Miles, Minutes, PropertyType, SquareFeet, Status } from "./home.ts";
 import { matchHomes } from "./match-homes.ts";
 
 // A Home with only the facts a test cares about; the rest are fixed unless a test overrides them.
@@ -235,4 +235,19 @@ test("with few Matches, the headline can loosen an Everyday Place by up to 20%",
     fact: 'Loosening "Gym within 1 mi" by up to 20% adds 3 matches.',
     suggestsChange: true,
   });
+});
+
+test("the headline can drop or loosen one Commute Location by its name", () => {
+  const drive = (id: string, office: number) =>
+    home(id, "forSale", 500000, { commutes: { office: office as Minutes, "ut austin": 50 as Minutes } });
+  const office = { name: "office", address: "1100 Congress Ave", maxMinutes: 25 as Minutes, priority: "must" as const };
+  const campus = { ...office, name: "UT Austin", maxMinutes: 20 as Minutes };
+
+  expect(headline([drive("a", 20)], forSale({ commutes: [office, campus] }))?.fact).toBe(
+    'Dropping "≤ 20 min to UT Austin" finds 1 match.',
+  );
+  const homes = [drive("a", 20), drive("b", 28), drive("c", 29), drive("d", 30), drive("e", 31)];
+  expect(headline(homes, forSale({ commutes: [office] }))?.fact).toBe(
+    'Loosening "≤ 25 min to office" by up to 20% adds 3 matches.',
+  );
 });

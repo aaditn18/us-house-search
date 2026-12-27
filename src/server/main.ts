@@ -5,6 +5,7 @@ import { cityNames } from "../homes/covered-cities.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createSerpApiPhotos } from "../photos/serpapi-photos.ts";
+import { createCommuteTimes } from "../places/commutes.ts";
 import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
@@ -45,6 +46,7 @@ createHttpServer({
   memory: createChatMemory(),
   cached: cachedListings(rentCast),
   places: everydayPlaces,
+  commutes: createCommuteTimes({ ...places, log }),
   photos: createSerpApiPhotos({ ...photos, cacheDir: rentCast.cacheDir }),
   readWidgetHtml,
   log,

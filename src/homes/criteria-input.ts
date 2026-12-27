@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Bounds, Criteria, Priority, Range } from "./criteria.ts";
-import { type Dollars, type Miles, placeKinds, propertyTypes, type SquareFeet } from "./home.ts";
+import { type Bounds, type Criteria, commuteKey, type Priority, type Range } from "./criteria.ts";
+import { type Dollars, type Miles, type Minutes, placeKinds, propertyTypes, type SquareFeet } from "./home.ts";
 import { SALE_PRICE_FROM } from "./query-check.ts";
 
 // The trust boundary where a search's Criteria arrive, from ChatGPT (search_homes) or from the Results Panel
@@ -78,6 +78,12 @@ export const ROOMS_MOST = 20;
 export const SQUARE_FEET_MOST = 100_000;
 /** The shortest and longest distance to an Everyday Place a search takes, in miles. */
 export const PLACE_MILES = { least: 0.1, most: 10 } as const;
+/** The most Commute Locations a search takes. */
+export const COMMUTES_MOST = 5;
+/** The longest a Commute Location's name and address may be, in characters. */
+export const COMMUTE_TEXT = { name: 40, address: 200 } as const;
+/** The shortest and longest drive a search takes, in minutes, and the one used when the person gives none. */
+export const COMMUTE_MINUTES = { least: 1, most: 120, usual: 30 } as const;
 /** The most ZIPs a search takes. */
 export const ZIPS_MOST = 10;
 
@@ -86,6 +92,14 @@ const zipList = z
   .min(1)
   .max(ZIPS_MOST, `criteria.zips takes at most ${ZIPS_MOST} ZIPs`);
 const typeList = z.array(z.enum(propertyTypes)).min(1).max(propertyTypes.length);
+
+// A Commute Location's name or address, on one line.
+const commuteText = (field: keyof typeof COMMUTE_TEXT) =>
+  z
+    .string()
+    .max(COMMUTE_TEXT[field], `each of criteria.commutes takes a ${field} of at most ${COMMUTE_TEXT[field]} characters`)
+    .transform((text) => text.replaceAll(/\s+/g, " ").trim())
+    .pipe(z.string().min(1, `each of criteria.commutes needs a ${field}`));
 
 // The tool's criteria argument: the trust boundary where ChatGPT's reading of the request becomes typed Criteria.
 export const criteriaInput = z.object({
@@ -149,6 +163,27 @@ export const criteriaInput = z.object({
     })
     .optional()
     .describe("Everyday places the person wants close by, one entry per kind, each checked on its own."),
+  commutes: z
+    .array(
+      z.object({
+        name: commuteText("name").describe("A short name in the person's words, such as 'office' or 'UT Austin'."),
+        address: commuteText("address").describe("The street address or landmark the person gave, never a guess."),
+        maxMinutes: z
+          .number()
+          .int("each of criteria.commutes takes whole minutes")
+          .min(COMMUTE_MINUTES.least)
+          .max(COMMUTE_MINUTES.most)
+          .default(COMMUTE_MINUTES.usual)
+          .describe("The longest drive there, in minutes; 30 when the person gives none."),
+        priority,
+      }),
+    )
+    .max(COMMUTES_MOST, `criteria.commutes takes at most ${COMMUTES_MOST}`)
+    .refine((commutes) => new Set(commutes.map(({ name }) => commuteKey(name))).size === commutes.length, {
+      message: "each of criteria.commutes needs a different name",
+    })
+    .optional()
+    .describe("Places the person drives to, such as an office, each checked on its own; at most 5."),
 });
 
 export const uncheckedInput = z
@@ -189,7 +224,7 @@ const once = <V>(items: V[]) => [...new Set(items)];
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
 export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
-  const { status, price, zips, beds, baths, squareFeet, propertyTypes, nearby } = input;
+  const { status, price, zips, beds, baths, squareFeet, propertyTypes, nearby, commutes } = input;
   const zipCodes: Criteria["zips"] = zips && {
     codes: once(zips.codes),
     ...(zips.priority === "nice"
@@ -213,6 +248,9 @@ export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInp
     ...(sizeRange ? { squareFeet: sizeRange } : {}),
     ...(types ? { propertyTypes: types } : {}),
     ...(nearby?.length ? { nearby: nearby.map((place) => ({ ...place, maxMiles: place.maxMiles as Miles })) } : {}),
+    ...(commutes?.length
+      ? { commutes: commutes.map((commute) => ({ ...commute, maxMinutes: commute.maxMinutes as Minutes })) }
+      : {}),
   };
   const priced = rangeOf<Dollars>(price);
   return { city, status, ...facts, ...(priced ? { price: priced } : {}) };

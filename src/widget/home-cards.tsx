@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
+import { COMMUTES_MOST } from "../homes/criteria-input.ts";
 import type { Home, OpenHome, SearchResult, ZillowListing } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
 import {
@@ -57,6 +58,7 @@ function countOf({ matches, similar }: SearchResult): string {
 export function HomeCards({
   result,
   homes,
+  addresses = {},
   layout,
   onRefine,
   onSendMessage,
@@ -72,6 +74,8 @@ export function HomeCards({
 }: {
   result: SearchResult;
   homes: Home[];
+  /** The full address each Commute Location matched, for the Criteria Editor, by the name commuteKey gives it. */
+  addresses?: Record<string, string>;
   layout: Layout;
   /**
    * Sends text to the chat as the person's own message: the search bar's, so ChatGPT stays the one parser (ADR 0003),
@@ -170,6 +174,7 @@ export function HomeCards({
   const editor = search && editorAt !== undefined && (
     <CriteriaEditor
       search={search}
+      addresses={addresses}
       at={editorAt}
       onClose={closeEditor}
       onApply={(edited, change) => {
@@ -225,6 +230,18 @@ export function HomeCards({
           </li>
         );
       })}
+      {search && (search.criteria.commutes ?? []).length < COMMUTES_MOST && (
+        <li className="chip all">
+          <button
+            type="button"
+            className="open"
+            aria-disabled={refining === "updating"}
+            onClick={(event) => openEditor("newCommute", event.currentTarget)}
+          >
+            + Add commute location
+          </button>
+        </li>
+      )}
     </ul>
   );
   const grid = homes.length > 0 && (
