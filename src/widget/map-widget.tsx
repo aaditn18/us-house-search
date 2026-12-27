@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WidgetMap } from "../homes/home.ts";
-import { MAP_SIZE, type Pin, type PinnedHome, placePins, type ResultsMap } from "../maps/results-map.ts";
+import { LABEL_HEIGHT, MAP_SIZE, type Pin, type PinnedHome, placePins, type ResultsMap } from "../maps/results-map.ts";
 import { count, priceText } from "./card-parts.tsx";
 import type { Host } from "./host.ts";
 import { type MapChannel, messageIn } from "./map-channel.ts";
@@ -137,8 +137,8 @@ function groupName({ label, homes }: Pin): string {
   ].join(", ");
 }
 
-// The list's width in pixels, a label's height with its pointer, and the gap kept to the map's edges.
-const LIST = { width: 128, label: 38, gap: 8 };
+// The list's width in pixels, and the gap kept to the map's edges.
+const LIST = { width: 128, gap: 8 };
 
 /** The full price of each Home in a group, over the map beside its pin: on the side with more room, scrolling if short. */
 function GroupList({
@@ -180,11 +180,11 @@ function GroupList({
 
   const height = (width * MAP_SIZE.height) / MAP_SIZE.width;
   const below = height - pin.y - 2 * LIST.gap;
-  const above = pin.y - LIST.label - LIST.gap;
+  const above = pin.y - LABEL_HEIGHT - LIST.gap;
   const place =
     below >= above
       ? { top: pin.y + LIST.gap, maxHeight: below }
-      : { bottom: height - pin.y + LIST.label, maxHeight: above };
+      : { bottom: height - pin.y + LABEL_HEIGHT, maxHeight: above };
   const left = Math.max(LIST.gap, Math.min(pin.x - LIST.width / 2, width - LIST.width - LIST.gap));
   return (
     <ul ref={ref} className="group-list" aria-label={pin.label} style={{ ...place, left, width: LIST.width }}>

@@ -67,14 +67,11 @@ async function startApp({
   await once(server, "listening");
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
+  const chatIds = { "openai/subject": "user-7f3a", "openai/session": "chat-91c2" };
+  const call = async (name: string, args: Record<string, unknown> = {}, _meta: Record<string, unknown> = chatIds) => {
     const client = new Client({ name: "test-client", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
-    const result = await client.callTool({
-      name,
-      arguments: args,
-      _meta: { "openai/subject": "user-7f3a", "openai/session": "chat-91c2" },
-    });
+    const result = await client.callTool({ name, arguments: args, _meta });
     await client.close();
     return result;
   };
@@ -88,8 +85,38 @@ async function startApp({
     return new URL(`${base}${pathname}${search}`);
   };
   const savedPictures = () => readdir(join(cacheDir, "geoapify", "results-maps")).catch(() => [] as string[]);
-  return { base, cacheDir, clock, geoapify, logged, search, shownMap, picture, savedPictures };
+  return { base, cacheDir, clock, geoapify, logged, call, search, shownMap, picture, savedPictures };
 }
+
+test("a search from a chat ChatGPT doesn't name gets no map, so it costs no picture", async () => {
+  const app = await startApp();
+
+  await app.call("search_homes", { query: "homes", criteria: { city: "Austin, TX", status: "forRent" } }, {});
+  await app.search();
+  const { view } = await app.shownMap();
+  await expect.poll(app.savedPictures).not.toEqual([]);
+
+  expect(app.geoapify.requests.map(({ searchParams }) => searchParams.get("center"))).toEqual([
+    `lonlat:${view.lng},${view.lat}`,
+  ]);
+});
+
+test("a picture Geoapify never answers for is given up on, and the log says it timed out", async () => {
+  const signals: unknown[] = [];
+  const stalled = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    signals.push(init?.signal);
+    // Node rejects like this once the signal's time is up.
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  };
+  const app = await startApp({ geoapify: { requests: [], fetch: stalled } });
+
+  await app.search();
+
+  await expect
+    .poll(() => app.logged.filter(({ event }) => event === "results_map_picture"))
+    .toMatchObject([{ outcome: "failed", error: "Geoapify couldn't be reached (TimeoutError)." }]);
+  expect(signals).toEqual([expect.any(AbortSignal)]);
+});
 
 /** A fake Geoapify whose answers wait until `arrive` is called. */
 function slowGeoapify() {

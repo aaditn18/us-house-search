@@ -27,14 +27,15 @@ export type ResultsMap = {
 /** One pin: a Home, or several too close to read apart, pointing at x, y in pixels from the map's top left. */
 export type Pin = { x: number; y: number; label: string; homes: PinnedHome[] };
 
-// Pixels kept clear at the edges, at MAP_SIZE, since a label is up to 90px wide and stands above its point.
-const MARGIN = { x: 80, y: 70 };
+// Pixels kept clear at the edges, at MAP_SIZE: they shrink with the map while the labels don't, so there is room for
+// a "$2,400/mo" label above its point even in a 320px chat.
+const MARGIN = { x: 100, y: 80 };
 // Street level: closer shows no more of where a Home is.
 const CLOSEST_ZOOM = 15;
 // Geoapify's zoom counts from a world 512px wide.
 const WORLD = 512;
 // A label's box in pixels: its height with the pointer and a gap, and its width by its length in the pin's 13px font.
-const LABEL_HEIGHT = 38;
+export const LABEL_HEIGHT = 38;
 const labelWidth = (label: string) => 8 * label.length + 20;
 
 // Web Mercator: where a point sits in the world's square, each axis from 0 to 1, y downwards.

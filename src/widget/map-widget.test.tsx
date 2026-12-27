@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { fakeChannel, fakeHost, home, mapResult, searchResult } from "../../tests/fake-host.ts";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home } from "../homes/home.ts";
@@ -8,7 +8,10 @@ import { type ResultsMap, resultsMaps } from "../maps/results-map.ts";
 import { MapWidget } from "./map-widget.tsx";
 import { Widget } from "./widget.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const SEARCHED = Date.parse("2026-12-27T22:16:05.000Z");
 
@@ -352,4 +355,108 @@ test("after a reload, opening a Home still tells ChatGPT about the Refinement in
   expect(contexts).toHaveLength(1);
   expect(contexts[0]).toContain(JSON.stringify({ criteria: anyBeds, uncheckedRequests: [] }));
   expect(contexts[0]).toContain("The person opened Home 1 of 2");
+});
+
+test("a Refinement whose listings can't be loaded clears the map too", async () => {
+  const channel = fakeChannel();
+  const { structuredContent, _meta } = editable([], criteria);
+  // As the server answers without a Snapshot: no Homes, and no map pages.
+  const { mapPages: _, ...unmapped } = _meta as Record<string, unknown>;
+  const panelHost = fakeHost({ refined: async () => ({ structuredContent, _meta: unmapped }) });
+  const panel = within(render(<Widget host={panelHost.host} channel={channel.join()} />).container);
+  await panelHost.deliver(editable(spread(5), criteria));
+  const { container } = await shownMap(spread(5), channel);
+
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(container.textContent).toBe("No homes to map for the search in the panel.");
+});
+
+test("after 'Show more' and a reload, the grid and the map are both back at the first 10 Homes", async () => {
+  const before = await panelAndMap(spread(23));
+  await act(async () => fireEvent.click(before.panel.getByRole("button", { name: "Show more" })));
+  expect(before.map.getByText("Homes 11–20 of 23")).toBeTruthy();
+  cleanup();
+
+  const remembered = { refinement: null, map: (mapResult(spread(23))._meta as { map: ResultsMap }).map };
+  const { panel, map } = await panelAndMap(spread(23), { remembered });
+
+  expect(within(panel.getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(10);
+  expect(map.getByText("Homes 1–10 of 23")).toBeTruthy();
+});
+
+/** A reloaded panel that gave up waiting for its slow Refinement, so it shows the original search; `answer` ends the wait. */
+async function slowRestore(options: Parameters<typeof fakeHost>[0] = {}) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let release = () => {};
+  const fake = fakeHost({
+    remembered: { refinement: { criteria: anyBeds, uncheckedRequests: [] } },
+    refined: () =>
+      new Promise((resolve) => {
+        release = () => resolve(editable(spread(2, 60), anyBeds));
+      }),
+    ...options,
+  });
+  const { container } = render(<Widget host={fake.host} />);
+  await fake.setMode("fullscreen");
+  await fake.deliver(editable(spread(3), criteria));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+  return { ...fake, panel: within(container), answer: () => act(async () => release()) };
+}
+
+test("while a slow Refinement is still coming back after a reload, no other can start, so neither lands over the other", async () => {
+  const { panel, refines, answer } = await slowRestore();
+  const removeBeds = panel.getByRole("button", { name: "Remove 3+ bd" });
+
+  await act(async () => fireEvent.click(removeBeds));
+
+  expect(removeBeds.getAttribute("aria-disabled")).toBe("true");
+  expect(refines).toHaveLength(1);
+  await answer();
+  expect(panel.getAllByText(/^60 Copy St/).length).toBeGreaterThan(0);
+  expect(panel.getByRole("list", { name: "Homes" }).getAttribute("aria-busy")).not.toBe("true");
+});
+
+test("when a slow Refinement comes back over an open Home, ChatGPT is told that no Home is open", async () => {
+  const { panel, contexts, answer } = await slowRestore();
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: /^Open 1 Copy St/ })));
+  expect(contexts.at(-1)).toContain("The person opened Home 1 of 3");
+
+  await answer();
+
+  expect(contexts).toHaveLength(2);
+  expect(contexts.at(-1)).toContain(JSON.stringify({ criteria: anyBeds, uncheckedRequests: [] }));
+  expect(contexts.at(-1)).not.toContain("The person opened Home");
+});
+
+test("a Refinement the person makes before the server answers wins over the remembered one", async () => {
+  const { panel, refines, answer, answerNewest } = await slowRestore({ holdNewest: true });
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Remove 3+ bd" })));
+
+  await answerNewest();
+  await answer();
+
+  expect(refines).toHaveLength(1);
+  expect(panel.queryByRole("button", { name: "Remove 3+ bd" })).toBeNull();
+});
+
+test("an old Refinement that comes back after a new search leaves the new search alone", async () => {
+  const waiting: ((result: ReturnType<typeof editable>) => void)[] = [];
+  const { panel, deliver, contexts } = await slowRestore({
+    refined: () => new Promise((resolve) => waiting.push(resolve)),
+  });
+  await deliver(editable(spread(4, 80), criteria, SEARCHED + 60_000));
+
+  // The first search's Refinement answers; the second search is still waiting for its own.
+  await act(async () => waiting[0]?.(editable(spread(2, 60), anyBeds)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+
+  expect(panel.getByRole("button", { name: "Remove 3+ bd" }).getAttribute("aria-disabled")).toBe("true");
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: /^Open 80 Copy St/ })));
+  expect(contexts.at(-1)).toContain("The person opened Home 1 of 4");
+  expect(contexts.at(-1)).not.toContain(JSON.stringify(anyBeds));
 });

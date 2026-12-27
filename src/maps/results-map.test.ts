@@ -17,15 +17,34 @@ test("one Home sits at the center of a street-level map", () => {
 });
 
 test("the map is fitted to its Homes, with room for their labels at every edge", () => {
-  // 0.1° apart fills the 540px between the 80px margins at zoom 11.89: 512px of world at zoom 0, doubling each level.
+  // 0.1° apart fills the 500px between the 100px margins at zoom 11.77, rounded down: 512px of world at zoom 0, doubling each level.
   const homes = [pinned("west", 30.3, -97.8), pinned("east", 30.3, -97.7)];
 
   const view = fitView(homes);
   const [west, east] = placePins(homes, view, 700);
 
-  expect(view).toEqual({ lat: 30.3, lng: -97.75, zoom: 11.89 });
-  expect(west?.x).toBeCloseTo(80, -1);
-  expect(east?.x).toBeCloseTo(620, -1);
+  expect(view).toEqual({ lat: 30.3, lng: -97.75, zoom: 11.77 });
+  expect(west?.x).toBeCloseTo(100, -1);
+  expect(east?.x).toBeCloseTo(600, -1);
+});
+
+test("in a phone-width chat, the outermost labels still fit on the map", () => {
+  const rent = { dollars: 2_400 as Dollars, per: "month" as const };
+  // One pair sets the area by its width, the other by its height.
+  const pairs = [
+    [pinned("west", 30.3, -97.9), pinned("east", 30.3, -97.6)],
+    [pinned("north", 30.4, -97.7), pinned("south", 30.2, -97.7)],
+  ].map((pair) => pair.map((one) => ({ ...one, price: rent })));
+
+  const pins = pairs.flatMap((pair) => placePins(pair, fitView(pair), 320));
+
+  expect(pins.map(({ label }) => label)).toEqual(Array(4).fill("$2,400/mo"));
+  for (const { x, y } of pins) {
+    // The label is about 86px wide and centered on its point, and stands 35px above it.
+    expect(x).toBeGreaterThanOrEqual(43);
+    expect(x).toBeLessThanOrEqual(320 - 43);
+    expect(y).toBeGreaterThanOrEqual(35);
+  }
 });
 
 test("a pin lands where Web Mercator puts it, whatever width the map is drawn at", () => {
@@ -49,10 +68,10 @@ test("ten Homes across the city keep every pin on the map, and no two labels tou
 
   expect(pins.flatMap((pin) => pin.homes)).toHaveLength(10);
   for (const { x, y } of pins) {
-    expect(x).toBeGreaterThanOrEqual(79);
-    expect(x).toBeLessThanOrEqual(621);
-    expect(y).toBeGreaterThanOrEqual(69);
-    expect(y).toBeLessThanOrEqual(351);
+    expect(x).toBeGreaterThanOrEqual(99);
+    expect(x).toBeLessThanOrEqual(601);
+    expect(y).toBeGreaterThanOrEqual(79);
+    expect(y).toBeLessThanOrEqual(341);
   }
   // A "$395K" label is over 50px wide and 28px high.
   for (const [index, a] of pins.entries())

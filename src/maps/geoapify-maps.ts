@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { cacheFile, DAY_MS, readJson, writeWhole } from "../cache/api-cache.ts";
+import { cacheFile, DAY_MS, readJson, unreachable, writeWhole } from "../cache/api-cache.ts";
 import type { Home } from "../homes/home.ts";
 import { MAP_SIZE, type MapView } from "./results-map.ts";
 
@@ -11,6 +11,8 @@ export const PICTURE_ROUTE = "/results-map";
 
 // How long a Results Map's picture is kept. It belongs to one search's Homes, so no single Home's removal ends it.
 const PICTURE_DAYS = 14;
+// A new street picture took up to 5 s in the spike.
+const TIMEOUT_MS = 30_000;
 
 /**
  * How one map request ended: served from the saved image, fetched from Geoapify, failed, or unknown: for no cached
@@ -120,10 +122,8 @@ export function createMaps({
     if (failed) return { error: `No map requests since an earlier one failed: ${failed}` };
     const withKey = new URL(request.url);
     withKey.searchParams.set("apiKey", geoapifyKey as string);
-    // Only the cause's code is kept: the error's own message can quote the URL, and with it the key.
-    const response = await fetch(withKey).catch((reason: unknown) => ({
-      unreachable: (reason as { cause?: { code?: unknown } }).cause?.code ?? "no code",
-    }));
+    // Everyone asking for this map waits on this one request, so it may not hang.
+    const response = await fetch(withKey, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(unreachable);
     const contentType = "unreachable" in response ? null : response.headers.get("Content-Type");
     const error =
       "unreachable" in response

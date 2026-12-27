@@ -174,6 +174,8 @@ export function Widget({
   // Whether the server may still say the person refined this search, as after a reload: until then even the panel shows
   // one line, so it never flashes the search from before the Refinement.
   const [checking, setChecking] = useState(false);
+  // Whether the person has refined this search since it arrived, which wins over a Refinement from before a reload.
+  const personRefined = useRef(false);
   // The latest logger, read by the effect's listeners, so a new one never resubscribes them.
   const log = useRef(logTiming);
   log.current = logTiming;
@@ -202,18 +204,31 @@ export function Widget({
     const started = performance.now();
     const mark = (step: TimingMark["step"], detail: Omit<TimingMark, "step" | "ms" | "at"> = {}) =>
       log.current({ step, ms: Math.round(performance.now() - started), at: Date.now(), ...detail });
+    let latest: ToolResult | null = null;
     // Brings back the Refinement this search had before a reload. The model heard of it when it was made, so it isn't told
     // again, but an opened Home's update repeats it. A failure leaves the original search, which the map then follows.
-    const restore = async (refinement: RefinedSearch, searchedAt: number) => {
+    const restore = async (refinement: RefinedSearch, searchedAt: number, delivered: ToolResult) => {
+      // The person may have searched or refined again while the server was asked.
+      if (latest !== delivered || personRefined.current) return;
+      // One Refinement at a time: the person's own waits for this one, whose answer would otherwise land over it.
+      setRefining("updating");
       const answer = await runRefinement(host, refinement, searchedAt);
+      if (latest !== delivered) return;
+      setRefining(null);
       if (!answer) return;
-      refinementNote.current ??= refinementContext(refinement, answer.result);
+      refinementNote.current = refinementContext(refinement, answer.result);
       setView((last) =>
-        // The person may have refined or searched again while a slow answer was on its way.
-        last.kind === "results" && last.searchedAt === searchedAt && !last.refined
+        last.kind === "results"
           ? { ...last, ...answer, result: { ...answer.result, query: last.result.query }, arrival: last.arrival + 1 }
           : last,
       );
+      // The new answer closes a Quick Look opened meanwhile, and this update replaces what it told the model.
+      if (homeOpen.current) {
+        homeOpen.current = false;
+        host
+          .updateModelContext(refinementNote.current)
+          .catch((error: unknown) => console.error("Telling the model the Quick Look closed failed:", error));
+      }
     };
     // performance.now() counts from the iframe's own start.
     mark("started", { sinceLoad: Math.round(started) });
@@ -224,6 +239,8 @@ export function Widget({
       }),
       host.onToolResult((delivered) => {
         mark("result");
+        latest = delivered;
+        personRefined.current = false;
         refinementNote.current = null;
         if (homeOpen.current) {
           homeOpen.current = false;
@@ -257,7 +274,7 @@ export function Widget({
           askNewest(host, searchedAt)
             .then(async ({ newest, refinement }) => {
               mark("newest", { newest });
-              if (refinement) await restore(refinement, searchedAt);
+              if (refinement) await restore(refinement, searchedAt, delivered);
               setChecking(false);
               if (!(newest ?? Date.now() - searchedAt < FRESH_MS)) return;
               mark("panelAsked");
@@ -294,14 +311,16 @@ export function Widget({
     [channel],
   );
   const showPage = (page: number) => {
-    // An answer from before the Results Map holds no pages.
-    if (view.kind !== "results" || view.searchedAt === null || !view.mapPages) return;
-    shownPage.current = { kind: "show", searchedAt: view.searchedAt, map: view.mapPages[page] ?? null };
+    if (view.kind !== "results" || view.searchedAt === null) return;
+    // Homes without pages are an answer from before the Results Map; no Homes, for any reason, leave nothing to map.
+    if (!view.mapPages && homes.length > 0) return;
+    shownPage.current = { kind: "show", searchedAt: view.searchedAt, map: view.mapPages?.[page] ?? null };
     channel.send(shownPage.current);
   };
 
   // A panel refinement runs refine_search, whose answer comes back only to this call, never as a tool result (spec #49).
   const refine = async (refinement: PanelRefinement) => {
+    personRefined.current = true;
     setRefining("updating");
     const answer = await runRefinement(host, refinement, view.kind === "results" ? view.searchedAt : null);
     // Nothing retries by itself: the previous search stays until the person refines again.

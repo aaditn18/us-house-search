@@ -449,8 +449,9 @@ export async function createServer({
       mapUrl: maps?.urlFor(home) ?? null,
     }));
     const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null);
-    // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike).
-    if (maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
+    // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike). A chat
+    // without ids gets no map, so it costs no picture.
+    if (chat && maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
     remember(mapPages[0] ?? null);
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };
