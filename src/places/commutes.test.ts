@@ -106,6 +106,23 @@ test("each Home gets its recorded drive in whole minutes, and the search gets th
   expect(found.addresses).toEqual({ office: "1100 Congress Avenue, Austin, TX 78701, United States of America" });
 });
 
+test("a whole city's Homes are timed in requests of at most 3,500 pairs, as OpenRouteService's free plan takes", async () => {
+  const providers = fakeProviders();
+  const { times } = timesWith(providers);
+  // 4,000 Homes, each at its own spot, as a large city's Listings for sale are, and two Commute Locations.
+  const city = Array.from({ length: 4000 }, (_, index) => at(`h${index}`, -97.9 + index * 0.0001));
+
+  const found = await times.drives(austin, city, [office, commute("gym", "1100 CONGRESS AVE", 30)]);
+
+  const pairs = providers.matrices.map(
+    ({ body }) => (body.sources as unknown[]).length * (body.destinations as unknown[]).length,
+  );
+  expect(pairs.every((count) => count <= 3500)).toBe(true);
+  expect(pairs.reduce((sum, count) => sum + count, 0)).toBe(4000);
+  expect(found.cantCheck).toEqual({});
+  expect(found.homes.every(({ commutes }) => commutes?.office === 20 && commutes?.gym === 20)).toBe(true);
+});
+
 test("the address is searched within 100 miles of the looked-up city's centre, and OpenRouteService gets coordinates only", async () => {
   const providers = fakeProviders();
   const { times } = timesWith(providers);

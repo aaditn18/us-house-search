@@ -35,7 +35,9 @@ The server reads its settings from the environment, or from a `.env` file in the
 | Setting | What it does | Default |
 |---|---|---|
 | `RENTCAST_API_KEY` | Your RentCast key, from the API dashboard at [app.rentcast.io](https://app.rentcast.io) after signing up for the free plan (50 requests a month, billed past that). | unset: no live requests |
-| `RENTCAST_LIVE` | `on` lets a search fetch any US city that isn't cached yet, at one request per listing kind. `off` serves cached cities only. | `off` |
+| `RENTCAST_LIVE` | `on` lets a search fetch any US city that isn't cached yet, at one request per 500 Listings of each kind. `off` serves cached cities only. | `off` |
+| `PHOTO_SOURCE` | `serpapi` shows each opened Home's listing photos and Zillow description, from SerpApi's Zillow lookup (ADR 0006). `none` shows none. | `none` |
+| `SERPAPI_API_KEY` | Your SerpApi key, used only with `PHOTO_SOURCE=serpapi` (capped at 200 lookups in 31 days). | unset: no photos |
 | `CACHE_DIR` | Where API responses are cached: RentCast Snapshots in a `rentcast` folder, map images and lists of places in a `geoapify` folder, road distances in an `openrouteservice` folder. | `.cache/api` |
 | `GEOAPIFY_API_KEY` | Your Geoapify key, from a project at [myprojects.geoapify.com](https://myprojects.geoapify.com) on the free plan (3,000 credits a day). It looks up each city searched (its spelling, centre and area, kept for 90 days) and draws the maps. The server keeps it: the widget never sees it. | unset: no maps, and a city is searched as typed |
 | `OPENROUTESERVICE_API_KEY` | Your OpenRouteService key, from the dashboard at [openrouteservice.org](https://openrouteservice.org) on the free plan (500 matrix requests a day). With `GEOAPIFY_API_KEY`, it works out each Home's closest gym, grocery store, school and laundry by road, and the drive to each Commute Location a person names. | unset: only distances already saved, and no commutes |

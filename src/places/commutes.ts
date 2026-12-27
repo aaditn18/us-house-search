@@ -4,7 +4,7 @@ import { type Commute, commuteId, commuteKey, type NotChecked } from "../homes/c
 import type { Home, Minutes } from "../homes/home.ts";
 import type { CityArea } from "./city-lookup.ts";
 import { type Point, spotOf } from "./geoapify-places.ts";
-import { driveSeconds } from "./openrouteservice.ts";
+import { driveSeconds, PAIRS_MOST } from "./openrouteservice.ts";
 
 /**
  * Homes with the drive to each Commute Location added, the Criteria no Home could be checked against, with why, and
@@ -131,15 +131,22 @@ export function createCommuteTimes({
     return { spot: { lng: lon, lat, address: formatted } };
   }
 
-  // Asks for the drives not known yet, all in one request; whatever fails stays unknown for the next search.
-  // shortcut: one request holds 3,500 pairs, so 5 Commute Locations take up to 700 Homes; a Snapshot has at
-  // most 500 per Status. Split it as everyday-places.ts does once a city's Listings are paged.
+  // Asks for the drives not known yet, in as few requests as OpenRouteService takes (a whole city's Homes need several),
+  // sent together; whatever fails stays unknown for the next search.
   async function time(from: Point[], commuteLocations: Spot[], signal: AbortSignal): Promise<void> {
     const waiting = commuteLocations.filter((spot) => from.some((point) => !minutesTo(spot)?.has(spotOf(point))));
     const missing = from.filter((point) => waiting.some((spot) => !minutesTo(spot)?.has(spotOf(point))));
     if (missing.length === 0 || !openRouteServiceKey) return;
+    const size = Math.max(1, Math.floor(PAIRS_MOST / waiting.length));
+    const batches = Array.from({ length: Math.ceil(missing.length / size) }, (_, index) =>
+      missing.slice(index * size, (index + 1) * size),
+    );
+    await Promise.all(batches.map((batch) => timeBatch(batch, waiting, openRouteServiceKey, signal)));
+  }
+
+  async function timeBatch(missing: Point[], waiting: Spot[], key: string, signal: AbortSignal): Promise<void> {
     const started = performance.now();
-    const answer = await driveSeconds(missing, waiting, { key: openRouteServiceKey, fetch, signal });
+    const answer = await driveSeconds(missing, waiting, { key, fetch, signal });
     const failed = "error" in answer;
     log({
       event: "travel_times",
