@@ -15,7 +15,7 @@ named `chatgpt-<n>-…`.
 
 | Question | Verdict | Ticket it settles |
 |---|---|---|
-| Does opening a Zillow link from the widget show ChatGPT's "Check this link is safe" dialog? | **No dialog**, with `openLink` and with `openExternal`, when the widget declares `redirect_domains: ["https://www.zillow.com"]`. Both open the right single Home in a new tab. | #70 and #71: use `openLink`, if the owner agrees (below) |
+| Does opening a Zillow link from the widget show ChatGPT's "Check this link is safe" dialog? | **No dialog**, with `openLink` and with `openExternal`, when the widget declares `redirect_domains: ["https://www.zillow.com"]`. Both open the right single Home in a new tab. | #70 and #71: use `openLink` only (the owner's decision, below) |
 | Does SerpApi's `zillow_property` lookup return photos? | **Yes, for all six test Homes**, every listing photo Zillow shows, on `photos.zillowstatic.com` | #72 holds as written |
 | Does a Quick Look with those photos work in ChatGPT's side panel? | **Yes**: the photos load under the widget's CSP, the gallery steps, the layout collapses to one column in the narrow panel and shows the list in full view | #71, with two layout notes |
 
@@ -31,7 +31,7 @@ named `chatgpt-<n>-…`.
 - **ChatGPT changes the link:** both calls opened `…_zpid/?redirectUrl=<the chat's address>`.
   - ChatGPT adds the parameter, and our app can't remove it.
   - Zillow ignores it, but it does hand Zillow the chat's address next to the Home the person picked. Only the person can open that address.
-  - It is put to the owner below.
+  - The owner accepts it, since the right Home still opens.
 - **Not tested:** `openLink` without `redirect_domains`, so whether the dialog shows without it is unknown.
 - **Recommendation for #70 and #71:**
   - Use `openLink`. It is the MCP Apps call (ADR 0001), where `openExternal` exists only in ChatGPT's own `window.openai`. Skipping the dialog still relies on one ChatGPT-specific line: the domain in `openai/widgetCSP.redirect_domains`.
@@ -86,9 +86,7 @@ allowed by the owner (`allow serp api once`, then `allow serpapi 5`).
 
 - **Holds as written:** ticket #72.
 - **Within scope:** the two layout notes belong to #71.
-- **For the owner to decide**, because the spec paired a redirect domain only with `openExternal`:
-  - whether #70 and #71 use `openLink` with `www.zillow.com` declared in `openai/widgetCSP.redirect_domains`;
-  - whether ChatGPT's added `?redirectUrl=` is acceptable.
-
-  Their answers go into the spec's Plan Changes and the affected tickets.
+- **Decided by the owner, 2026-12-27**, and recorded in the spec's Plan Changes, #70 and #71:
+  - #70 and #71 open links with `openLink` only, never `openExternal`, with `www.zillow.com` declared in `openai/widgetCSP.redirect_domains`;
+  - ChatGPT's added `?redirectUrl=` is accepted, as long as the right Home opens on Zillow.
 - **Screenshots:** the ChatGPT ones are cropped to the chat and the panel, leaving out the sidebar with the account and its recent chats.
