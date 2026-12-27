@@ -1,30 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import {
-  type Change,
-  type Chip,
-  chipSource,
-  type RefinedSearch,
-  statusLabels,
-  withoutChip,
-} from "../homes/criteria.ts";
-import { HANDOFF_LABEL } from "../homes/handoff.ts";
-import type { Home, SearchResult } from "../homes/home.ts";
+import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
+import type { Home, OpenHome, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
+import { count, facts, fullAddress, HandoffButton, MatchReasons, priceText, Tile } from "./card-parts.tsx";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
-
-const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const count = new Intl.NumberFormat("en-US");
-
-// "3 bd", or "bd unknown" when the data has no value: the card never guesses or hides a gap.
-function fact(value: number | null, unit: string): string {
-  return value === null ? `${unit} unknown` : `${count.format(value)} ${unit}`;
-}
-
-// A bare lot has no beds, baths or square feet to show, so its card says what it is instead of three unknowns.
-function facts({ propertyType, beds, baths, squareFeet }: Home): string {
-  if (propertyType === "land" && beds === null && baths === null && squareFeet === null) return "Land";
-  return [fact(beds, "bd"), fact(baths, "ba"), fact(squareFeet, "sq ft")].join(" · ");
-}
+import { QuickLook } from "./quick-look.tsx";
 
 const priorityName = {
   must: "required",
@@ -34,6 +14,9 @@ const priorityName = {
 
 /** A Refinement in the Results Panel: the search it makes, and its Change, such as removed "3+ bd". */
 export type PanelRefinement = RefinedSearch & { change: Change };
+
+/** The Home open in the Quick Look: its place in the grid's order, from 1, of how many the search holds. */
+export type OpenedHome = { home: Home; position: number; of: number };
 
 /** Where the Home Cards show: the Results Panel's grid in ChatGPT's side panel, or a carousel in the chat. */
 export type Layout = "panel" | "carousel";
@@ -73,6 +56,8 @@ export function HomeCards({
   refining = null,
   focusChips = false,
   onOpenLink,
+  loadHome,
+  onOpenHome,
 }: {
   result: SearchResult;
   homes: Home[];
@@ -90,6 +75,10 @@ export function HomeCards({
   focusChips?: boolean;
   /** Opens a link in the person's browser, for each card's Handoff. */
   onOpenLink: (url: string) => Promise<void>;
+  /** open_home's answer for one Home; without it, or in the carousel, a card opens no Quick Look (ADR 0004). */
+  loadHome?: (home: Home) => Promise<OpenHome | null>;
+  /** Hears which Home the Quick Look opens, or null when the person goes back to the results. */
+  onOpenHome?: (opened: OpenedHome | null) => void;
 }) {
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
@@ -105,6 +94,31 @@ export function HomeCards({
   useEffect(() => {
     if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
   }, [shown]);
+  // The Home open in the Quick Look, by its place in homes, and the card and scroll the person came from, which Back
+  // returns to. A new result or a Refinement's answer is a new HomeCards (the Widget keys it), so it closes.
+  const [open, setOpen] = useState<{ index: number; from: number; scrollY: number } | null>(null);
+  const backTo = useRef<{ from: number; scrollY: number } | null>(null);
+  const openable = layout === "panel" && loadHome !== undefined;
+  const showHome = (index: number) => {
+    const home = homes[index];
+    if (!home) return;
+    setOpen(open ? { ...open, index } : { index, from: index, scrollY: window.scrollY });
+    // The Quick Look starts at its top; Back restores the grid's scroll, read just above.
+    if (!open) window.scrollTo(0, 0);
+    onOpenHome?.({ home, position: index + 1, of: homes.length });
+  };
+  const back = () => {
+    backTo.current = open;
+    setOpen(null);
+    onOpenHome?.(null);
+  };
+  useEffect(() => {
+    if (open || !backTo.current) return;
+    const { from, scrollY } = backTo.current;
+    backTo.current = null;
+    window.scrollTo(0, scrollY);
+    gridRef.current?.children[from]?.querySelector<HTMLElement>(".open-home")?.focus({ preventScroll: true });
+  }, [open]);
   const chipsRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (focusChips) chipsRef.current?.focus();
@@ -205,9 +219,14 @@ export function HomeCards({
       aria-label="Homes"
       aria-busy={refining === "updating"}
     >
-      {visible.map((home) => (
+      {visible.map((home, index) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
-        <HomeCard key={home.id} home={home} onOpenLink={onOpenLink} />
+        <HomeCard
+          key={home.id}
+          home={home}
+          onOpenLink={onOpenLink}
+          {...(openable ? { onOpen: () => showHome(index) } : {})}
+        />
       ))}
     </ul>
   );
@@ -287,6 +306,20 @@ export function HomeCards({
       </ResultsPanel>
     );
   }
+  if (open && loadHome) {
+    return (
+      <ResultsPanel>
+        <QuickLook
+          homes={homes}
+          open={open.index}
+          onOpen={showHome}
+          onBack={back}
+          load={loadHome}
+          onOpenLink={onOpenLink}
+        />
+      </ResultsPanel>
+    );
+  }
   // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
   return (
@@ -319,68 +352,36 @@ export function HomeCards({
   );
 }
 
-function HomeCard({ home, onOpenLink }: { home: Home; onOpenLink: (url: string) => Promise<void> }) {
-  const { status, price, address, mapUrl, detailsUrl, matchReasons, similar } = home;
-  const fullAddress = `${address.line}, ${address.city}, ${address.state} ${address.zip}`;
-  // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
-  const [mapFailed, setMapFailed] = useState(false);
-  const showMap = mapUrl !== null && !mapFailed;
+function HomeCard({
+  home,
+  onOpenLink,
+  onOpen,
+}: {
+  home: Home;
+  onOpenLink: (url: string) => Promise<void>;
+  /** Opens the Home in the Quick Look; only the Results Panel's cards have it. */
+  onOpen?: () => void;
+}) {
+  const address = fullAddress(home);
   return (
     // Focusable only from code, for "Show more": it stays out of the Tab order.
-    <li className="card" tabIndex={-1}>
-      <div className="tile">
-        {showMap ? (
-          <>
-            <img src={mapUrl} alt={`Map of ${address.line}`} onError={() => setMapFailed(true)} />
-            {/* The map is centered on the Home, so the pin sits at its center. */}
-            <span className="pin" aria-hidden="true" />
-          </>
-        ) : (
-          <span className="street">{address.line}</span>
-        )}
-        <span className="tags">
-          <span className={`tag ${status}`}>{statusLabels[status]}</span>
-          {similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
-        </span>
-      </div>
+    <li className={onOpen ? "card openable" : "card"} tabIndex={-1}>
+      <Tile home={home} mapUrl={home.mapUrl} />
       <div className="body">
-        <p className="price">
-          {dollars.format(price.dollars)}
-          {price.per === "month" ? "/mo" : ""}
-        </p>
+        <p className="price">{priceText(home)}</p>
         <p className="facts">{facts(home)}</p>
-        <p className="address">{fullAddress}</p>
-        {matchReasons.length > 0 && (
-          <ul className="reasons" aria-label="How it fits your criteria">
-            {matchReasons.map((reason) => (
-              <li key={reason} className={reasonKind(reason)}>
-                {/* The mark alone takes the accent, as the mockup's ticks do; every mark is one character. */}
-                <span className="mark">{reason.slice(0, 1)}</span>
-                {reason.slice(1)}
-              </li>
-            ))}
-          </ul>
+        {onOpen ? (
+          // Its click area covers the whole card, under the Handoff button, so a click there never also opens the
+          // Quick Look (spike #69).
+          <button type="button" className="address open-home" aria-label={`Open ${address}`} onClick={onOpen}>
+            {address}
+          </button>
+        ) : (
+          <p className="address">{address}</p>
         )}
-        <button
-          type="button"
-          className="handoff"
-          aria-label={`${HANDOFF_LABEL}, ${fullAddress}`}
-          // A refused link leaves the card as it was: the person can press it again.
-          onClick={() =>
-            void onOpenLink(detailsUrl).catch((error: unknown) =>
-              console.error("Opening the Home's link failed:", error),
-            )
-          }
-        >
-          {HANDOFF_LABEL}
-        </button>
+        {home.matchReasons.length > 0 && <MatchReasons reasons={home.matchReasons} label="How it fits your criteria" />}
+        <HandoffButton home={home} onOpenLink={onOpenLink} />
       </div>
     </li>
   );
-}
-
-// Each Match Reason starts with its mark (see matchReasons in match-homes.ts): ✓ met, ✗ missed, ? unknown.
-function reasonKind(reason: string): "met" | "missed" | "unknown" {
-  if (reason.startsWith("✗")) return "missed";
-  return reason.startsWith("?") ? "unknown" : "met";
 }

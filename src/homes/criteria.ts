@@ -332,7 +332,7 @@ function rangeCriterion<T extends number>(
 }
 
 /** How a property type reads inside a sentence; a chip or a Match Reason capitalizes its first word. */
-const typeNames: Record<PropertyType, string> = {
+export const typeNames: Record<PropertyType, string> = {
   singleFamily: "single-family",
   condo: "condo",
   townhouse: "townhouse",

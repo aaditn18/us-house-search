@@ -176,4 +176,68 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
   background: var(--accent); color: #ffffff; font: inherit; font-size: 13px; font-weight: 600;
 }
 .handoff:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A Results Panel card opens the Quick Look from anywhere on it: its address button's click area covers the card, and
+   the Handoff button sits above that area, so its click never also opens the Quick Look. */
+.card.openable { position: relative; cursor: pointer; }
+.card.openable:hover { border-color: var(--accent); }
+.open-home {
+  display: block; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left;
+  cursor: pointer;
+}
+.open-home::after { content: ""; position: absolute; inset: 0; }
+.open-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.card.openable .handoff { position: relative; z-index: 1; }
+/* The Quick Look, as the owner's two vision images lay it out: the compact list on the left, the open Home on the
+   right, and only the open Home below 720px. Its foot leaves room for ChatGPT's message box, which floats over the
+   widget's bottom in full view (spike #69). */
+.quick-look { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; padding-bottom: 160px; }
+.quick-look.narrow { grid-template-columns: minmax(0, 1fr); }
+.compact {
+  position: sticky; top: 0; display: grid; align-content: start; gap: 8px; max-height: 100vh; margin: 0; padding: 0;
+  overflow-y: auto; list-style: none;
+}
+.compact button {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; width: 100%; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--border-radius-lg, 12px); background: var(--surface);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.compact button[aria-current="true"] { border-color: var(--accent); background: var(--tint); }
+.compact button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thumb { display: block; height: 56px; overflow: hidden; border-radius: 8px; background: var(--tint); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.compact-body { display: grid; gap: 1px; min-width: 0; font-size: 13px; }
+.compact-price { font-size: 16px; font-weight: 700; }
+.compact-street { overflow: hidden; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+.look-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; }
+.look-bar .position { margin-left: auto; font-size: 14px; color: var(--muted); }
+.look-bar button {
+  min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
+  color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.look-bar .arrow { min-width: 36px; padding: 0; font-size: 18px; }
+.look-bar .arrow[aria-disabled="true"] { cursor: default; opacity: 0.4; }
+.look-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The picture keeps its map's own shape, 720 x 400, so it is drawn at its size rather than stretched. */
+.quick-look article .tile { height: auto; aspect-ratio: 720 / 400; border-radius: var(--border-radius-lg, 12px); }
+.quick-look article p { margin: 0; }
+.quick-look .listed { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.quick-look article .price { margin-top: 4px; font-size: 28px; font-weight: 700; }
+.quick-look h2 { margin: 2px 0 0; font-size: 16px; font-weight: 500; }
+.quick-look h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.quick-look article .facts { margin-top: 4px; font-weight: 600; }
+.matched {
+  margin-top: 14px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--border-radius-lg, 12px);
+  background: var(--tint);
+}
+.matched h3, .history h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.fact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; margin: 16px 0 0; }
+.fact-grid dt { font-size: 12px; color: var(--muted); }
+.fact-grid dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.history li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
+.history p, .quick-look .loading { font-size: 14px; color: var(--muted); }
+.quick-look .loading { margin-top: 16px; }
+.quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }
+.quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }
 `;

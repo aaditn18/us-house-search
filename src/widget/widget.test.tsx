@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
+import type { Dollars, Home, HomeFacts, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
 
@@ -18,7 +18,8 @@ afterEach(cleanup);
  * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
  * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
- * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing.
+ * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
+ * answers with `details`, as its server tests pin down, and records each Home id it is asked for.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -31,6 +32,7 @@ function fakeHost({
   keepsInline = false,
   panelFails = false,
   linkFails = false,
+  details = async () => ({ isError: true }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -42,6 +44,7 @@ function fakeHost({
   keepsInline?: boolean;
   panelFails?: boolean;
   linkFails?: boolean;
+  details?: (args: Record<string, unknown>) => Promise<ToolResult>;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -55,6 +58,7 @@ function fakeHost({
   const contexts: string[] = [];
   const messages: string[] = [];
   const opened: string[] = [];
+  const homeRequests: unknown[] = [];
   let refusals = 0;
   // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
   let releaseNewest = () => {};
@@ -91,6 +95,10 @@ function fakeHost({
       if (name === "refine_search") {
         refines.push(args);
         return refined(args);
+      }
+      if (name === "open_home") {
+        homeRequests.push(args.id);
+        return details(args);
       }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       await newestHeld;
@@ -130,6 +138,7 @@ function fakeHost({
     contexts,
     messages,
     opened,
+    homeRequests,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
@@ -717,4 +726,343 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   expect(contexts[0]).toContain(
     "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
   );
+});
+
+// open_home's answer for 11716 Norwegian Wood Dr, as its server test pins it down, with a second, older event.
+const facts = {
+  yearBuilt: 1983,
+  lotSize: 5619,
+  hoaFee: 350,
+  pricePerSquareFoot: 215.52,
+  daysOnMarket: 481,
+  mlsName: "UnlockMLS",
+  mlsNumber: "8822045",
+  county: "Travis",
+  history: [
+    { date: "2025-08-31", event: "Sale Listing", price: 250000, removedDate: null },
+    { date: "2024-03-02", event: "Sale Listing", price: 265000, removedDate: "2024-05-01T00:00:00.000Z" },
+  ],
+} as unknown as HomeFacts;
+const unknownFacts = {
+  yearBuilt: null,
+  lotSize: null,
+  hoaFee: null,
+  pricePerSquareFoot: null,
+  daysOnMarket: null,
+  mlsName: null,
+  mlsNumber: null,
+  county: null,
+  history: null,
+} satisfies HomeFacts;
+const answered =
+  (answer: HomeFacts = facts, mapUrl: string | null = null) =>
+  async (): Promise<ToolResult> => ({ structuredContent: { facts: answer, mapUrl } });
+
+const openButton = (address: string) => screen.getByRole("button", { name: `Open ${address}` });
+const quickLook = () => screen.getByRole("article");
+const factOf = (label: string) => within(quickLook()).getByText(label).nextElementSibling?.textContent;
+// Two Matches and a Similar Home, in the grid's order.
+const threeHomes = () => [home("4217 Berkman Dr"), home("1907 Cedar Ave"), home("6604 Shadywood Dr", true)];
+
+async function openedPanel(host: Parameters<typeof fakeHost>[0] = {}, homes = threeHomes()) {
+  const fake = fakeHost({ details: answered(), ...host });
+  render(<Widget host={fake.host} />);
+  await fake.deliver(editableResult(homes));
+  return fake;
+}
+
+test("clicking a card in the Results Panel opens the Quick Look on that Home, with its facts from open_home", async () => {
+  const { homeRequests } = await openedPanel();
+
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  const look = quickLook();
+  expect(within(look).getByRole("heading", { level: 2 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+  expect(within(look).getByText("$579,000")).toBeTruthy();
+  expect(within(look).getByText("3 bd · 2 ba · 1,740 sq ft")).toBeTruthy();
+  expect(within(look).getByText("For sale")).toBeTruthy();
+  expect(homeRequests).toEqual(["1907 Cedar Ave"]);
+  expect(screen.queryByRole("list", { name: "Homes" })).toBeNull();
+  // The grid's facts, from RentCast: each label beside its value.
+  expect(factOf("Property type")).toBe("Single-family");
+  expect(factOf("Year built")).toBe("1983");
+  expect(factOf("Lot size")).toBe("5,619 sq ft");
+  expect(factOf("HOA fee")).toBe("$350/mo");
+  expect(factOf("Price per sq ft")).toBe("$216");
+  expect(factOf("Days on market")).toBe("481");
+  expect(factOf("MLS")).toBe("UnlockMLS #8822045");
+  expect(factOf("County")).toBe("Travis");
+  const history = within(within(look).getByRole("region", { name: "Listing history" })).getAllByRole("listitem");
+  expect(history.map((event) => event.textContent)).toEqual([
+    "Aug 31, 2025Listed for sale$250,000",
+    "Mar 2, 2024Listed for sale$265,000 · off market May 1, 2024",
+  ]);
+});
+
+test("each fact RentCast lacks says unknown, the listing history too", async () => {
+  await openedPanel({ details: answered(unknownFacts) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  for (const label of ["Year built", "Lot size", "HOA fee", "Price per sq ft", "Days on market", "MLS", "County"]) {
+    expect(factOf(label)).toBe("unknown");
+  }
+  expect(within(screen.getByRole("region", { name: "Listing history" })).getByText("unknown")).toBeTruthy();
+});
+
+test("a rent's price per square foot is per month, to the cent", async () => {
+  const rental: Home = {
+    ...home("907 W Annie St"),
+    status: "forRent",
+    price: { dollars: 1450 as Dollars, per: "month" },
+  };
+  await openedPanel({ details: answered({ ...facts, pricePerSquareFoot: 3.03 as Dollars }) }, [rental]);
+
+  await act(async () => fireEvent.click(openButton("907 W Annie St, Austin, TX 78723")));
+
+  expect(factOf("Price per sq ft")).toBe("$3.03/mo");
+});
+
+test("when open_home fails, the Quick Look still shows the Home and says its facts couldn't load", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  await openedPanel({ details: async () => ({ isError: true }) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(within(quickLook()).getByRole("heading", { level: 2 }).textContent).toBe("4217 Berkman Dr, Austin, TX 78723");
+  expect(within(quickLook()).getByText("Couldn't load this home's facts.")).toBeTruthy();
+  errors.mockRestore();
+});
+
+test("the Quick Look says when its Home was listed, and Why it matched", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-14T15:00:00.000Z"));
+  try {
+    const reasons = { ...home("4217 Berkman Dr"), matchReasons: ["✓ Under $600k", "✗ 2 ba, not 3+ ba"] };
+    await openedPanel({}, [reasons]);
+
+    await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+    // Listed on 2026-11-02, twelve days before.
+    expect(within(quickLook()).getByText("Listed 12 days ago")).toBeTruthy();
+    const matched = within(within(quickLook()).getByRole("region", { name: "Why it matched" })).getAllByRole(
+      "listitem",
+    );
+    expect(matched.map((reason) => reason.textContent)).toEqual(["✓ Under $600k", "✗ 2 ba, not 3+ ba"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a compact card opens another Home, and the open one is marked as current", async () => {
+  const { homeRequests } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const list = screen.getByRole("list", { name: "Homes in this search" });
+  expect(within(list).getAllByRole("button")).toHaveLength(3);
+  expect(within(list).getByRole("button", { current: true }).textContent).toContain("4217 Berkman Dr");
+
+  await act(async () => fireEvent.click(within(list).getByRole("button", { name: /6604 Shadywood Dr/ })));
+
+  expect(within(quickLook()).getByRole("heading", { level: 2 }).textContent).toBe(
+    "6604 Shadywood Dr, Austin, TX 78723",
+  );
+  expect(within(list).getByRole("button", { current: true }).textContent).toContain("6604 Shadywood Dr");
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "6604 Shadywood Dr"]);
+  // A compact card shows only the picture, price, beds, baths, square feet and street.
+  expect(within(list).getByRole("button", { current: true }).textContent).toBe(
+    "$579,0003 bd · 2 ba · 1,740 sq ft6604 Shadywood Dr",
+  );
+});
+
+test("the arrows step through the Matches and then the Similar Homes, and Home n of N follows", async () => {
+  await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const heading = () => within(quickLook()).getByRole("heading", { level: 2 }).textContent;
+  const previous = screen.getByRole("button", { name: "Previous home" });
+  const next = screen.getByRole("button", { name: "Next home" });
+
+  expect([screen.getByText("Home 1 of 3"), previous.getAttribute("aria-disabled")]).toEqual([
+    expect.anything(),
+    "true",
+  ]);
+  await act(async () => fireEvent.click(next));
+  expect([heading(), screen.getByText("Home 2 of 3").textContent]).toEqual([
+    "1907 Cedar Ave, Austin, TX 78723",
+    "Home 2 of 3",
+  ]);
+  await act(async () => fireEvent.click(next));
+  expect(heading()).toBe("6604 Shadywood Dr, Austin, TX 78723");
+  expect(within(quickLook()).getByText("Similar")).toBeTruthy();
+  expect(next.getAttribute("aria-disabled")).toBe("true");
+  // Past the last Home, Next does nothing.
+  await act(async () => fireEvent.click(next));
+  expect(screen.getByText("Home 3 of 3")).toBeTruthy();
+  await act(async () => fireEvent.click(previous));
+  expect(heading()).toBe("1907 Cedar Ave, Austin, TX 78723");
+});
+
+test("Back to results shows the grid again with its Show more pages, and focus on the card it came from", async () => {
+  await openedPanel({}, manyHomes(30, "Copy St"));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  await act(async () => fireEvent.click(openButton("14 Copy St, Austin, TX 78723")));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(cardsShown()).toBe(20);
+  expect(document.activeElement).toBe(openButton("14 Copy St, Austin, TX 78723"));
+});
+
+test("opening a Home puts keyboard focus on its heading, and the arrows keep it where it is", async () => {
+  await openedPanel();
+  const open = openButton("4217 Berkman Dr, Austin, TX 78723") as HTMLButtonElement;
+  // A real button, so the keyboard reaches it in the Tab order and Enter presses it.
+  expect([open.tagName, open.tabIndex]).toEqual(["BUTTON", 0]);
+
+  await act(async () => fireEvent.click(open));
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 2 }));
+  const next = screen.getByRole("button", { name: "Next home" });
+  next.focus();
+  await act(async () => fireEvent.click(next));
+  expect(document.activeElement).toBe(next);
+  await act(async () =>
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Homes in this search" })).getByRole("button", { name: /4217/ }),
+    ),
+  );
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 2 }));
+});
+
+test("the Zillow button on a card opens the link without opening the Quick Look, and the Quick Look has its own", async () => {
+  const { opened } = await openedPanel();
+
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+  expect(screen.queryByRole("article")).toBeNull();
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(opened).toEqual([
+    "https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/",
+    "https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/",
+  ]);
+});
+
+test("an earlier search's carousel has no way to open the Quick Look", async () => {
+  const { host, deliver } = fakeHost({ newest: false, details: answered() });
+  render(<Widget host={host} />);
+
+  await deliver(searchResult(threeHomes()));
+
+  expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+});
+
+test("the Quick Look shows open_home's larger map, or the street address when there is no map", async () => {
+  const withMap = { ...home("4217 Berkman Dr"), mapUrl: "https://homes.example.dev/map/4217?v=1" };
+  const largeMap = "https://homes.example.dev/map/4217?v=2&size=quickLook";
+  // Only Berkman has a map: maps were on when it was cached.
+  const details = async ({ id }: Record<string, unknown>) => answered(facts, id === withMap.id ? largeMap : null)();
+  await openedPanel({ details }, [withMap, home("1907 Cedar Ave")]);
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(largeMap);
+  // A map that fails to load gives way to the street address, as on the card.
+  await act(async () => fireEvent.error(map));
+  expect(within(quickLook()).queryByRole("img", { name: /^Map of/ })).toBeNull();
+  expect(within(quickLook()).getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  expect(within(quickLook()).queryByRole("img", { name: /^Map of/ })).toBeNull();
+});
+
+test("a new search result closes the Quick Look", async () => {
+  const { deliver } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await deliver(editableResult([home("9 New St")]));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.getByText("9 New St, Austin, TX 78723")).toBeTruthy();
+});
+
+test("a Refinement's answer that lands while a Home is open closes the Quick Look", async () => {
+  let answer = (_: ToolResult) => {};
+  await openedPanel({
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(quickLook()).toBeTruthy();
+
+  await act(async () => answer(editableResult([home("9 New St")], withoutBeds)));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.getByText("9 New St, Austin, TX 78723")).toBeTruthy();
+});
+
+test("below 720 px wide, the Quick Look shows only the open Home, with Back and the arrows", async () => {
+  // happy-dom's own control of the window's size, which matchMedia follows.
+  const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: { width: number }): void } };
+  happyDOM.setViewport({ width: 600 });
+  try {
+    await openedPanel();
+
+    await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+    expect(screen.queryByRole("list", { name: "Homes in this search" })).toBeNull();
+    for (const name of ["Back to results", "Previous home", "Next home"]) expect(screen.getByRole("button", { name }));
+  } finally {
+    happyDOM.setViewport({ width: 1024 });
+  }
+});
+
+test("opening a Home tells the model which Home is open, with its position, address and RentCast id", async () => {
+  const { contexts, messages } = await openedPanel();
+
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(contexts).toEqual([
+    'The person opened Home 2 of 3 in the panel: 1907 Cedar Ave, Austin, TX 78723 (RentCast id 1907 Cedar Ave). Until they open another or go back to the results, "this home" or "it" means this Home.',
+  ]);
+  expect(messages).toEqual([]);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  expect(contexts.at(-1)).toBe("The person went back to the results in the panel: no Home is open.");
+});
+
+test("after a panel Refinement, opening a Home keeps the Refinement in the model's context", async () => {
+  const { contexts } = await openedPanel({ refined: async () => editableResult(threeHomes(), withoutBeds) });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(contexts).toHaveLength(2);
+  const [refinement, opened] = contexts;
+  expect(opened).toContain(refinement);
+  expect(opened).toContain("The person changed the search in the panel: removed 3+ bd.");
+  expect(opened).toContain("The person opened Home 1 of 3 in the panel: 4217 Berkman Dr, Austin, TX 78723");
+});
+
+test("a new chat search drops the earlier panel Refinement from what an opened Home tells the model", async () => {
+  const { contexts, deliver } = await openedPanel({ refined: async () => editableResult(threeHomes(), withoutBeds) });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+  await deliver(editableResult(threeHomes()));
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(contexts.at(-1)).not.toContain("changed the search in the panel");
+});
+
+test("when ChatGPT refuses the open Home's context update, nothing is sent to the chat", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { messages } = await openedPanel({ contextFails: true });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(messages).toEqual([]);
+  expect(quickLook()).toBeTruthy();
+  errors.mockRestore();
 });
