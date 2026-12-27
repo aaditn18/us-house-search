@@ -575,16 +575,14 @@ export async function createServer({
       const started = performance.now();
       let outcome: OpenHomeLog["outcome"] = "failed";
       try {
-        const { homes, facts } = await cached();
-        const home = homes.find((cachedHome) => cachedHome.id === id);
-        const found = facts.get(id as Home["id"]);
-        if (!home || !found) {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
           outcome = "unknownHome";
           const text = "No cached Home has this id: open only a Home from a search result.";
           return { content: [{ type: "text" as const, text }], isError: true };
         }
         outcome = "details";
-        const answer: OpenHome = { facts: found, mapUrl: maps?.urlFor(home, "quickLook") ?? null };
+        const answer: OpenHome = { facts: found.facts, mapUrl: maps?.urlFor(found.home, "quickLook") ?? null };
         return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
       } finally {
         log({ event: "open_home", outcome, durationMs: Math.round(performance.now() - started) });

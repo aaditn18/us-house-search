@@ -33,7 +33,7 @@ async function start() {
       log: () => {},
       maps: null,
       memory: createChatMemory(),
-      cached: async () => ({ homes: [], facts: new Map() }),
+      cached: async () => new Map(),
     }),
   );
 }
@@ -384,6 +384,9 @@ test("the Quick Look's map URL from open_home serves a map drawn at its own size
   // Twice the Quick Look's widest single-column picture, for sharp screens (spike #69).
   expect([quickLook?.searchParams.get("width"), quickLook?.searchParams.get("height")]).toEqual(["720", "400"]);
   expect([card?.searchParams.get("width"), card?.searchParams.get("height")]).toEqual(["300", "220"]);
+  // Any other size asks for no more than a card's map, so an odd URL can't spend the map quota on a bigger one.
+  await fetch(`${base}${berkmanMap}?size=huge`);
+  expect(geoapify.requests).toHaveLength(2);
   // Both sizes are saved, and both kept while their Home is cached.
   await searchAustin(base);
   expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(2);

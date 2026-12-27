@@ -834,6 +834,23 @@ test("when open_home fails, the Quick Look still shows the Home and says its fac
   errors.mockRestore();
 });
 
+test("a Home whose facts failed to load asks once more when the person steps back to it, and one that loaded doesn't", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  let calls = 0;
+  const details = async () => (++calls === 1 ? { isError: true } : answered()());
+  const { homeRequests } = await openedPanel({ details });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(within(quickLook()).getByText("Couldn't load this home's facts.")).toBeTruthy();
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous home" })));
+  expect(factOf("Year built")).toBe("1983");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "1907 Cedar Ave", "4217 Berkman Dr"]);
+  errors.mockRestore();
+});
+
 test("the Quick Look says when its Home was listed, and Why it matched", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-14T15:00:00.000Z"));
@@ -901,16 +918,20 @@ test("the arrows step through the Matches and then the Similar Homes, and Home n
   expect(heading()).toBe("1907 Cedar Ave, Austin, TX 78723");
 });
 
-test("Back to results shows the grid again with its Show more pages, and focus on the card it came from", async () => {
+test("Back to results shows the grid again with its Show more pages and scroll, and focus on the card it came from", async () => {
   await openedPanel({}, manyHomes(30, "Copy St"));
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  window.scrollTo(0, 400);
   await act(async () => fireEvent.click(openButton("14 Copy St, Austin, TX 78723")));
+  // The Quick Look starts at its top.
+  expect(window.scrollY).toBe(0);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
 
   expect(screen.queryByRole("article")).toBeNull();
   expect(cardsShown()).toBe(20);
+  expect(window.scrollY).toBe(400);
   expect(document.activeElement).toBe(openButton("14 Copy St, Austin, TX 78723"));
 });
 
@@ -984,6 +1005,18 @@ test("a new search result closes the Quick Look", async () => {
 
   expect(screen.queryByRole("article")).toBeNull();
   expect(screen.getByText("9 New St, Austin, TX 78723")).toBeTruthy();
+});
+
+test("a new search result that closes the Quick Look tells the model no Home is open, and one with none says nothing", async () => {
+  const { contexts, deliver } = await openedPanel();
+  await deliver(editableResult([home("9 New St")]));
+  expect(contexts).toEqual([]);
+  await act(async () => fireEvent.click(openButton("9 New St, Austin, TX 78723")));
+
+  await deliver(editableResult([home("10 New St")]));
+
+  expect(contexts.at(-1)).toBe("The person went back to the results in the panel: no Home is open.");
+  expect(contexts).toHaveLength(2);
 });
 
 test("a Refinement's answer that lands while a Home is open closes the Quick Look", async () => {

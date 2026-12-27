@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
 import type { Home, OpenHome, Searched, SearchResult } from "../homes/home.ts";
+import { fullAddress } from "./card-parts.tsx";
 import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 
@@ -74,9 +75,8 @@ function refinementContext(
 function openHomeContext(opened: OpenedHome | null): string {
   if (!opened) return "The person went back to the results in the panel: no Home is open.";
   const { home, position, of } = opened;
-  const { line, city, state, zip } = home.address;
   return (
-    `The person opened Home ${position} of ${of} in the panel: ${line}, ${city}, ${state} ${zip} (RentCast id ${home.id}).` +
+    `The person opened Home ${position} of ${of} in the panel: ${fullAddress(home)} (RentCast id ${home.id}).` +
     ' Until they open another or go back to the results, "this home" or "it" means this Home.'
   );
 }
@@ -131,6 +131,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   // What the model was told about the latest panel Refinement, which an opened Home's update repeats, since ChatGPT
   // keeps only a widget's last update; null once a new search_homes answer replaces that search.
   const refinementNote = useRef<string | null>(null);
+  // Whether the model was last told a Home is open, so a new result that closes the Quick Look can say it closed.
+  const homeOpen = useRef(false);
 
   useEffect(() => {
     const started = performance.now();
@@ -146,6 +148,12 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       host.onToolResult((delivered) => {
         mark("result");
         refinementNote.current = null;
+        if (homeOpen.current) {
+          homeOpen.current = false;
+          host
+            .updateModelContext(openHomeContext(null))
+            .catch((error: unknown) => console.error("Telling the model the Quick Look closed failed:", error));
+        }
         const { _meta } = delivered;
         const answer = answerOf(delivered);
         setRefining(null);
@@ -205,6 +213,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       const arrival = last.kind === "results" ? last.arrival + 1 : 0;
       return { kind: "results", result: { ...answer.result, query }, homes: answer.homes, arrival, refined: true };
     });
+    // The Refinement's update replaces what an open Home told the model, and its answer closes the Quick Look.
+    homeOpen.current = false;
     refinementNote.current = refinementContext(refinement, answer.result);
     await tellModel(host, refinementNote.current, refinement);
   };
@@ -226,6 +236,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   );
   // An open Home is not worth a chat message, so a refused update is only logged (spec #68), unlike a Refinement's.
   const tellOpenHome = (opened: OpenedHome | null) => {
+    homeOpen.current = opened !== null;
     const context = [refinementNote.current, openHomeContext(opened)].filter((part) => part !== null).join(" ");
     host
       .updateModelContext(context)

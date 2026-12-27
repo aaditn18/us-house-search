@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { typeNames } from "../homes/criteria.ts";
+import { capitalized, typeNames } from "../homes/criteria.ts";
 import type { Home, HomeFacts, ListingEvent, OpenHome } from "../homes/home.ts";
-import { count, dollars, facts, fullAddress, HandoffButton, MatchReasons, priceText, Tile } from "./card-parts.tsx";
+import {
+  count,
+  dollars,
+  facts,
+  fullAddress,
+  HandoffButton,
+  HomePicture,
+  MatchReasons,
+  priceText,
+} from "./card-parts.tsx";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Below about 720 px the side panel is too narrow for the list beside the open Home (spec #68).
@@ -53,7 +62,11 @@ export function QuickLook({
     if (asked.current.has(home.id)) return;
     asked.current.add(home.id);
     // Kept by id, so an answer that lands after an arrow stepped on is ready when the person steps back.
-    void load(home).then((answer) => setAnswers((known) => ({ ...known, [home.id]: answer ?? "failed" })));
+    void load(home).then((answer) => {
+      // A failure is asked once more on the person's next visit to the Home, never in a loop.
+      if (!answer) asked.current.delete(home.id);
+      setAnswers((known) => ({ ...known, [home.id]: answer ?? "failed" }));
+    });
   }, [home, load]);
   const answer = answers[home.id];
 
@@ -129,7 +142,7 @@ export function QuickLook({
           </button>
         </div>
         {/* Keyed by Home and map, so a map that failed for one never hides another's. */}
-        <Tile key={`${home.id} ${mapUrl}`} home={home} mapUrl={mapUrl} />
+        <HomePicture key={`${home.id} ${mapUrl}`} home={home} mapUrl={mapUrl} />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
         <h2 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
@@ -187,7 +200,7 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
   const mls = [known.mlsName, known.mlsNumber && `#${known.mlsNumber}`].filter(Boolean).join(" ");
   const type = home.propertyType && typeNames[home.propertyType];
   const grid: [string, string][] = [
-    ["Property type", type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : unknown],
+    ["Property type", type ? capitalized(type) : unknown],
     ["Year built", known.yearBuilt === null ? unknown : String(known.yearBuilt)],
     ["Lot size", known.lotSize === null ? unknown : `${count.format(known.lotSize)} sq ft`],
     ["HOA fee", known.hoaFee === null ? unknown : `${dollars.format(known.hoaFee)}/mo`],

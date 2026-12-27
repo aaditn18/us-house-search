@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
 import type { Home, OpenHome, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
-import { count, facts, fullAddress, HandoffButton, MatchReasons, priceText, Tile } from "./card-parts.tsx";
+import { count, facts, fullAddress, HandoffButton, HomePicture, MatchReasons, priceText } from "./card-parts.tsx";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
 import { QuickLook } from "./quick-look.tsx";
 
@@ -366,7 +366,7 @@ function HomeCard({
   return (
     // Focusable only from code, for "Show more": it stays out of the Tab order.
     <li className={onOpen ? "card openable" : "card"} tabIndex={-1}>
-      <Tile home={home} mapUrl={home.mapUrl} />
+      <HomePicture home={home} mapUrl={home.mapUrl} />
       <div className="body">
         <p className="price">{priceText(home)}</p>
         <p className="facts">{facts(home)}</p>

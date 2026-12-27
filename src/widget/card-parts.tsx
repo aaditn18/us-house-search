@@ -30,7 +30,7 @@ export function fullAddress({ address }: Home): string {
 }
 
 /** The Home's map with a pin at its center, its Status and match tags over it, or its street when there is no map. */
-export function Tile({ home, mapUrl }: { home: Home; mapUrl: string | null }) {
+export function HomePicture({ home, mapUrl }: { home: Home; mapUrl: string | null }) {
   const { status, address, similar } = home;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
   const [mapFailed, setMapFailed] = useState(false);

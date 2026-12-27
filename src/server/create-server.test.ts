@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
-import { type CachedListings, cachedListings } from "../homes/cached-homes.ts";
+import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
@@ -31,7 +31,7 @@ async function connect(
     log: (entry) => logged.push(entry),
     maps: inputs.maps ?? null,
     memory: inputs.memory ?? createChatMemory(),
-    cached: inputs.cached ?? (async () => ({ homes: [], facts: new Map() })),
+    cached: inputs.cached ?? (async () => new Map()),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -2674,7 +2674,7 @@ async function cachedRealAustin(sale: unknown[] = realAustin.forSale) {
   const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
   await provider.snapshot("Austin, TX", "sale");
   await provider.snapshot("Austin, TX", "rental");
-  return { provider, rentCast, cached: cachedListings({ cacheDir }) };
+  return { provider, rentCast, cacheDir, cached: cachedListings({ cacheDir }) };
 }
 
 const openHome = (client: Client, id: string, meta?: Record<string, unknown>) =>
@@ -2732,7 +2732,11 @@ test("open_home answers each fact RentCast lacks as null, which the Quick Look s
 test("a fact RentCast garbles is unknown, and never keeps its Home from showing or opening", async () => {
   const [first, ...rest] = realAustin.forSale as Record<string, unknown>[];
   const garbled = { ...first, yearBuilt: "old", hoa: { fee: "ask" }, county: 7, mlsNumber: 42, history: "none" };
-  const { provider, cached } = await cachedRealAustin([garbled, ...rest]);
+  // One good event beside one under a key that isn't a day and one with no event: only the good one is kept.
+  const event = { event: "Sale Listing", price: 240000, removedDate: null };
+  const [second, ...others] = rest;
+  const mixed = { ...second, history: { "2026-12-24": event, soon: event, "2026-01-01": { event: "" } } };
+  const { provider, cached } = await cachedRealAustin([garbled, mixed, ...others]);
   const client = await connect({ provider, cached });
   const id = String(first?.id);
 
@@ -2750,6 +2754,10 @@ test("a fact RentCast garbles is unknown, and never keeps its Home from showing 
     mlsNumber: null,
     history: null,
   });
+  const mixedOpened = await openHome(client, String(second?.id));
+  expect((mixedOpened.structuredContent as { facts: { history: unknown } }).facts.history).toEqual([
+    { date: "2026-12-24", event: "Sale Listing", price: 240000, removedDate: null },
+  ]);
 });
 
 test("open_home answers a Home in no cached Snapshot with an error, and sends no RentCast request", async () => {
@@ -2783,12 +2791,12 @@ test("open_home logs its outcome and duration, never the Home's id, its address,
 });
 
 test("with maps on, open_home answers the Quick Look's own map, larger than the card's", async () => {
-  const { provider, cached } = await cachedRealAustin();
+  const { provider, cached, cacheDir } = await cachedRealAustin();
   const maps = createMaps({
     publicUrl: "https://homes.example.dev",
     geoapifyKey: "map-secret-key",
     cacheDir: await emptyCacheDir(),
-    homes: async () => (await cached()).homes,
+    homes: cachedHomes({ cacheDir }),
     log: () => {},
   });
   const client = await connect({ provider, cached, maps });
