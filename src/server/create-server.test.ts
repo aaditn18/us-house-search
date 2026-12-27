@@ -262,7 +262,7 @@ test("a nice-to-have ranks Matches without excluding any, and an Unchecked Reque
     "12609-Dessau-Rd,-Lot-375,-Austin,-TX-78754",
   ]);
   expect(content.chips.slice(-2)).toEqual([
-    { label: "Bonus: Townhouse", priority: "nice" },
+    { label: "Preferred: Townhouse", priority: "nice" },
     { label: "Can't check: charming", priority: "unchecked" },
   ]);
   expect(content.uncheckedRequests).toEqual(["charming"]);
@@ -372,7 +372,7 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
   // "Ideally 4 beds", with no need on beds, is a plain nice-to-have.
   expect(await chipsOf({ beds: { priority: "must", ideally: { min: 4, max: 4 } } })).toEqual([
     "For sale",
-    "Bonus: 4 bd",
+    "Preferred: 4 bd",
   ]);
 });
 
@@ -1222,9 +1222,9 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if', 'if possible')",
   );
   expect(tools[0]?.description).toContain("City and status are always must-haves.");
-  // The panel calls them Required and Bonus, so the chat uses the same words.
+  // The panel calls them Required and Preferred, so the chat uses the same words.
   expect(tools[0]?.description).toContain(
-    "When you talk to the person, call a must-have required and a nice-to-have a bonus, as the panel does.",
+    "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
   );
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
   // A reason explains a price ChatGPT worked out; it never stands in for one.
@@ -2321,11 +2321,11 @@ test("a refinement in the same chat returns what changed since its last search, 
     removed: ["Condo"],
     changed: [
       { from: "Under $600k", to: "Under $540k" },
-      { from: "2+ bd", to: "Bonus: 2+ bd" },
+      { from: "2+ bd", to: "Preferred: 2+ bd" },
     ],
   });
   expect(cheaper.text).toContain(
-    "Changed since the last search: Under $600k → Under $540k; 2+ bd → Bonus: 2+ bd; added 2+ ba; removed Condo.",
+    "Changed since the last search: Under $600k → Under $540k; 2+ bd → Preferred: 2+ bd; added 2+ ba; removed Condo.",
   );
 });
 
@@ -2471,7 +2471,7 @@ test("a ZIP that was only a bonus becoming a must-have reads as one change, not 
     zips: { codes: ["78704"], priority: "must" },
   });
 
-  expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Bonus: 78704", to: "78704" }] });
+  expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Preferred: 78704", to: "78704" }] });
 });
 
 test.each([

@@ -17,7 +17,7 @@ import { QuickLook } from "./quick-look.tsx";
 
 const priorityName = {
   must: "required",
-  nice: "bonus",
+  nice: "preferred",
   unchecked: "not applied",
 } satisfies Record<Chip["priority"], string>;
 

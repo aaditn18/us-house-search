@@ -138,7 +138,7 @@ test("shows each Criterion as a chip above the cards, marked as a must-have for 
 test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and by name", () => {
   const chips: Chip[] = [
     { label: "Under $600k", priority: "must" },
-    { label: "Bonus: Townhouse", priority: "nice" },
+    { label: "Preferred: Townhouse", priority: "nice" },
     { label: "Can't check: charming", priority: "unchecked" },
   ];
   render(<HomeCards {...result([forSale], undefined, chips)} />);
@@ -146,8 +146,8 @@ test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and b
   const row = screen.getByRole("list", { name: "Criteria" });
   const chip = (label: string) => within(row).getByText(label);
   expect(chip("Under $600k").className).toBe("chip must");
-  expect(chip("Bonus: Townhouse").className).toBe("chip nice");
-  expect(chip("Bonus: Townhouse").getAttribute("aria-label")).toBe("Bonus: Townhouse, bonus");
+  expect(chip("Preferred: Townhouse").className).toBe("chip nice");
+  expect(chip("Preferred: Townhouse").getAttribute("aria-label")).toBe("Preferred: Townhouse, preferred");
   expect(chip("Can't check: charming").className).toBe("chip unchecked");
   expect(chip("Can't check: charming").getAttribute("aria-label")).toBe("Can't check: charming, not applied");
 });
@@ -618,7 +618,7 @@ test("the editor changes a Criterion's bounds and switches another between Must-
     removed: [],
     changed: [
       { from: "Under $600k", to: "Under $540k" },
-      { from: "3+ bd", to: "Bonus: 3+ bd" },
+      { from: "3+ bd", to: "Preferred: 3+ bd" },
     ],
   });
 });
@@ -704,13 +704,13 @@ test.each([
   expect(row("ZIPs").getByRole("alert").textContent).toBe(message);
 });
 
-test("each Criterion's priority reads Required or Bonus", () => {
+test("each Criterion's priority reads Required or Preferred", () => {
   openEditor();
 
   const options = row("Beds")
     .getAllByRole("option")
     .map((option) => option.textContent);
-  expect(options).toEqual(["Required", "Bonus"]);
+  expect(options).toEqual(["Required", "Preferred"]);
 });
 
 test("an Unchecked Request row with every request removed says what Apply does", () => {

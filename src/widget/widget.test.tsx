@@ -732,7 +732,7 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   expect(refines).toEqual([{ criteria: cheaper, uncheckedRequests: [] }]);
   expect(screen.getByText("9 New St")).toBeTruthy();
   expect(contexts[0]).toContain(
-    "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Bonus: 3+ bd; added 2+ ba.",
+    "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Preferred: 3+ bd; added 2+ ba.",
   );
   // The owner's decision in #54: what the person set by hand survives the next chat turn's Query Check.
   expect(contexts[0]).toContain(

@@ -437,7 +437,7 @@ export async function createServer({
         "Zips, price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or",
         "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
         "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
-        "When you talk to the person, call a must-have required and a nice-to-have a bonus, as the panel does.",
+        "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
         "the same shape and within the need, for any of those criteria: '3+ beds, ideally 4' is beds { min: 3,",
         "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",

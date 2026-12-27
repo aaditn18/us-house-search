@@ -203,7 +203,7 @@ export function CriteriaEditor({
       Priority
       <select value={value} onChange={(event) => onChange(event.target.value as Priority)}>
         <option value="must">Required</option>
-        <option value="nice">Bonus</option>
+        <option value="nice">Preferred</option>
       </select>
     </label>
   );
