@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { type Chip, type Criteria, chipsFor } from "../homes/criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, Miles, SearchResult, SquareFeet } from "../homes/home.ts";
+import { type Chip, type Commute, type Criteria, chipsFor, commuteId } from "../homes/criteria.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, Miles, Minutes, SearchResult, SquareFeet } from "../homes/home.ts";
 import { HomeCards, type Layout, type PanelRefinement } from "./home-cards.tsx";
 
 afterEach(cleanup);
@@ -942,4 +942,162 @@ test.each(["0", "11"])("the editor refuses %s miles to an Everyday Place, and sa
 
   expect(refinements).toEqual([]);
   expect(row("Nearby").getByRole("alert").textContent).toBe("The distance to a gym must be from 0.1 to 10 miles.");
+});
+
+const office: Commute = { name: "office", address: "1100 Congress Ave", maxMinutes: 25 as Minutes, priority: "must" };
+const campus: Commute = { name: 'UT "main"', address: "UT Austin", maxMinutes: 20 as Minutes, priority: "nice" };
+const twoCommutes: Criteria = { ...austinForSale, commutes: [office, campus] };
+const matched = "1100 Congress Avenue, Austin, TX 78701, United States of America";
+const addButton = () => screen.getByRole("button", { name: "+ Add commute location" });
+const section = () => within(screen.getByRole("group", { name: "Commute locations" }));
+// Renders a search in the panel, with office's address matched, and collects its Refinements.
+function commutePanel(criteria: Criteria, chips = chipsFor(criteria, [])) {
+  const refinements: PanelRefinement[] = [];
+  const props = editableWith(criteria, []);
+  render(
+    <HomeCards
+      {...props}
+      result={{ ...props.result, chips }}
+      addresses={{ office: matched }}
+      onRefine={(refinement) => refinements.push(refinement)}
+    />,
+  );
+  return refinements;
+}
+
+test("+ Add commute location ends the chip row and adds one from a new, focused row", () => {
+  const refinements = commutePanel({ ...austinForSale, commutes: [office] });
+  const chips = within(screen.getByRole("list", { name: "Criteria" })).getAllByRole("listitem");
+  expect(chips.at(-1)?.textContent).toBe("+ Add commute location");
+
+  fireEvent.click(addButton());
+  const added = row("New commute location");
+  expect(document.activeElement).toBe(added.getByLabelText("Name"));
+  expect((added.getByLabelText("Within, in minutes") as HTMLInputElement).value).toBe("30");
+  setValue(added.getByLabelText("Name"), "gran");
+  setValue(row("gran").getByLabelText("Address"), "500 W 2nd St");
+  setValue(row("gran").getByLabelText("Priority for gran"), "nice");
+  apply();
+
+  expect(refinements).toEqual([
+    {
+      criteria: {
+        ...austinForSale,
+        commutes: [office, { name: "gran", address: "500 W 2nd St", maxMinutes: 30, priority: "nice" }],
+      },
+      uncheckedRequests: [],
+      change: { added: ["Preferred: ≤ 30 min to gran"], removed: [], changed: [] },
+    },
+  ]);
+});
+
+test("a new row left empty is no Criterion, and closing the editor returns focus to + Add commute location", () => {
+  const refinements = commutePanel(austinForSale);
+
+  fireEvent.click(addButton());
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(addButton());
+});
+
+test("a Commute Location's chip opens its own row, with the address it matched, and editing it changes it alone", () => {
+  const refinements = commutePanel(twoCommutes);
+
+  fireEvent.click(screen.getByRole("button", { name: "≤ 25 min to office" }));
+  expect(document.activeElement).toBe(row("office").getByLabelText("Name"));
+  expect(row("office").getByText(`Matched: ${matched}`)).toBeTruthy();
+  expect(row('UT "main"').queryByText(/Matched/)).toBeNull();
+  setValue(row("office").getByLabelText("Within, in minutes"), "35");
+  apply();
+
+  expect(refinements[0]?.criteria.commutes).toEqual([{ ...office, maxMinutes: 35 }, campus]);
+  expect(refinements[0]?.change).toEqual({
+    added: [],
+    removed: [],
+    changed: [{ from: "≤ 25 min to office", to: "≤ 35 min to office" }],
+  });
+});
+
+test("a chip whose name holds a quote opens its row, and a changed address no longer shows the old match", () => {
+  commutePanel(twoCommutes);
+
+  fireEvent.click(screen.getByRole("button", { name: 'Preferred: ≤ 20 min to UT "main"' }));
+  expect(document.activeElement).toBe(row('UT "main"').getByLabelText("Name"));
+
+  setValue(row("office").getByLabelText("Address"), "500 W 2nd St");
+  expect(screen.queryByText(/Matched/)).toBeNull();
+});
+
+test("a Commute Location not found opens its own row from its chip, and its × removes only that one", () => {
+  const refinements = commutePanel(
+    twoCommutes,
+    chipsFor(twoCommutes, [], { [commuteId("office")]: "addressNotFound" }),
+  );
+  const label = "Can't check: office, address not found";
+
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  expect(document.activeElement).toBe(row("office").getByLabelText("Name"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: `Remove ${label}` }));
+
+  expect(refinements).toEqual([
+    {
+      criteria: { ...austinForSale, commutes: [campus] },
+      uncheckedRequests: [],
+      change: { added: [], removed: [label], changed: [] },
+    },
+  ]);
+});
+
+test("removing and adding rows in the editor keeps keyboard focus in the section, up to 5 rows", () => {
+  const refinements = commutePanel(twoCommutes);
+  fireEvent.click(screen.getByRole("button", { name: "≤ 25 min to office" }));
+
+  fireEvent.click(row("office").getByRole("button", { name: "Remove office" }));
+  const add = () => section().getByRole("button", { name: "Add another" });
+  expect(document.activeElement).toBe(add());
+  for (let rows = 1; rows < 5; rows++) fireEvent.click(add());
+  expect(section().getAllByLabelText("Name")).toHaveLength(5);
+  expect(document.activeElement).toBe(section().getAllByLabelText("Name").at(-1));
+  expect(section().queryByRole("button", { name: "Add another" })).toBeNull();
+  apply();
+
+  expect(refinements[0]?.criteria.commutes).toEqual([campus]);
+  expect(refinements[0]?.change.removed).toEqual(["≤ 25 min to office"]);
+});
+
+test("a search with 5 Commute Locations offers no sixth", () => {
+  const commutes = [1, 2, 3, 4, 5].map((n) => ({ ...office, name: `place ${n}` }));
+  commutePanel({ ...austinForSale, commutes });
+
+  expect(screen.queryByRole("button", { name: "+ Add commute location" })).toBeNull();
+});
+
+test.each([
+  ["Address", "", "Enter a name and an address."],
+  ["Within, in minutes", "0", "The drive must be whole minutes, from 1 to 120."],
+  ["Name", 'ut "MAIN"', "Another commute location has this name."],
+])("a Commute Location whose %s is '%s' is refused in its own row", (field, value, message) => {
+  const refinements = commutePanel({ ...austinForSale, commutes: [campus, office] });
+  fireEvent.click(screen.getByRole("button", { name: "≤ 25 min to office" }));
+  const own = row("office");
+
+  setValue(own.getByLabelText(field), value);
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(own.getByRole("alert").textContent).toBe(message);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+});
+
+test("a new City starts with no Commute Locations", () => {
+  const refinements = commutePanel(twoCommutes);
+  fireEvent.click(screen.getByRole("button", { name: "All filters" }));
+
+  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({ city: "San Francisco, CA", status: "forSale" });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeParts, uncheckedLabel } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
-import type { Home, OpenHome, Searched, SearchResult, ZillowListing } from "../homes/home.ts";
+import type { Home, OpenHome, Searched, SearchResult, WidgetHomes, ZillowListing } from "../homes/home.ts";
 import { fullAddress } from "./card-parts.tsx";
 import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
@@ -35,20 +35,19 @@ async function isNewest(host: Host, searchedAt: number): Promise<boolean | null>
 
 // Each arriving result is numbered, so the Results Panel starts its paging again for a new one (ticket #53), a panel
 // Refinement's answer included.
+type Answer = { result: SearchResult } & WidgetHomes;
 type View =
-  | { kind: "searching" }
-  | { kind: "failed" }
-  | { kind: "results"; result: SearchResult; homes: Home[]; arrival: number; refined?: boolean };
+  { kind: "searching" } | { kind: "failed" } | ({ kind: "results"; arrival: number; refined?: boolean } & Answer);
 
 /** A search tool's answer as the widget renders it, or null for an error or an answer without its Homes. */
-function answerOf({ isError, structuredContent, _meta }: ToolResult): { result: SearchResult; homes: Home[] } | null {
+function answerOf({ isError, structuredContent, _meta }: ToolResult): Answer | null {
   // Our own server built both parts from parsed values, so they need no second parse here. The full Homes come in
   // _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
-  const sent = (_meta as { homes?: Older[] } | undefined)?.homes;
+  const { homes: sent, addresses } = (_meta ?? {}) as { homes?: Older[]; addresses?: Record<string, string> };
   if (!isError && structuredContent && !sent) console.error("A search result arrived without _meta.homes");
   if (isError || !structuredContent || !sent) return null;
   const homes = sent.map((home) => ({ ...home, detailsUrl: home.detailsUrl ?? handoffUrl(home.address) }));
-  return { result: structuredContent as SearchResult, homes };
+  return { result: structuredContent as SearchResult, homes, ...(addresses ? { addresses } : {}) };
 }
 
 // A Home saved in a chat before #70, which ChatGPT still serves to the newest widget, has no detailsUrl.
@@ -230,7 +229,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       // The search bar keeps the person's own words, since a panel refinement has none (spec #49).
       const query = last.kind === "results" ? last.result.query : answer.result.query;
       const arrival = last.kind === "results" ? last.arrival + 1 : 0;
-      return { kind: "results", result: { ...answer.result, query }, homes: answer.homes, arrival, refined: true };
+      return { kind: "results", ...answer, result: { ...answer.result, query }, arrival, refined: true };
     });
     // The Refinement's update replaces what an open Home told the model, and its answer closes the Quick Look.
     homeOpen.current = false;
@@ -292,6 +291,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         key={view.arrival}
         result={view.result}
         homes={homes}
+        addresses={view.addresses ?? {}}
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
         onSendMessage={host.sendMessage}
