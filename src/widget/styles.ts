@@ -36,7 +36,6 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 }
 .more:hover { background: var(--tint); }
 .more:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.end { margin: 16px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
 .note { margin: 14px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .summary { margin: 0 0 8px; font-weight: 600; }
 .updated { margin: 6px 0 0; font-size: 12px; color: var(--muted); }

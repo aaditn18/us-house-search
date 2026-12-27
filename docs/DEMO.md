@@ -18,7 +18,8 @@ both ahead of time, so nothing in the demo waits.
    npm run fill-snapshots -- "Raleigh, NC"
    ```
 
-   Each costs 2 RentCast requests and 1 Geoapify city lookup, or nothing while its Snapshots are under 14 days old.
+   Each costs 1 RentCast request per 500 Listings of each kind (about 20 for Austin) and 1 Geoapify city lookup, or
+   nothing while its Snapshots are under 14 days old.
    Each line ends with the count of RentCast requests in the last 31 days.
 3. Restart the server (`fly apps restart`, or `npm run dev` again). At startup it works out the Everyday Places of every
    cached city; the log shows a `place_list` line for each list of places, then `road_miles` lines for the
@@ -66,5 +67,5 @@ Run parts 1 to 3 in one new chat, since each builds on the last, and part 4 in a
 - ChatGPT asks which state, because the app needs the city with its state.
 
 A city that was not warmed up still works, but its first search waits for RentCast (a few seconds) and its first
-search near a place may say the place is still loading. Each such city costs 2 RentCast requests, which RentCast bills
-past the free plan's 50 a month.
+search near a place may say the place is still loading. Each such city costs 1 RentCast request per 500 of its
+Listings of each kind, which RentCast bills past the plan's requests.

@@ -46,7 +46,7 @@ Any US city can be searched, named with its two-letter state. The city is looked
 no RentCast request. To fill a city's cache ahead of a search, such as before a demo:
 
 ```bash
-npm run fill-snapshots -- "<City>, <ST>"   # 2 RentCast requests (sale and rental); 0 while the cache is fresh
+npm run fill-snapshots -- "<City>, <ST>"   # 1 RentCast request per 500 Listings of each kind; 0 while the cache is fresh
 ```
 
 A cached Snapshot is fresh for 14 days. After that, a search with `RENTCAST_LIVE=on` refreshes it; with `off`, or when
@@ -54,12 +54,13 @@ a refresh fails, the old one is served with its age ("Prices from 15 days ago: l
 failed RentCast request the server sends no more until it restarts, so check the error in its log, fix the cause
 (such as the key), then restart `npm run dev`.
 
-The app sets no limit on RentCast requests: past the free plan's 50 a month, RentCast bills each one. It counts its own
+Every Listing of a city is fetched, 500 to a request, so a large city takes several: about 20 for Austin. The app sets
+no limit on RentCast requests: past your plan's, RentCast bills each one. It counts its own
 requests in `CACHE_DIR/ledger/rentcast.json`, and logs the count of the last 31 days with every search. Keep that file:
 deleting `CACHE_DIR` (for example to force fresh data) resets the count, and requests sent outside the app aren't in it.
 
-`fill-snapshots` prints how many Listings it cached, whether that is only part of the city (RentCast returns at most
-500 per request), and the count. The cities cached are whatever `CACHE_DIR/rentcast` holds.
+`fill-snapshots` prints how many Listings it cached, whether that is only part of the city (when a page of them
+failed), and the count. The cities cached are whatever `CACHE_DIR/rentcast` holds.
 
 ### Steps
 

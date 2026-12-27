@@ -32,7 +32,7 @@ demo needs it (Demo Prep List, #96), so 17 is next.
 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
-| 17 | Any city (FOLLOWUPS row 39), promoted by the user on 2026-12-27 | The product paragraph ("Anyone looking for a home in the US"); goes past the open decision "Demo one or two cities", which is the user's to update | A search in any US city, with no city hardcoded in code, tool text or README; no RentCast cap; deploy config for Fly.io; the README and a demo script. One ticket | Next. The demo stands on it (#96), and every item of #96 that is code goes in it | Geoapify (one city lookup per new city, cached), RentCast (2 requests per new or expired city) |
+| 17 | Any city (FOLLOWUPS row 39), promoted by the user on 2026-12-27 | The product paragraph ("Anyone looking for a home in the US"); goes past the open decision "Demo one or two cities", which is the user's to update | A search in any US city, with no city hardcoded in code, tool text or README; no RentCast cap; deploy config for Fly.io; the README and a demo script. One ticket | Next. The demo stands on it (#96), and every item of #96 that is code goes in it | Geoapify (one city lookup per new city, cached), RentCast (1 request per 500 Listings of each kind, per new or expired city) |
 | 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order on 2026-12-27: after 5, 2 and 6. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
 | 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood (which needs geocoding, since RentCast Listings carry none), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10. "Within X mi of an address" came back from 6 on 2026-12-27 | The user's order on 2026-12-27: after 12. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
 | 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order on 2026-12-27: after 13 | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
@@ -54,7 +54,7 @@ These are listed here so they are not forgotten; each is settled in that feature
 
 ## Brief for feature 17, any city (next)
 
-Read this with `docs/VISION.md`, FOLLOWUPS row 39, the Demo Prep List (#96), ADR 0002 and `CLAUDE.md`.
+Read this with `docs/VISION.md`, FOLLOWUPS row 39, the Demo Prep List (#96), ADR 0008 and `CLAUDE.md`.
 
 - **Goal.** A person can search for **Homes** in any US city. Its **Snapshots** are fetched from RentCast on its
   first search, and no city is hardcoded in code, the tool text or the README.
@@ -88,12 +88,16 @@ Read this with `docs/VISION.md`, FOLLOWUPS row 39, the Demo Prep List (#96), ADR
     the keys as secrets and adding the URL in ChatGPT. The user runs the deploy, which starts with an empty cache.
   - The README's "Run it in ChatGPT" names no covered cities. A new `docs/DEMO.md` holds a 5-minute script across
     three cities (Austin, Denver, Raleigh): chips, "why it matched", a commute, a panel **Refinement**, the Quick Look
-    and the **Results Map**, after a warm-up of `npm run fill-snapshots` for each (2 requests a city).
+    and the **Results Map**, after a warm-up of `npm run fill-snapshots` for each (1 request per 500 Listings of each kind).
   - One ticket and one PR, ending in the user's checklist: the keys, `RENTCAST_LIVE=on`, the deploy and #96's live
     checks.
-- **Not in it.** Paging past 500 Listings (row 20), a search with no city (row 22), sold and off-market Homes, and
+- **Added during the build (2026-12-28).** The owner moved paging in: each Snapshot holds every Listing of its city
+  and kind, fetched 500 at a time with `offset` and no page limit (row 20, ADR 0008, replacing ADR 0002), on a RentCast
+  plan with far more requests. The Results Panel loads Matches 50 at a time: once Show more has shown all 50, the next
+  press asks the server for the next 50, with no RentCast request.
+- **Not in it.** A search with no city (row 22), sold and off-market Homes, and
   cities where RentCast lists Homes under another name (such as a borough).
-- **Follow-ups this feature absorbs.** Row 39, and row 8's README and demo-script part (its San Francisco fetch is no
+- **Follow-ups this feature absorbs.** Rows 39 and 20, and row 8's README and demo-script part (its San Francisco fetch is no
   longer needed).
 - **External APIs.** Geoapify and RentCast, each request during development with the user's permission.
 - **Done when.** `npm run check` is green, no city name is left in `src/` outside tests and examples of addresses, and

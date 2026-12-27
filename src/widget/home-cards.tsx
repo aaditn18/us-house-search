@@ -72,6 +72,7 @@ export function HomeCards({
   loadListing = () => {},
   onOpenHome,
   onShowPage,
+  loadMore,
 }: {
   result: SearchResult;
   homes: Home[];
@@ -104,10 +105,14 @@ export function HomeCards({
   onOpenHome?: (opened: OpenedHome | null) => void;
   /** Hears which page of the grid the Results Panel loaded last, from 0, for the Results Map. */
   onShowPage?: (page: number) => void;
+  /** Loads the search's next Matches into homes, answering whether they came. */
+  loadMore?: () => Promise<boolean>;
 }) {
-  // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
-  // HomeCards (the Widget keys it), so it starts again at the first page.
+  // Pages through the Homes the result already holds, so "Show more" needs no server call until they are all shown;
+  // then it loads the search's next Matches. A new result is a new HomeCards (the Widget keys it), so it starts again
+  // at the first page.
   const [shown, setShown] = useState(PAGE);
+  const [loading, setLoading] = useState<"loading" | "failed" | null>(null);
   // A double press never sends the search twice, and a refused one says so.
   const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
@@ -366,6 +371,18 @@ export function HomeCards({
     );
   }
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
+  // The server sends the panel 50 Matches at a time, so past those it holds, Show more loads the next ones. A double
+  // press never loads them twice.
+  const canLoad =
+    search !== null && loadMore !== undefined && result.matches > homes.filter(({ similar }) => !similar).length;
+  const showMore = async () => {
+    if (visible.length < homes.length) return setShown(shown + PAGE);
+    if (!loadMore || loading === "loading") return;
+    setLoading("loading");
+    const loaded = await loadMore();
+    setLoading(loaded ? null : "failed");
+    if (loaded) setShown(shown + PAGE);
+  };
   return (
     <ResultsPanel>
       {heading}
@@ -374,18 +391,15 @@ export function HomeCards({
       {editor}
       {progress}
       {grid}
-      {visible.length < homes.length ? (
-        <button type="button" className="more" onClick={() => setShown(shown + PAGE)}>
+      {(visible.length < homes.length || canLoad) && (
+        <button type="button" className="more" aria-busy={loading === "loading"} onClick={() => void showMore()}>
           Show more
         </button>
-      ) : (
-        // The server sends only the first of many Matches, so past them only a narrower search can show the rest.
-        result.matches > homes.length && (
-          <p className="end">
-            Showing {count.format(homes.length)} of {count.format(result.matches)} matches. Add a filter to narrow them
-            down.
-          </p>
-        )
+      )}
+      {loading === "failed" && (
+        <p className="failed" role="alert">
+          Couldn't load more homes. Try again.
+        </p>
       )}
       {note && <p className="note">{note}</p>}
     </ResultsPanel>

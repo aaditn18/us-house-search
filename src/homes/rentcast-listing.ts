@@ -91,7 +91,7 @@ const listing = z.object({
     .transform((type) => (type ? propertyTypes.get(type) : undefined) ?? null),
   listedDate: optionalDate.transform((date) => date ?? null),
   // RentCast's listing status (such as "Active"), not a Home's Status, which comes from the endpoint.
-  // Read only to require it: a record without one is skipped. The request asks for Active ones only (ADR 0002).
+  // Read only to require it: a record without one is skipped. The request asks for Active ones only (ADR 0008).
   status: z.string().min(1),
   // When RentCast last saw the Listing active. A record without a readable date sorts last instead of being skipped.
   lastSeenDate: optionalDate

@@ -227,7 +227,7 @@ export type Outcome =
  * the request text, so no search is ever tied to a person.
  */
 export type SearchLog = {
-  event: "search_homes" | "refine_search";
+  event: "search_homes" | "refine_search" | "more_homes";
   outcome: Outcome;
   source: Source | null;
   /** The oldest served Snapshot's age, in whole days. */
@@ -404,6 +404,8 @@ export async function createServer({
     searched: Searched,
     /** The search_homes answer the panel refined, by its time; null when this call is a search_homes one. */
     refines: number | null = null,
+    /** The Matches the panel already holds, when it loads the next ones; null for a new answer. */
+    after: number | null = null,
   ) => {
     const reply = replyFor(entry, { query, uncheckedRequests }, searched);
     // What the chat remembers of this answer: its map, and, for a panel's Refinement, the Criteria a reload runs again.
@@ -486,12 +488,15 @@ export async function createServer({
       criteria,
     );
     const { matches, similar } = matchHomes(homes, applied);
-    // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
-    const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
-      ...home,
-      mapUrl: maps?.urlFor(home) ?? null,
-    }));
-    const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null);
+    // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches. The
+    // panel loads the Matches after those PANEL_HOMES at a time.
+    const sent = (
+      after === null ? [...matches.slice(0, PANEL_HOMES), ...similar] : matches.slice(after, after + PANEL_HOMES)
+    ).map((home) => ({ ...home, mapUrl: maps?.urlFor(home) ?? null }));
+    const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null, {
+      before: after ?? 0,
+      total: matches.length + similar.length,
+    });
     // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike). A chat
     // without ids gets no map, so it costs no picture.
     if (chat && maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
@@ -745,6 +750,41 @@ export async function createServer({
         // A panel edit has no typed words: the widget keeps the search's own in its search bar.
         const search = { query: "", criteria: toCriteria(city, args.criteria), uncheckedRequests };
         return answer(entry, search, chat, searched, args.searchedAt ?? 0);
+      });
+    },
+  );
+
+  // The Results Panel's next Matches, once Show more has shown every one it holds. They come from the Snapshots the
+  // search already fetched, and nothing the chat remembers changes, so the map tool keeps the search's own map.
+  registerAppTool(
+    server,
+    "more_homes",
+    {
+      title: "More homes",
+      description: `Only for the US House Search widget: the next ${PANEL_HOMES} Matches of the Results Panel's Criteria.`,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({
+        criteria: criteriaInput,
+        uncheckedRequests: uncheckedInput,
+        after: z.number().int().nonnegative().describe("How many of the search's Matches the panel already holds."),
+      }),
+    },
+    (args, ctx) => {
+      const searched: Searched = { searchedAt: Date.now() };
+      return logged("more_homes", ctx.mcpReq._meta, null, async (entry) => {
+        const { city } = args.criteria;
+        if (!city) {
+          entry.outcome = "askedForCity";
+          const text = `criteria.city is missing: ${MISSING_CITY}`;
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
+        }
+        const search = {
+          query: "",
+          criteria: toCriteria(city, args.criteria),
+          uncheckedRequests: args.uncheckedRequests,
+        };
+        return answer(entry, search, null, searched, null, args.after);
       });
     },
   );

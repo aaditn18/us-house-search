@@ -21,11 +21,13 @@ export const realAustin = {
 };
 
 // total: null leaves the X-Total-Count header out, as a broken or changed RentCast answer might.
-type Served = { body: unknown; total?: number | null; status?: number };
+// failAt makes the page starting at each of those offsets answer 503.
+type Served = { body: unknown; total?: number | null; status?: number; failAt?: number[] };
 
 /**
- * A fake of RentCast's two listings endpoints, as its docs describe them: a JSON list in the body and the match count
- * in the `X-Total-Count` header when `includeTotalCount=true`. Records every request it receives.
+ * A fake of RentCast's two listings endpoints, as its docs describe them (developers.rentcast.io, Pagination): the
+ * page of the list from `offset`, at most `limit` long (50 by default), and the match count in the `X-Total-Count`
+ * header when `includeTotalCount=true`. Records every request it receives.
  */
 export function fakeRentCast(serve: { sale?: Served; rental?: Served } = {}) {
   const requests: { url: URL; headers: Headers }[] = [];
@@ -35,10 +37,16 @@ export function fakeRentCast(serve: { sale?: Served; rental?: Served } = {}) {
     const url = new URL(input instanceof Request ? input.url : input);
     requests.push({ url, headers: new Headers(init?.headers) });
     const served = url.pathname.endsWith("/listings/sale") ? sale : rental;
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? 50);
     const total = served.total === undefined && Array.isArray(served.body) ? served.body.length : served.total;
     const headers = new Headers({ "Content-Type": "application/json" });
-    if (total !== null && total !== undefined) headers.set("X-Total-Count", String(total));
-    return new Response(JSON.stringify(served.body), { status: served.status ?? 200, headers });
+    if (total !== null && total !== undefined && url.searchParams.get("includeTotalCount") === "true") {
+      headers.set("X-Total-Count", String(total));
+    }
+    const status = served.failAt?.includes(offset) ? 503 : (served.status ?? 200);
+    const body = Array.isArray(served.body) ? served.body.slice(offset, offset + limit) : served.body;
+    return new Response(JSON.stringify(body), { status, headers });
   };
   return { fetch, requests };
 }

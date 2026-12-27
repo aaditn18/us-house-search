@@ -8,6 +8,7 @@ import { expect, test, vi } from "vitest";
 import { austinLookup, fakeCityLookups } from "../../tests/city-fixtures.ts";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { fakeSerpApi } from "../../tests/serpapi-fixtures.ts";
+import { cacheFile, writeWhole } from "../cache/api-cache.ts";
 import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import type { NotChecked, WhyNot } from "../homes/criteria.ts";
 import type { Miles, Minutes, PlaceKind } from "../homes/home.ts";
@@ -132,6 +133,136 @@ const tenForSale = [
     id,
   })),
 ];
+
+// A city of 1,200 Listings for sale: three of RentCast's pages of 500. Each is a copy of a real fixture record at its
+// own address, listed a day apart, the newest first.
+const manyForSale = Array.from({ length: 1200 }, (_, index) => ({
+  ...(listings.forSale as Record<string, unknown>[])[0],
+  id: `${1000 + index}-Long-St,-Austin,-TX-78723`,
+  listedDate: new Date(Date.UTC(2026, 11, 20) - index * 86_400_000).toISOString(),
+}));
+
+test("a city with more Listings than one page is fetched whole, 500 at a time, and each page is counted", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+
+  const pages = rentCast.requests.map(({ url }) => [
+    url.searchParams.get("offset"),
+    url.searchParams.get("limit"),
+    url.searchParams.get("includeTotalCount"),
+  ]);
+  // Only the first page asks for the count, as RentCast's docs advise, since it slows an answer down. Its offset is
+  // RentCast's default of 0, so a city's first page is the request each Snapshot was cached under before paging.
+  expect(pages).toEqual([
+    [null, "500", "true"],
+    ["500", "500", null],
+    ["1000", "500", null],
+  ]);
+  expect(result.structuredContent).toMatchObject({
+    summary: "1,200 matches in Austin, TX, from all 1,200 of the city's listings.",
+    sample: false,
+  });
+  expect(logged[0]).toMatchObject({ source: "live", requestsUsed: 3 });
+});
+
+test("a page that fails leaves the pages that arrived as a Sample, and no request is sent after it until a restart", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale, failAt: [500] } });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
+  const search = (status: string) =>
+    client.callTool({ name: "search_homes", arguments: { query: "homes", criteria: { city: "Austin, TX", status } } });
+
+  const sale = await search("forSale");
+  const sent = rentCast.requests.length;
+  const rent = await search("forRent");
+
+  // Pages 2 and 3 were sent together; page 3's 200 Listings arrived, page 2's 500 didn't.
+  expect(sent).toBe(3);
+  expect(sale.structuredContent).toMatchObject({
+    summary: "700 matches in Austin, TX, from 700 of the city's 1,200 listings.",
+    sample: true,
+  });
+  expect(logged[0]).toMatchObject({ errors: ["Austin, TX sale: RentCast answered 503."] });
+  expect(rentCast.requests).toHaveLength(sent);
+  expect(rent.structuredContent).toMatchObject({ homes: [] });
+});
+
+test("a Snapshot cached as one page before paging is fetched again whole when live, and served as it is when not", async () => {
+  const cacheDir = await emptyCacheDir();
+  const firstPage = {
+    method: "GET",
+    url: "https://api.rentcast.io/v1/listings/sale?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+  };
+  // The shape every Snapshot was saved in before paging: one page, with no word on whether it is complete.
+  const onePage = {
+    request: firstPage,
+    fetchedAt: new Date().toISOString(),
+    total: 1200,
+    body: manyForSale.slice(0, 500),
+  };
+  await writeWhole(cacheFile(join(cacheDir, "rentcast"), firstPage), onePage);
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const provider = (live: boolean) =>
+    createRentCastProvider({ cacheDir, apiKey: "test-key", live, fetch: rentCast.fetch });
+  const search = async (live: boolean) =>
+    (await connect({ provider: provider(live) })).callTool({
+      name: "search_homes",
+      arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+    });
+
+  const offline = await search(false);
+  const sentOffline = rentCast.requests.length;
+  const online = await search(true);
+
+  expect(sentOffline).toBe(0);
+  expect(offline.structuredContent).toMatchObject({ sample: true });
+  expect(rentCast.requests).toHaveLength(3);
+  expect(online.structuredContent).toMatchObject({
+    summary: "1,200 matches in Austin, TX, from all 1,200 of the city's listings.",
+  });
+});
+
+test("more_homes answers the next 50 Matches of the same Criteria with their map pages, from the cache alone", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+  const found = await client.callTool({ ...austin, _meta: alexChat });
+  const { criteria } = found.structuredContent as { criteria: unknown };
+  const mapBefore = mapIn(await showMap(client)).map;
+  const sent = rentCast.requests.length;
+  const more = (after: number) =>
+    client.callTool({ name: "more_homes", arguments: { criteria, uncheckedRequests: [], after }, _meta: alexChat });
+  const idsOf = (result: { _meta?: unknown }) =>
+    (result._meta as { homes: { id: string }[] }).homes.map(({ id }) => id);
+  const street = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => `${from + index}-Long-St,-Austin,-TX-78723`);
+
+  const second = await more(50);
+  const last = await more(1150);
+  const past = await more(1200);
+
+  // Newest listed first, as in the first answer, which held the first 50.
+  expect(idsOf(found)).toEqual(street(1000, 50));
+  expect(idsOf(second)).toEqual(street(1050, 50));
+  expect(idsOf(last)).toEqual(street(2150, 50));
+  expect(idsOf(past)).toEqual([]);
+  const pages = (second._meta as { mapPages: { first: number; total: number; homes: unknown[] }[] }).mapPages;
+  expect(pages.map(({ first, total, homes }) => [first, total, homes.length])).toEqual([
+    [51, 1200, 10],
+    [61, 1200, 10],
+    [71, 1200, 10],
+    [81, 1200, 10],
+    [91, 1200, 10],
+  ]);
+  expect(rentCast.requests).toHaveLength(sent);
+  // Loading more changes nothing the chat remembers: the map tool still shows the search's first page.
+  expect(mapIn(await showMap(client)).map).toEqual(mapBefore);
+});
 
 // The Matches among the Homes shown, which come before any Similar Homes.
 const matchIds = (homes: { id: string; similar?: boolean }[]) =>
@@ -450,8 +581,9 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
 });
 
 // The real Austin records for sale, searched with the Criteria given; complete unless total says how many there are.
+// With a total past one page, the second page fails, so the Snapshot is a Sample of the city.
 async function searchRealAustin(criteria: Record<string, unknown>, total?: number) {
-  const sale = { body: realAustin.forSale, ...(total === undefined ? {} : { total }) };
+  const sale = { body: realAustin.forSale, ...(total === undefined ? {} : { total, failAt: [500] }) };
   const client = await connect({ provider: await liveProvider(fakeRentCast({ sale, rental: { body: [] } })) });
   const result = await client.callTool({
     name: "search_homes",
@@ -1045,7 +1177,8 @@ test("search_homes shows the 10 newest listed Homes, one per property, and count
 test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
   const complete = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale } })) });
   const sampled = await connect({
-    provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale, total: 1234 } })),
+    // Its second page fails, so only the first page's Listings are searched.
+    provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale, total: 1234, failAt: [500] } })),
   });
   const search = {
     name: "search_homes",
@@ -1253,7 +1386,11 @@ test.each([
 // The note under the Results Panel's grid (ticket #51): the coverage and the age the count line gives today.
 test.each([
   ["every Listing of the city", { body: tenForSale }, "From all 10 of Austin's listings."],
-  ["only part of the city's Listings", { body: tenForSale, total: 1234 }, "From 10 of Austin's 1,234 listings."],
+  [
+    "only part of the city's Listings",
+    { body: tenForSale, total: 1234, failAt: [500] },
+    "From 10 of Austin's 1,234 listings.",
+  ],
 ])("the note under the grid says the search checked %s", async (_, sale, note) => {
   const client = await connect({ provider: await liveProvider(fakeRentCast({ sale })) });
 
@@ -1300,7 +1437,9 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
     },
     fetchedAt: "2026-12-25T09:30:00.000Z",
     total: 1234,
+    // Every page of the city in one list: here its later two pages came back empty.
     body: listings.forSale,
+    complete: true,
   });
   expect(files.every((file) => /^[0-9a-f]{64}\.json$/.test(file))).toBe(true);
   expect(JSON.stringify(saved)).not.toContain("test-key");
@@ -1487,13 +1626,14 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "search_homes",
     "show_results_map",
     "refine_search",
+    "more_homes",
     "is_newest_search",
     "open_home",
     "zillow_listing",
   ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(2).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
+  expect(tools.slice(2).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain(
     "Any US city works: pass the one the person names as criteria.city, as 'City, ST' with its two-letter state.",
@@ -3653,7 +3793,8 @@ test("show_results_map pins the grid's first 10 Homes, in its order, and the mod
 
   expect(mapIn(result).searchedAt).toBe(searchedAt);
   const { map } = mapIn(result);
-  expect(map).toMatchObject({ first: 1, total: 50, view: { zoom: expect.any(Number) } });
+  // Of every Match the search found, since the panel can load them all.
+  expect(map).toMatchObject({ first: 1, total: 60, view: { zoom: expect.any(Number) } });
   expect(map?.homes.map(({ id }) => id)).toEqual(homes.slice(0, 10).map(({ id }) => id));
   expect(map?.homes[0]).toEqual({
     id: "100-Copy-St,-Austin,-TX-78723",
@@ -3675,11 +3816,11 @@ test("search_homes gives the panel the map of each page Show more can load, and 
 
   const { homes, mapPages } = result._meta as { homes: { id: string }[]; mapPages: ResultsMap[] };
   expect(mapPages.map(({ first, total }) => [first, total])).toEqual([
-    [1, 50],
-    [11, 50],
-    [21, 50],
-    [31, 50],
-    [41, 50],
+    [1, 60],
+    [11, 60],
+    [21, 60],
+    [31, 60],
+    [41, 60],
   ]);
   expect(mapPages.flatMap((page) => page.homes.map(({ id }) => id))).toEqual(homes.map(({ id }) => id));
   expect(JSON.stringify(result.structuredContent)).not.toContain("mapPages");

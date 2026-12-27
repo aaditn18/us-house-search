@@ -53,6 +53,16 @@ async function runRefinement(
   }
 }
 
+/** The next Matches of the search the panel shows, after those it holds, or null when the call fails. */
+async function loadMatches(host: Host, search: RefinedSearch, after: number): Promise<Answer | null> {
+  try {
+    return answerOf(await host.callServerTool("more_homes", { ...search, after }));
+  } catch (error) {
+    console.error("Loading more homes failed:", error);
+    return null;
+  }
+}
+
 // Each arriving result is numbered, so the Results Panel starts its paging again for a new one (ticket #53), a panel
 // Refinement's answer included.
 type Answer = { result: SearchResult } & WidgetHomes;
@@ -339,6 +349,29 @@ export function Widget({
     await tellModel(host, refinementNote.current, refinement);
   };
 
+  // The next Matches go after the panel's own, with their map pages, unless a new result arrived meanwhile. Whether they
+  // came is told back, so the panel can show them or say to try again; nothing retries by itself.
+  const loadMore = async (): Promise<boolean> => {
+    if (view.kind !== "results") return false;
+    const { arrival, result } = view;
+    const { criteria, uncheckedRequests } = result;
+    if (!criteria) return false;
+    const search = { criteria, uncheckedRequests };
+    const answer = await loadMatches(host, search, view.homes.filter(({ similar }) => !similar).length);
+    if (!answer) return false;
+    setView((last) =>
+      last.kind === "results" && last.arrival === arrival
+        ? {
+            ...last,
+            homes: [...last.homes, ...answer.homes],
+            addresses: { ...last.addresses, ...answer.addresses },
+            mapPages: [...(last.mapPages ?? []), ...(answer.mapPages ?? [])],
+          }
+        : last,
+    );
+    return true;
+  };
+
   // open_home's facts and larger map for the Quick Look, or null when the call fails. Stable, so the Quick Look asks
   // once per Home.
   const loadHome = useCallback(
@@ -414,6 +447,7 @@ export function Widget({
         loadListing={loadListing}
         onOpenHome={tellOpenHome}
         onShowPage={showPage}
+        loadMore={loadMore}
       />
     );
   }

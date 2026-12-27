@@ -429,27 +429,6 @@ test("the Results Panel shows 10 Homes, and each Show more adds 10 until the res
 
   expect(cardCount()).toBe(25);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  // Every Match is shown, so there is nothing to narrow.
-  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
-});
-
-test("with more than 50 Matches, the end of the 50 says how many there are and to add a filter", () => {
-  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
-
-  for (let click = 0; click < 4; click++) showMore();
-
-  expect(cardCount()).toBe(50);
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  const end = screen.getByText("Showing 50 of 1,234 matches. Add a filter to narrow them down.");
-  expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(end)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-});
-
-test("the end message waits until the last Homes are shown", () => {
-  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
-
-  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
 });
 
 test("a carousel in the chat shows its first 10 Homes, with no Show more", () => {

@@ -50,31 +50,42 @@ export type RentCastSettings = {
   now?: () => Date;
 };
 
-// RentCast's most per request; a city with more Listings than this is cached as a Sample (ADR 0002).
+// RentCast's most per request: a city with more Listings is fetched as several pages of this many (ADR 0008).
 const LIMIT = 500;
+// Pages after the first are sent this many at a time, so a large city is quick without a burst of dozens at once.
+const PAGES_AT_ONCE = 4;
 // A Snapshot is refreshed once it is this old (spec #11).
 const EXPIRES_AFTER_DAYS = 14;
-// No cap, by the owner's choice (spec #98): RentCast bills past 50 requests a month, and people are never turned away.
+// No cap, by the owner's choice (spec #98): RentCast bills past the plan's requests, and people are never turned away.
 // The app still counts its requests in any 31 days, which covers every billing month, so the spending shows in its log.
 export const COUNTED: RequestCap = { requests: Number.POSITIVE_INFINITY, days: 31 };
 const endpoints: Record<ListingKind, string> = { sale: "listings/sale", rental: "listings/rental/long-term" };
 
-// One saved response, in the repo's API cache format (CLAUDE.md, External APIs).
+// One saved Snapshot, in the repo's API cache format (CLAUDE.md, External APIs), under its first page's request: every
+// page's Listings in one list, and whether every page arrived. A Snapshot saved before paging has no `complete`, and is
+// complete only when its one page held the whole city.
 const savedResponse = z.object({
   request: z.object({ method: z.string(), url: z.string() }),
   fetchedAt: z.iso.datetime(),
   total: z.number().int().nonnegative(),
   body: z.unknown(),
+  complete: z.boolean().optional(),
 });
 type SavedResponse = z.infer<typeof savedResponse>;
+type Request = SavedResponse["request"];
+// A fetched Snapshot, which may be only some of its pages, or why there is none.
+type Fetched = (SavedResponse & { error?: string }) | { error: string };
 
-// What a usable RentCast answer holds: a list of records and, since includeTotalCount=true, the match count.
-const rentCastAnswer = z.object({
+const isComplete = (saved: SavedResponse) => saved.complete ?? saved.total <= LIMIT;
+
+// What a usable first page holds: a list of records and, since includeTotalCount=true, the city's match count.
+const firstPage = z.object({
   total: z.string().regex(/^\d+$/).transform(Number),
   body: z.array(z.unknown()),
 });
+const laterPage = z.object({ body: z.array(z.unknown()) });
 
-/** RentCast behind the Listings provider port: cache first, refreshed after 14 days, capped (ADR 0002). */
+/** RentCast behind the Listings provider port: cache first, refreshed after 14 days, every page of a city (ADR 0008). */
 export function createRentCastProvider({
   cacheDir,
   apiKey,
@@ -86,20 +97,24 @@ export function createRentCastProvider({
   const ageInDays = (saved: SavedResponse) => Math.floor((now().getTime() - Date.parse(saved.fetchedAt)) / DAY_MS);
 
   // The first failed request, after which none is sent until a restart: an outage or a bad key would otherwise make
-  // every later search of an expired city send it again, and spend the month's requests on calls that can't succeed.
+  // every later search of an expired city send it again, and spend requests on calls that can't succeed.
   let failed: string | null = null;
 
-  // One request for a whole city and kind, or why there is none. Never retried: a failure is reported, not repeated.
-  async function send(request: SavedResponse["request"], key: string): Promise<SavedResponse | { error: string }> {
-    const fetched = await attempt(request, key);
-    if ("error" in fetched && fetched.failed) failed = fetched.error;
+  // One page, or why there is none. Never retried: a failure is reported, not repeated.
+  async function send<T>(request: Request, key: string, shape: z.ZodType<T>): Promise<T | { error: string }> {
+    const fetched = await attempt(request, key, shape);
+    if (typeof fetched === "object" && fetched !== null && "failed" in fetched) {
+      failed = fetched.error;
+      return { error: fetched.error };
+    }
     return fetched;
   }
 
-  async function attempt(
-    request: SavedResponse["request"],
+  async function attempt<T>(
+    request: Request,
     key: string,
-  ): Promise<SavedResponse | { error: string; failed?: true }> {
+    shape: z.ZodType<T>,
+  ): Promise<T | { error: string } | { error: string; failed: true }> {
     if (failed)
       return { error: `RentCast failed earlier (${failed}), so no request is sent until the server restarts.` };
     // Counted before sending, since a sent request is billed. There is no cap, so it is always taken.
@@ -112,27 +127,48 @@ export function createRentCastProvider({
       return { error: `RentCast couldn't be reached: ${why}`, failed: true };
     }
     if (!response.ok) return { error: `RentCast answered ${response.status}.`, failed: true };
-    const answer = rentCastAnswer.safeParse({
+    const answer = shape.safeParse({
       total: response.headers.get("X-Total-Count") ?? undefined,
       body: await response.json().catch(() => undefined),
     });
-    if (!answer.success) {
+    if (!answer.success)
       return { error: "RentCast's answer lacks a list or its total, so it wasn't saved.", failed: true };
-    }
-    return { request, fetchedAt: now().toISOString(), ...answer.data };
+    return answer.data;
   }
 
-  // Two first searches of one city and kind at once share one request, and its answer is saved once.
-  const pending = new Map<string, Promise<SavedResponse | { error: string }>>();
-  const sendOnce = (request: SavedResponse["request"], key: string, file: string) => {
+  // Every page of a city and kind: the first, whose count says how many follow, then the rest a few at a time. A page
+  // that fails stops the rest, and the pages that arrived are kept as a Sample, so the requests spent aren't lost.
+  async function fetchCity(first: Request, key: string): Promise<Fetched> {
+    const fetchedAt = now().toISOString();
+    const page = await send(first, key, firstPage);
+    if ("error" in page) return page;
+    const offsets = Array.from({ length: Math.ceil(page.total / LIMIT) - 1 }, (_, index) => (index + 1) * LIMIT);
+    const later = await inTurns(offsets, PAGES_AT_ONCE, (offset) => {
+      const url = new URL(first.url);
+      url.searchParams.delete("includeTotalCount");
+      url.searchParams.set("offset", String(offset));
+      return send({ method: "GET", url: url.toString() }, key, laterPage);
+    });
+    const error = later.find((answer) => "error" in answer);
+    const body = [page.body, ...later.map((answer) => ("body" in answer ? answer.body : []))].flat();
+    const saved = { request: first, fetchedAt, total: page.total, body, complete: error === undefined };
+    return error && "error" in error ? { ...saved, error: error.error } : saved;
+  }
+
+  // Two first searches of one city and kind at once share one fetch of its pages, and its answer is saved once.
+  const pending = new Map<string, Promise<Fetched>>();
+  const fetchOnce = (first: Request, key: string, file: string) => {
     const saved = async () => {
-      const fetched = await send(request, key);
-      if (!("error" in fetched)) await writeWhole(file, fetched);
+      const fetched = await fetchCity(first, key);
+      if ("body" in fetched) {
+        const { error: _, ...snapshot } = fetched;
+        await writeWhole(file, snapshot);
+      }
       return fetched;
     };
-    const sending = pending.get(file) ?? saved().finally(() => pending.delete(file));
-    pending.set(file, sending);
-    return sending;
+    const fetching = pending.get(file) ?? saved().finally(() => pending.delete(file));
+    pending.set(file, fetching);
+    return fetching;
   };
 
   return {
@@ -143,25 +179,45 @@ export function createRentCastProvider({
         limit: String(LIMIT),
         includeTotalCount: "true",
       });
+      // The first page's request, which the Snapshot is saved under.
       const request = { method: "GET", url: `https://api.rentcast.io/v1/${endpoints[kind]}?${params}` };
       const file = cacheFile(join(cacheDir, "rentcast"), request);
 
       const cached = await readSaved(file);
-      if (cached && ageInDays(cached) < EXPIRES_AFTER_DAYS) return toSnapshot(cached, "cache", ageInDays(cached));
-      if (!live || !apiKey) return cached ? toSnapshot(cached, "stale", ageInDays(cached)) : { missing: "notCached" };
+      const fresh = cached !== null && ageInDays(cached) < EXPIRES_AFTER_DAYS;
+      const canFetch = live && apiKey !== undefined;
+      // A fresh Snapshot missing pages, such as one saved before paging, is fetched again whole while live data is on.
+      if (cached && fresh && (isComplete(cached) || !canFetch)) return toSnapshot(cached, "cache", ageInDays(cached));
+      if (!canFetch) return cached ? toSnapshot(cached, "stale", ageInDays(cached)) : { missing: "notCached" };
 
-      const fetched = await sendOnce(request, apiKey, file);
-      if ("error" in fetched) {
-        const error = `${city} ${kind}: ${fetched.error}`;
-        // The old Snapshot stays untouched, and is served with its age.
-        return cached
-          ? { ...toSnapshot(cached, "stale", ageInDays(cached)), error }
-          : { missing: "unavailable", error };
+      const fetched = await fetchOnce(request, apiKey, file);
+      const why = (reason: string) => `${city} ${kind}: ${reason}`;
+      if ("body" in fetched) {
+        const pages = toSnapshot(fetched, "live", 0);
+        return fetched.error === undefined ? pages : { ...pages, error: why(fetched.error) };
       }
-      return toSnapshot(fetched, "live", 0);
+      const error = why(fetched.error);
+      // The old Snapshot stays untouched, and is served with its age.
+      return cached
+        ? { ...toSnapshot(cached, fresh ? "cache" : "stale", ageInDays(cached)), error }
+        : { missing: "unavailable", error };
     },
     requestsUsed: () => ledger.used(),
   };
+}
+
+// Runs the work over the items, at most this many at once, and answers in the items' order.
+async function inTurns<T, R>(items: T[], atOnce: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, worker));
+  return results;
 }
 
 /** The cities with a saved RentCast answer in the cache, each read from the request saved with it. */
@@ -190,5 +246,5 @@ async function readSaved(file: string): Promise<SavedResponse | null> {
 }
 
 function toSnapshot(saved: SavedResponse, source: Source, ageDays: number): Snapshot {
-  return { listings: saved.body, total: saved.total, complete: saved.total <= LIMIT, source, ageDays };
+  return { listings: saved.body, total: saved.total, complete: isComplete(saved), source, ageDays };
 }

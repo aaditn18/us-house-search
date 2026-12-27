@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { fakeHost, home, searchResult } from "../../tests/fake-host.ts";
+import { fakeChannel, fakeHost, home, searchResult } from "../../tests/fake-host.ts";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeFacts, SearchResult } from "../homes/home.ts";
+import { resultsMaps } from "../maps/results-map.ts";
 import type { ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
 
@@ -309,6 +310,68 @@ function editableResult(homes: Home[], criteria = panelCriteria): ToolResult {
   const parts = { criteria, uncheckedRequests: [], chips: chipsFor(criteria, []) };
   return { ...delivered, structuredContent: { ...(delivered.structuredContent as object), ...parts } };
 }
+
+// A search of 120 Matches, of which the server sent the first 50, as search_homes does.
+function firstOf120(): ToolResult {
+  const delivered = editableResult(manyHomes(50, "Copy St"));
+  return { ...delivered, structuredContent: { ...(delivered.structuredContent as object), matches: 120 } };
+}
+// more_homes's answer: the next Matches, with their own map pages, numbered on from those before them.
+function nextMatches(from: number, count: number): ToolResult {
+  const homes = Array.from({ length: count }, (_, index) => home(`${from + index} Copy St`));
+  const delivered = searchResult(homes);
+  const mapPages = resultsMaps(homes, () => null, { before: from - 1, total: 120 });
+  return { ...delivered, _meta: { ...(delivered._meta as object), mapPages } };
+}
+const showMoreTimes = async (times: number) => {
+  for (let click = 0; click < times; click++) {
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show more" })));
+  }
+};
+
+test("once Show more has shown the 50 Homes the panel holds, the next press loads the next 50 from the server", async () => {
+  const { host, moreRequests, deliver } = fakeHost({
+    more: async ({ after }) => nextMatches(Number(after) + 1, after === 50 ? 50 : 20),
+  });
+  const maps = fakeChannel();
+  render(<Widget host={host} channel={maps.join()} />);
+  await deliver(firstOf120());
+
+  await showMoreTimes(4);
+  const loadedBefore = [...moreRequests];
+  await showMoreTimes(1);
+
+  expect(loadedBefore).toEqual([]);
+  expect(moreRequests).toEqual([{ criteria: panelCriteria, uncheckedRequests: [], after: 50 }]);
+  expect(cardsShown()).toBe(60);
+  expect(screen.getByText("60 Copy St")).toBeTruthy();
+  // The Results Map moves to the page the press showed: Homes 51 to 60.
+  expect(maps.sent.at(-1)).toMatchObject({ kind: "show", map: { first: 51, total: 120 } });
+
+  // Four more presses show the 100 loaded, and the fifth loads the last 20.
+  await showMoreTimes(4);
+  await showMoreTimes(1);
+
+  expect(moreRequests.map(({ after }) => after)).toEqual([50, 100]);
+  expect(cardsShown()).toBe(110);
+  await showMoreTimes(1);
+  expect(cardsShown()).toBe(120);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("when loading more Homes fails, the panel keeps its Homes, says so, and loads again only when pressed", async () => {
+  const { host, moreRequests, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+
+  await showMoreTimes(5);
+
+  expect(cardsShown()).toBe(50);
+  expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
+  expect(moreRequests).toHaveLength(1);
+  await showMoreTimes(1);
+  expect(moreRequests).toHaveLength(2);
+});
 
 test("pressing a chip's × runs refine_search without it and shows its answer in place, from its first 10 Homes", async () => {
   let answer = (_: ToolResult) => {};
