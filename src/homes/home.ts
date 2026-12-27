@@ -129,8 +129,8 @@ export type SearchResult = {
   /** The Criteria and Unchecked Requests as the card's chips show them. */
   chips: Chip[];
   /**
-   * The Results Panel's title, written by code from the must-haves in the chips' words, such as "3+ bed homes for sale
-   * in Austin, TX under $600k"; null when no covered city was named.
+   * The Results Panel's title, written by code from the must-have Property Types, the Status and the city, such as
+   * "Townhouses for sale in Austin, TX"; null when no covered city was named.
    */
   title: string | null;
   summary: string;

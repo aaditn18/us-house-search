@@ -777,7 +777,11 @@ test("clicking a card in the Results Panel opens the Quick Look on that Home, wi
   await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
 
   const look = quickLook();
-  expect(within(look).getByRole("heading", { level: 2 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+  expect(within(look).getByRole("heading", { level: 3 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+  // The panel's title and count stay above the Quick Look, over the list and the open Home.
+  const panel = screen.getByRole("region", { name: "Results panel" });
+  expect(within(panel).getByRole("heading", { level: 2 }).textContent).toBe("3 bed homes for sale in Austin, TX");
+  expect(within(panel).getByText("2 matches · 1 similar")).toBeTruthy();
   expect(within(look).getByText("$579,000")).toBeTruthy();
   expect(within(look).getByText("3 bd · 2 ba · 1,740 sq ft")).toBeTruthy();
   expect(within(look).getByText("For sale")).toBeTruthy();
@@ -829,7 +833,7 @@ test("when open_home fails, the Quick Look still shows the Home and says its fac
 
   await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
 
-  expect(within(quickLook()).getByRole("heading", { level: 2 }).textContent).toBe("4217 Berkman Dr, Austin, TX 78723");
+  expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe("4217 Berkman Dr, Austin, TX 78723");
   expect(within(quickLook()).getByText("Couldn't load this home's facts.")).toBeTruthy();
   errors.mockRestore();
 });
@@ -880,7 +884,7 @@ test("a compact card opens another Home, and the open one is marked as current",
 
   await act(async () => fireEvent.click(within(list).getByRole("button", { name: /6604 Shadywood Dr/ })));
 
-  expect(within(quickLook()).getByRole("heading", { level: 2 }).textContent).toBe(
+  expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe(
     "6604 Shadywood Dr, Austin, TX 78723",
   );
   expect(within(list).getByRole("button", { current: true }).textContent).toContain("6604 Shadywood Dr");
@@ -894,7 +898,7 @@ test("a compact card opens another Home, and the open one is marked as current",
 test("the arrows step through the Matches and then the Similar Homes, and Home n of N follows", async () => {
   await openedPanel();
   await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
-  const heading = () => within(quickLook()).getByRole("heading", { level: 2 }).textContent;
+  const heading = () => within(quickLook()).getByRole("heading", { level: 3 }).textContent;
   const previous = screen.getByRole("button", { name: "Previous home" });
   const next = screen.getByRole("button", { name: "Next home" });
 
@@ -942,7 +946,7 @@ test("opening a Home puts keyboard focus on its heading, and the arrows keep it 
   expect([open.tagName, open.tabIndex]).toEqual(["BUTTON", 0]);
 
   await act(async () => fireEvent.click(open));
-  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 2 }));
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 3 }));
   const next = screen.getByRole("button", { name: "Next home" });
   next.focus();
   await act(async () => fireEvent.click(next));
@@ -952,7 +956,7 @@ test("opening a Home puts keyboard focus on its heading, and the arrows keep it 
       within(screen.getByRole("list", { name: "Homes in this search" })).getByRole("button", { name: /4217/ }),
     ),
   );
-  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 2 }));
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 3 }));
 });
 
 test("the Zillow button on a card opens the link without opening the Quick Look, and the Quick Look has its own", async () => {
@@ -978,23 +982,40 @@ test("an earlier search's carousel has no way to open the Quick Look", async () 
   expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
 });
 
-test("the Quick Look shows open_home's larger map, or the street address when there is no map", async () => {
-  const withMap = { ...home("4217 Berkman Dr"), mapUrl: "https://homes.example.dev/map/4217?v=1" };
+test("the Quick Look shows the card's map until open_home's larger map has loaded, then the larger one", async () => {
+  const cardMap = "https://homes.example.dev/map/4217?v=1";
   const largeMap = "https://homes.example.dev/map/4217?v=2&size=quickLook";
-  // Only Berkman has a map: maps were on when it was cached.
-  const details = async ({ id }: Record<string, unknown>) => answered(facts, id === withMap.id ? largeMap : null)();
-  await openedPanel({ details }, [withMap, home("1907 Cedar Ave")]);
+  await openedPanel({ details: answered(facts, largeMap) }, [{ ...home("4217 Berkman Dr"), mapUrl: cardMap }]);
+  const shown = () => within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  const loading = () => quickLook().querySelector("img.sharper") as HTMLImageElement;
 
   await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  // The larger map loads out of sight, so the picture never sits empty while Geoapify draws it.
+  expect([shown().src, loading().src]).toEqual([cardMap, largeMap]);
+  await act(async () => fireEvent.load(loading()));
+  expect(shown().src).toBe(largeMap);
+  expect(within(quickLook()).getAllByRole("img", { name: /^Map of/ })).toHaveLength(1);
+});
+
+test("when the larger map fails, the card's map stays, and with no map at all the picture is the street", async () => {
+  const cardMap = "https://homes.example.dev/map/4217?v=1";
+  const details = async ({ id }: Record<string, unknown>) =>
+    answered(facts, id === "4217 Berkman Dr" ? "https://homes.example.dev/map/4217?v=2&size=quickLook" : null)();
+  await openedPanel({ details }, [{ ...home("4217 Berkman Dr"), mapUrl: cardMap }, home("1907 Cedar Ave")]);
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await act(async () => fireEvent.error(quickLook().querySelector("img.sharper") as HTMLImageElement));
   const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
-  expect(map.src).toBe(largeMap);
-  // A map that fails to load gives way to the street address, as on the card.
+  expect(map.src).toBe(cardMap);
+  // A card map that fails too gives way to the street address, as on the card.
   await act(async () => fireEvent.error(map));
   expect(within(quickLook()).queryByRole("img", { name: /^Map of/ })).toBeNull();
   expect(within(quickLook()).getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
-  expect(within(quickLook()).queryByRole("img", { name: /^Map of/ })).toBeNull();
+  expect(within(quickLook()).queryByRole("img")).toBeNull();
+  expect(within(quickLook()).getAllByText("1907 Cedar Ave").length).toBeGreaterThan(0);
 });
 
 test("a new search result closes the Quick Look", async () => {

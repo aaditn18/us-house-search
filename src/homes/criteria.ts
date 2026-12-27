@@ -354,32 +354,13 @@ const typePlurals: Record<PropertyType, string> = {
 };
 
 /**
- * The Results Panel's title, such as "3+ bed homes for sale in Austin, TX under $600k": the must-haves only, since they
- * are what a Match meets; a nice-to-have or a wish only ranks the Homes, and its chip says so.
+ * The Results Panel's title, such as "Townhouses for sale in Austin, TX": only the must-have Property Types (or Homes),
+ * the Status and the city, the owner's decision in #71; the chips show every other Criterion.
  */
-export function titleFor(criteria: Criteria): string {
-  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
-  const must = <V extends { priority: Priority }>(value: V | undefined) => (value?.priority === "must" ? value : null);
-  const sized = (range: Range | undefined, unit: string) => {
-    const need = must(range);
-    // Lower case inside the sentence; the title's first word is capitalized at the end.
-    return need ? [lowercased(rangeLabel(need, unit))] : [];
-  };
-  const sizes = [...sized(beds, "bed"), ...sized(baths, "bath"), ...sized(squareFeet, "sq ft")];
-  const lead = sizes.length > 0 ? `${sizes.join(", ")} ` : "";
-  const types = must(propertyTypes);
-  const noun = types ? orList(types.types.map((type) => typePlurals[type])) : "homes";
-  const inZips = must(zips);
-  const place = inZips ? `${city} ${orList(inZips.codes)}` : city;
-  const priced = must(price);
-  const cost = priced ? ` ${pricePhrase(status, priced)}` : "";
-  return capitalized(`${lead}${noun} ${lowercased(statusLabels[status])} in ${place}${cost}`);
-}
-
-// "under $600k", "over $2,000/mo", "at $400k–$650k": the price chip's words, set inside the title's sentence.
-function pricePhrase(status: Status, bounds: Bounds): string {
-  const label = priceLabel(status, bounds);
-  return bounds.min !== undefined && bounds.max !== undefined ? `at ${label}` : lowercased(label);
+export function titleFor({ city, status, propertyTypes }: Criteria): string {
+  const types = propertyTypes?.priority === "must" ? propertyTypes.types : null;
+  const noun = types ? orList(types.map((type) => typePlurals[type])) : "homes";
+  return capitalized(`${noun} ${lowercased(statusLabels[status])} in ${city}`);
 }
 
 /** "78704", "78704 or 78745", "single-family, townhouse or condo". */

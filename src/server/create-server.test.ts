@@ -831,19 +831,20 @@ test("a city with no Snapshot still gives the Results Panel the search's chips, 
   ]);
 });
 
-// The Results Panel's title (ticket #51): the must-haves in the chips' words, so it says what a Match had to meet.
+// The Results Panel's title: the must-have Property Types (or Homes), the Status and the city only, the owner's decision
+// in #71; the chips show every other Criterion.
 test.each([
   ["for sale with no other Criteria", { status: "forSale" }, "Homes for sale in Austin, TX"],
   ["for rent with no other Criteria", { status: "forRent" }, "Homes for rent in Austin, TX"],
   [
     "beds and a sale price",
     { status: "forSale", beds: { min: 3, priority: "must" }, price: { max: 600000, priority: "must" } },
-    "3+ bed homes for sale in Austin, TX under $600k",
+    "Homes for sale in Austin, TX",
   ],
   [
     "an exact bed count and a rent minimum",
     { status: "forRent", beds: { min: 1, max: 1, priority: "must" }, price: { min: 2000, priority: "must" } },
-    "1 bed homes for rent in Austin, TX over $2,000/mo",
+    "Homes for rent in Austin, TX",
   ],
   [
     "every kind of must-have",
@@ -856,7 +857,7 @@ test.each([
       zips: { codes: ["78704", "78703"], priority: "must" },
       price: { min: 400000, max: 650000, priority: "must" },
     },
-    "3+ bed, 2+ bath, 1,500+ sq ft townhouses or condos for sale in Austin, TX 78704 or 78703 at $400k–$650k",
+    "Townhouses or condos for sale in Austin, TX",
   ],
   [
     "a rent range, a bath maximum and a size range",
@@ -866,12 +867,12 @@ test.each([
       squareFeet: { min: 500, max: 900, priority: "must" },
       price: { min: 1500, max: 2500, priority: "must" },
     },
-    "Up to 1 bath, 500–900 sq ft homes for rent in Austin, TX at $1,500–$2,500/mo",
+    "Homes for rent in Austin, TX",
   ],
   [
     "a maximum after the first size, in lower case mid-sentence",
     { status: "forSale", beds: { min: 3, priority: "must" }, baths: { max: 2, priority: "must" } },
-    "3+ bed, up to 2 bath homes for sale in Austin, TX",
+    "Homes for sale in Austin, TX",
   ],
   [
     "single-family homes or land",
@@ -887,7 +888,7 @@ test.each([
       propertyTypes: { types: ["townhouse"], priority: "nice" },
       zips: { codes: ["78704"], priority: "nice" },
     },
-    "3+ bed homes for sale in Austin, TX",
+    "Homes for sale in Austin, TX",
   ],
 ])("the result's title reads %s as the Results Panel shows it", async (_, criteria, title) => {
   const client = await connect();
@@ -922,12 +923,12 @@ test("a result carries its title with its count of Matches and Similar Homes, fo
 
   // The same fake data as the count lines "7 of the 8 … 1 similar home" and "1 of the 2 … 1 similar home".
   expect({ title: sale.title, matches: sale.matches, similar: sale.similar }).toEqual({
-    title: "Homes for sale in Austin, TX under $600k",
+    title: "Homes for sale in Austin, TX",
     matches: 7,
     similar: 1,
   });
   expect({ title: rent.title, matches: rent.matches, similar: rent.similar }).toEqual({
-    title: "Homes for rent in Austin, TX over $2,000/mo",
+    title: "Homes for rent in Austin, TX",
     matches: 1,
     similar: 1,
   });

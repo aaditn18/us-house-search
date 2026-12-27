@@ -306,9 +306,19 @@ export function HomeCards({
       </ResultsPanel>
     );
   }
+  // The count line the model gets splits here: its count beside the title, the rest in the note under the grid. Both
+  // stay above the Quick Look, over the list and the open Home (the owner's decision in #71).
+  const heading = (
+    <header className="heading">
+      {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
+      {result.title && <h2 className="title">{result.title}</h2>}
+      <p className="count">{countOf(result)}</p>
+    </header>
+  );
   if (open && loadHome) {
     return (
       <ResultsPanel>
+        {heading}
         <QuickLook
           homes={homes}
           open={open.index}
@@ -320,15 +330,10 @@ export function HomeCards({
       </ResultsPanel>
     );
   }
-  // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
   return (
     <ResultsPanel>
-      <header className="heading">
-        {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
-        {result.title && <h2 className="title">{result.title}</h2>}
-        <p className="count">{countOf(result)}</p>
-      </header>
+      {heading}
       {searchBar}
       {chips}
       {editor}

@@ -32,7 +32,7 @@ function useNarrow(): boolean {
 
 /**
  * The Quick Look (GLOSSARY.md): the open Home beside a compact list of the search's Homes. It asks open_home for each
- * Home's facts and its larger map as the Home opens; until they come, the card's map stands in.
+ * Home's facts and its larger map as the Home opens; until the larger map has loaded, the card's stands in.
  */
 export function QuickLook({
   homes,
@@ -91,7 +91,6 @@ export function QuickLook({
     if (next >= 0 && next < homes.length) onOpen(next);
   };
 
-  const mapUrl = answer && answer !== "failed" ? answer.mapUrl : home.mapUrl;
   return (
     <div className={`quick-look${narrow ? " narrow" : ""}`}>
       {!narrow && (
@@ -141,17 +140,22 @@ export function QuickLook({
             ›
           </button>
         </div>
-        {/* Keyed by Home and map, so a map that failed for one never hides another's. */}
-        <HomePicture key={`${home.id} ${mapUrl}`} home={home} mapUrl={mapUrl} />
+        {/* Keyed by Home, so a map that failed for one never hides another's. */}
+        <HomePicture
+          key={home.id}
+          home={home}
+          mapUrl={home.mapUrl}
+          sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
+        />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
-        <h2 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
+        <h3 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
           {fullAddress(home)}
-        </h2>
+        </h3>
         <p className="facts">{facts(home)}</p>
         {home.matchReasons.length > 0 && (
           <section className="matched" aria-labelledby="why-it-matched">
-            <h3 id="why-it-matched">Why it matched</h3>
+            <h4 id="why-it-matched">Why it matched</h4>
             <MatchReasons reasons={home.matchReasons} />
           </section>
         )}
@@ -224,7 +228,7 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
         ))}
       </dl>
       <section className="history" aria-labelledby="listing-history">
-        <h3 id="listing-history">Listing history</h3>
+        <h4 id="listing-history">Listing history</h4>
         {known.history === null ? (
           <p>{unknown}</p>
         ) : (

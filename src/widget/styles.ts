@@ -220,16 +220,18 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 /* The picture keeps its map's own shape, 720 x 400, so it is drawn at its size rather than stretched. */
 .quick-look article .tile { height: auto; aspect-ratio: 720 / 400; border-radius: var(--border-radius-lg, 12px); }
 .quick-look article p { margin: 0; }
+/* The Quick Look's larger map loads under the shown one, out of sight, until HomePicture swaps it in. */
+.tile img.sharper { opacity: 0; pointer-events: none; }
 .quick-look .listed { margin-top: 12px; font-size: 13px; color: var(--muted); }
 .quick-look article .price { margin-top: 4px; font-size: 28px; font-weight: 700; }
-.quick-look h2 { margin: 2px 0 0; font-size: 16px; font-weight: 500; }
-.quick-look h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.quick-look h3 { margin: 2px 0 0; font-size: 16px; font-weight: 500; }
+.quick-look h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .quick-look article .facts { margin-top: 4px; font-weight: 600; }
 .matched {
   margin-top: 14px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--border-radius-lg, 12px);
   background: var(--tint);
 }
-.matched h3, .history h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.matched h4, .history h4 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
 .fact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; margin: 16px 0 0; }
 .fact-grid dt { font-size: 12px; color: var(--muted); }
 .fact-grid dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }

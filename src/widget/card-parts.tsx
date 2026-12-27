@@ -29,21 +29,53 @@ export function fullAddress({ address }: Home): string {
   return `${address.line}, ${address.city}, ${address.state} ${address.zip}`;
 }
 
-/** The Home's map with a pin at its center, its Status and match tags over it, or its street when there is no map. */
-export function HomePicture({ home, mapUrl }: { home: Home; mapUrl: string | null }) {
+/**
+ * The Home's map with a pin at its center, its Status and match tags over it, or its street when there is no map. A
+ * sharper map, such as the Quick Look's, loads out of sight and takes over once it has loaded, so the picture never sits
+ * empty while it is drawn; if it fails, the first map stays.
+ */
+export function HomePicture({
+  home,
+  mapUrl,
+  sharperUrl = null,
+}: {
+  home: Home;
+  mapUrl: string | null;
+  sharperUrl?: string | null;
+}) {
   const { status, address, similar } = home;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
   const [mapFailed, setMapFailed] = useState(false);
+  // The sharper map that has loaded, or failed, by its address, so a new one starts out of sight again.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [sharperFailed, setSharperFailed] = useState<string | null>(null);
+  const sharp = sharperUrl !== null && loaded === sharperUrl;
+  const shown = sharp ? sharperUrl : mapFailed ? null : mapUrl;
+  const pending = sharperUrl !== null && !sharp && sharperFailed !== sharperUrl ? sharperUrl : null;
   return (
     <div className="tile">
-      {mapUrl !== null && !mapFailed ? (
+      {shown !== null ? (
         <>
-          <img src={mapUrl} alt={`Map of ${address.line}`} onError={() => setMapFailed(true)} />
+          <img
+            key={shown}
+            src={shown}
+            alt={`Map of ${address.line}`}
+            onError={sharp ? undefined : () => setMapFailed(true)}
+          />
           {/* The map is centered on the Home, so the pin sits at its center. */}
           <span className="pin" aria-hidden="true" />
         </>
       ) : (
         <span className="street">{address.line}</span>
+      )}
+      {pending !== null && (
+        <img
+          className="sharper"
+          src={pending}
+          alt=""
+          onLoad={() => setLoaded(pending)}
+          onError={() => setSharperFailed(pending)}
+        />
       )}
       <span className="tags">
         <span className={`tag ${status}`}>{statusLabels[status]}</span>
