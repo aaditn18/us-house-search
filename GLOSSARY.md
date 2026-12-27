@@ -34,8 +34,14 @@ _Avoid_: card, widget, view
 
 **Chip**:
 One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
-**Must-have** such as "Under $600k", a **Nice-to-have** such as "Nice: Townhouse", or "Can't check: charming".
+**Must-have** such as "Under $600k", a **Nice-to-have** such as "Bonus: Townhouse", or "Can't check: charming".
 _Avoid_: tag, pill, filter button
+
+**Criteria Editor**:
+The **Results Panel**'s dialog, opened from its "All filters" **Chip** or at any Chip's row, where the person sets each
+**Criterion** and its **Must-have** or **Nice-to-have** by hand and removes **Unchecked Requests**; applying it is a
+**Refinement**.
+_Avoid_: filters editor, filter panel
 
 **Snapshot**:
 The cached **Listings** from one provider search of one city (such as Austin's rental listings), with when they
@@ -49,12 +55,14 @@ One condition from the person's request that a **Home** is checked against, such
 _Avoid_: filter, constraint, requirement, preference
 
 **Must-have**:
-A **Criterion** a **Home** has to meet to count as a match; a plainly stated condition is one by default.
-_Avoid_: required, hard filter
+A **Criterion** a **Home** has to meet to count as a match; a plainly stated condition is one by default. The person
+sees it as "Required", in the **Criteria Editor** and in chat.
+_Avoid_: hard filter (and "required" outside what the person reads)
 
 **Nice-to-have**:
-A **Criterion** that ranks matching **Homes** without excluding any, from words such as "ideally" or "bonus if".
-_Avoid_: optional, soft filter, preference
+A **Criterion** that ranks matching **Homes** without excluding any, from words such as "ideally" or "bonus if". The
+person sees it as "Bonus": in the **Criteria Editor**, in chat, and on its **Chip** ("Bonus: Townhouse").
+_Avoid_: optional, soft filter, preference (and "bonus" outside what the person reads)
 
 **Wish**:
 A **Nice-to-have** within a **Must-have** on the same fact, such as "ideally 4" in "3+ beds, ideally 4". A **Home**
@@ -91,7 +99,7 @@ _Avoid_: tip, insight, highlight
 
 **Change**:
 What a **Refinement** did to the last search's **Criteria**, in the chips' words: what was added, removed or changed,
-such as "Under $600k → Under $540k" or "2+ bd → Nice: 2+ bd".
+such as "Under $600k → Under $540k" or "2+ bd → Bonus: 2+ bd".
 _Avoid_: diff, delta
 
 **Chat Memory**:

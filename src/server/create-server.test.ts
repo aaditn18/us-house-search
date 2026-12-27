@@ -237,7 +237,7 @@ test("a nice-to-have ranks Matches without excluding any, and an Unchecked Reque
     "12609-Dessau-Rd,-Lot-375,-Austin,-TX-78754",
   ]);
   expect(content.chips.slice(-2)).toEqual([
-    { label: "Nice: Townhouse", priority: "nice" },
+    { label: "Bonus: Townhouse", priority: "nice" },
     { label: "Can't check: charming", priority: "unchecked" },
   ]);
   expect(content.uncheckedRequests).toEqual(["charming"]);
@@ -347,7 +347,7 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
   // "Ideally 4 beds", with no need on beds, is a plain nice-to-have.
   expect(await chipsOf({ beds: { priority: "must", ideally: { min: 4, max: 4 } } })).toEqual([
     "For sale",
-    "Nice: 4 bd",
+    "Bonus: 4 bd",
   ]);
 });
 
@@ -776,7 +776,7 @@ test.each([
 
   expect(result.isError).toBeFalsy();
   expect(result.content).toEqual([
-    { type: "text", text: "San Francisco, CA isn't cached yet, so there are no Homes to show." },
+    { type: "text", text: "San Francisco, CA listings aren't available yet, so there are no homes to show." },
   ]);
   expect(result.structuredContent).toMatchObject({ city: "San Francisco, CA", homes: [] });
   expect(rentCast.requests).toEqual([]);
@@ -1013,7 +1013,7 @@ test.each([
     expect(result.content).toEqual([
       {
         type: "text",
-        text: "Austin, TX is unavailable right now: live data can't be fetched, so there are no Homes to show.",
+        text: "Austin, TX listings can't be loaded right now, so there are no homes to show.",
       },
     ]);
     expect(logged[0]).toMatchObject({
@@ -1188,6 +1188,10 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "priority nice when they would like it, however they phrase it ('ideally', 'I'd love', 'bonus if', 'if possible')",
   );
   expect(tools[0]?.description).toContain("City and status are always must-haves.");
+  // The panel calls them Required and Bonus, so the chat uses the same words.
+  expect(tools[0]?.description).toContain(
+    "When you talk to the person, call a must-have required and a nice-to-have a bonus, as the panel does.",
+  );
   expect(tools[0]?.description).toContain("Pass what no criterion can express as uncheckedRequests");
   // A reason explains a price ChatGPT worked out; it never stands in for one.
   expect(tools[0]?.description).toContain("A mismatchReason explains a price; it never replaces one");
@@ -1624,7 +1628,7 @@ test("with no Snapshot and a failed request, the city is unavailable right now",
 
   expect(result.structuredContent).toMatchObject({
     homes: [],
-    summary: "Austin, TX is unavailable right now: live data can't be fetched, so there are no Homes to show.",
+    summary: "Austin, TX listings can't be loaded right now, so there are no homes to show.",
   });
   expect(logged[0]).toMatchObject({ outcome: "unavailable", source: null, ageDays: null, requestsUsed: 1 });
 });
@@ -2242,11 +2246,11 @@ test("a refinement in the same chat returns what changed since its last search, 
     removed: ["Condo"],
     changed: [
       { from: "Under $600k", to: "Under $540k" },
-      { from: "2+ bd", to: "Nice: 2+ bd" },
+      { from: "2+ bd", to: "Bonus: 2+ bd" },
     ],
   });
   expect(cheaper.text).toContain(
-    "Changed since the last search: Under $600k → Under $540k; 2+ bd → Nice: 2+ bd; added 2+ ba; removed Condo.",
+    "Changed since the last search: Under $600k → Under $540k; 2+ bd → Bonus: 2+ bd; added 2+ ba; removed Condo.",
   );
 });
 
@@ -2392,7 +2396,7 @@ test("a ZIP that was only a bonus becoming a must-have reads as one change, not 
     zips: { codes: ["78704"], priority: "must" },
   });
 
-  expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Nice: 78704", to: "78704" }] });
+  expect(must.change).toEqual({ added: [], removed: [], changed: [{ from: "Bonus: 78704", to: "78704" }] });
 });
 
 test.each([
@@ -2437,7 +2441,7 @@ test("a refinement to a city that isn't cached still says what changed", async (
   expect(result.content).toEqual([
     {
       type: "text",
-      text: "San Francisco, CA isn't cached yet, so there are no Homes to show. Changed since the last search: For sale → For rent.",
+      text: "San Francisco, CA listings aren't available yet, so there are no homes to show. Changed since the last search: For sale → For rent.",
     },
   ]);
 });

@@ -37,7 +37,7 @@ export type Criteria = {
 export type Priority = "must" | "nice";
 
 /**
- * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Nice: Townhouse", or an
+ * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Bonus: Townhouse", or an
  * Unchecked Request, such as "Can't check: charming".
  */
 export type Chip = { label: string; priority: Priority | "unchecked" };
@@ -185,29 +185,46 @@ export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[
   ];
 }
 
-const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+/** How an Unchecked Request reads on its chip, such as "Can't check: charming". */
+export const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+
+/** How a property type reads on its own, such as "Single-family". */
+export const typeLabel = (type: PropertyType) => capitalized(typeNames[type]);
 
 /** A search as the Results Panel refines it and refine_search runs it: its Criteria and Unchecked Requests. */
 export type RefinedSearch = { criteria: Criteria; uncheckedRequests: string[] };
+
+/** What a chip shows: one part of the Criteria, or an Unchecked Request. */
+export type ChipSource = { field: keyof Criteria } | { request: string };
+
+/** The part of the search the chip with this label shows, or null for a label no chip has. */
+export function chipSource({ criteria, uncheckedRequests }: RefinedSearch, label: string): ChipSource | null {
+  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
+  if (request !== undefined) return { request };
+  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
+  return chip ? { field: chip.field } : null;
+}
 
 /**
  * The search without the chip with this label, as the chip's × removes it: null for City and Status, which every
  * search needs, and for a label no chip has.
  */
-export function withoutChip({ criteria, uncheckedRequests }: RefinedSearch, label: string): RefinedSearch | null {
-  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
-  if (request !== undefined)
-    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== request) };
-  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
-  if (!chip || chip.field === "city" || chip.field === "status") return null;
+export function withoutChip(search: RefinedSearch, label: string): RefinedSearch | null {
+  const source = chipSource(search, label);
+  const { criteria, uncheckedRequests } = search;
+  if (!source) return null;
+  if ("request" in source) {
+    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== source.request) };
+  }
+  if (source.field === "city" || source.field === "status") return null;
   const rest = { ...criteria };
-  delete rest[chip.field];
+  delete rest[source.field];
   return { criteria: rest, uncheckedRequests };
 }
 
 /**
  * What changed from one search's Criteria to the next, in the chips' words: "Under $600k" to "Under $540k", a
- * priority change such as "2+ bd" to "Nice: 2+ bd", an added "2+ ba" or a removed "Condo".
+ * priority change such as "2+ bd" to "Bonus: 2+ bd", an added "2+ ba" or a removed "Condo".
  */
 export type Change = { added: string[]; removed: string[]; changed: { from: string; to: string }[] };
 
@@ -246,7 +263,7 @@ function wordsByField(criteria: Criteria): Map<Criterion["field"], string> {
 
 function chipLabel(label: string, priority: Priority, wish?: Criterion): string {
   const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
-  return priority === "nice" ? `Nice: ${words}` : words;
+  return priority === "nice" ? `Bonus: ${words}` : words;
 }
 
 // The one rule for every kind of Criterion: the wish is built the same way as its need, from ideally, as a

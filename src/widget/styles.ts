@@ -17,12 +17,13 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
 .title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
 .count { margin: 0; flex: none; font-size: 14px; color: var(--muted); }
-/* Two columns of wide cards at the panel's width (832px in the spike), one column below about 700px. */
+/* As HiringCafe's grid: as many columns as fit cards at least 340px wide, each stretched to fill its row, at most three
+   (#49's Plan Changes). It follows the grid's own width, so one, two or three columns as the side panel is resized:
+   two from a 696px grid, three from 1052px. */
 .grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
-  margin: 0; padding: 0; list-style: none;
+  display: grid; gap: 16px; margin: 0; padding: 0; list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 340px), calc((100% - 2 * 16px) / 3)), 1fr));
 }
-@media (max-width: 699px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 /* "Show more" sits centered under the grid, in the accent's outline; the end message takes its place past the last. */
 .more {
   display: block; margin: 16px auto 0; padding: 8px 20px; border-radius: 999px; cursor: pointer;
@@ -57,6 +58,51 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .chip .remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chip .remove[aria-disabled="true"] { cursor: default; opacity: 0.4; }
 .chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+/* A panel chip's label opens the editor at its row; "All filters", the first chip, opens it at the top. */
+.chip .open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.chip .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 999px; }
+/* The label's button covers the whole chip up to its ×, so a tap anywhere on the chip opens the editor. */
+.panel .chip .open { margin: -5px -12px; padding: 5px 12px; border-radius: 999px; }
+.panel .chip .open:has(+ .remove) { margin-right: 0; padding-right: 0; }
+.panel .chip .remove { margin-right: -12px; padding: 0 12px 0 6px; }
+.chip.all { background: var(--surface); color: var(--text); border-color: var(--line); }
+/* The Criteria Editor ("All filters"), a modal dialog over the panel, one row per Criterion. */
+.editor::backdrop { background: light-dark(rgb(0 0 0 / 35%), rgb(0 0 0 / 55%)); }
+.editor {
+  width: min(560px, calc(100% - 32px)); max-height: calc(100% - 48px); margin: 24px auto; overflow-y: auto;
+  padding: 20px 24px; border: 1px solid var(--line);
+  border-radius: var(--border-radius-lg, 12px); background: var(--surface); color: var(--text);
+}
+.editor h2 { margin: 0 0 12px; font-size: 20px; }
+.editor fieldset {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin: 0; padding: 12px 0;
+  border: 0; border-top: 1px solid var(--line);
+}
+.editor legend { float: left; width: 100%; margin-bottom: 4px; font-weight: 600; font-size: 14px; }
+.editor label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.editor label.check { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.editor .types { display: flex; flex-wrap: wrap; gap: 8px 14px; width: 100%; }
+.editor input[type="number"], .editor input[type="text"], .editor select {
+  min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 14px;
+}
+.editor input[type="number"] { width: 120px; }
+.editor fieldset[aria-invalid="true"] input { border-color: light-dark(#a1281f, #ff8a80); }
+.editor ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.editor ul li { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.editor .remove {
+  min-width: 24px; min-height: 24px; border: 0; border-radius: 999px; background: transparent; color: inherit;
+  font-size: 16px; cursor: pointer;
+}
+.editor .problem { width: 100%; margin: 0; font-size: 13px; color: light-dark(#a1281f, #ff8a80); }
+.editor .hint { margin: 0; font-size: 13px; color: var(--muted); }
+.editor .actions { display: flex; justify-content: end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.editor .actions button {
+  padding: 8px 18px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.editor .actions .apply { border-color: var(--accent); background: var(--accent); color: #fff; }
+.editor :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .updating, .failed { margin: 0 0 12px; font-size: 14px; }
 .updating { color: var(--muted); }
 .failed { color: light-dark(#a1281f, #ff8a80); }

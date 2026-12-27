@@ -1,7 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type Change, type Chip, type RefinedSearch, statusLabels, withoutChip } from "../homes/criteria.ts";
+import {
+  type Change,
+  type Chip,
+  chipSource,
+  type RefinedSearch,
+  statusLabels,
+  withoutChip,
+} from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
+import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
@@ -18,8 +26,8 @@ function facts({ propertyType, beds, baths, squareFeet }: Home): string {
 }
 
 const priorityName = {
-  must: "must-have",
-  nice: "nice-to-have",
+  must: "required",
+  nice: "bonus",
   unchecked: "not applied",
 } satisfies Record<Chip["priority"], string>;
 
@@ -85,19 +93,76 @@ export function HomeCards({
     if (focusChips) chipsRef.current?.focus();
   }, [focusChips]);
   // Only the Results Panel refines its search: an earlier search's carousel in the chat stays as it was.
-  const { criteria } = result;
-  const removal = (label: string) =>
-    layout === "panel" && onRefine && criteria
-      ? withoutChip({ criteria, uncheckedRequests: result.uncheckedRequests }, label)
+  const search =
+    layout === "panel" && onRefine && result.criteria
+      ? { criteria: result.criteria, uncheckedRequests: result.uncheckedRequests }
       : null;
+  // One Refinement at a time, so a slow answer never lands over a newer one.
+  const refine = (refinement: PanelRefinement) => {
+    if (refining !== "updating") onRefine?.(refinement);
+  };
+  // The Criteria Editor, open at a chip's row or at the top; closing hands focus back to what opened it. Like the ×, it
+  // waits while a Refinement runs, whose answer would replace the search being edited.
+  const [editorAt, setEditorAt] = useState<EditorRow | undefined>(undefined);
+  const opener = useRef<HTMLElement | null>(null);
+  const openEditor = (row: EditorRow, from: HTMLElement) => {
+    if (refining === "updating") return;
+    opener.current = from;
+    setEditorAt(row);
+  };
+  const closeEditor = () => setEditorAt(undefined);
+  // Only once the dialog is gone: while it is open the modal makes the panel inert, and focus can't land there.
+  useEffect(() => {
+    if (editorAt !== undefined || !opener.current) return;
+    opener.current.focus();
+    opener.current = null;
+  }, [editorAt]);
+  const rowOf = (label: string): EditorRow => {
+    const source = search && chipSource(search, label);
+    return source ? ("request" in source ? "unchecked" : source.field) : null;
+  };
+  const editor = search && editorAt !== undefined && (
+    <CriteriaEditor
+      search={search}
+      at={editorAt}
+      onClose={closeEditor}
+      onApply={(edited, change) => {
+        closeEditor();
+        refine({ ...edited, change });
+      }}
+    />
+  );
   const chips = result.chips.length > 0 && (
     // Focusable only from code, after a Refinement: it stays out of the Tab order.
     <ul ref={chipsRef} className="chips" aria-label="Criteria" tabIndex={-1}>
+      {search && (
+        <li className="chip all">
+          <button
+            type="button"
+            className="open"
+            aria-disabled={refining === "updating"}
+            onClick={(event) => openEditor(null, event.currentTarget)}
+          >
+            All filters
+          </button>
+        </li>
+      )}
       {result.chips.map(({ label, priority }) => {
-        const without = removal(label);
+        const without = search && withoutChip(search, label);
         return (
           <li key={label} className={`chip ${priority}`} aria-label={`${label}, ${priorityName[priority]}`}>
-            {label}
+            {search ? (
+              <button
+                type="button"
+                className="open"
+                aria-disabled={refining === "updating"}
+                onClick={(event) => openEditor(rowOf(label), event.currentTarget)}
+              >
+                {label}
+              </button>
+            ) : (
+              label
+            )}
             {without && (
               <button
                 type="button"
@@ -106,10 +171,7 @@ export function HomeCards({
                 // One Refinement at a time, so a slow answer never lands over a newer one. Not disabled, which would drop
                 // keyboard focus from the × while it runs.
                 aria-disabled={refining === "updating"}
-                onClick={() => {
-                  if (refining !== "updating")
-                    onRefine?.({ ...without, change: { added: [], removed: [label], changed: [] } });
-                }}
+                onClick={() => refine({ ...without, change: { added: [], removed: [label], changed: [] } })}
               >
                 ×
               </button>
@@ -163,6 +225,7 @@ export function HomeCards({
     return (
       <ResultsPanel>
         {chips}
+        {editor}
         {progress}
         <p className="summary">{result.summary}</p>
       </ResultsPanel>
@@ -178,6 +241,7 @@ export function HomeCards({
         <p className="count">{countOf(result)}</p>
       </header>
       {chips}
+      {editor}
       {progress}
       {grid}
       {visible.length < homes.length ? (
@@ -188,7 +252,8 @@ export function HomeCards({
         // The server sends only the first of many Matches, so past them only a narrower search can show the rest.
         result.matches > homes.length && (
           <p className="end">
-            Showing {count.format(homes.length)} of {count.format(result.matches)}: add a filter to narrow it
+            Showing {count.format(homes.length)} of {count.format(result.matches)} matches. Add a filter to narrow them
+            down.
           </p>
         )
       )}
