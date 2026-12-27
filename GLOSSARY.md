@@ -46,6 +46,12 @@ and a grid of the **Home Cards** of every **Match** and **Similar Home** it show
 it; an earlier search shows in the chat as a carousel of its Home Cards.
 _Avoid_: card, widget, view
 
+**Results Map**:
+The one map in the chat that pins the 10 **Homes** the **Results Panel** loaded last, each **Match** in green and each
+**Similar Home** in orange, with Homes too close to read apart sharing one pin such as "6 homes". Only the chat's newest
+search's map follows the panel.
+_Avoid_: map card, chat map, home map (the small map of one **Home** on its **Home Card**)
+
 **Chip**:
 One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
 **Must-have** such as "Under $600k", a **Nice-to-have** such as "Bonus: Townhouse", or "Can't check: charming".

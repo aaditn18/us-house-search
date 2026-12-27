@@ -114,9 +114,37 @@ Read this at `/start-feature map in chat`, together with `docs/VISION.md`, FOLLO
 - **To build on.** One Geoapify static map fitted to the Homes, with the pins drawn by the widget. A new picture took
   5 s, so fetch it during `search_homes` and show the pins first. After a reload the map asks the server for the
   current Homes.
-- **Follow-ups this feature absorbs.** Row 35.
-- **To settle in the design interview.** Whether "Show more" adds pins (proposed: no); dark mode; how **Similar
-  Homes**' pins differ; and the "Opened…" line ChatGPT leaves when a Refinement ends with no Homes.
+- **Follow-ups this feature absorbs.** Rows 33 and 35.
+- **Settled in the design interview (2026-12-27).** These win over the points above and FOLLOWUPS row 35 where they
+  differ.
+  - The map pins the 10 Homes the grid loaded last: "Show more" replaces the pins with the next 10.
+  - Clicking a group lists the price of each Home in it. No pin opens the **Quick Look** or anything else in the panel.
+  - A **Match**'s pin is green and a **Similar Home**'s is orange.
+  - One light street picture in both themes; the price lists and text follow ChatGPT's theme.
+  - A **Refinement** that leaves no Homes turns the map into one line, "No homes to map for the search in the panel."
+  - Only the newest search's map follows the panel; an earlier one keeps the last Homes it showed.
+  - After a reload, the map and the panel both show the refined search (absorbs FOLLOWUPS row 33). After a server
+    restart, both fall back to the original search.
+  - Pins show at once on a plain background and the streets fill in behind them; if the picture fails, the pins stay
+    with "Street map unavailable".
+  - The map tool takes no arguments: the server reads the chat's newest search from **Chat Memory**, and a chat ChatGPT
+    sends no id for gets no map.
+  - It is called the **Results Map**. A line above it says which Homes it pins, such as "Homes 11–20 of 50", and a small
+    "Good match / Similar" key sits under it. Scrolling the grid back up doesn't bring earlier pins back.
+  - The **Home Cards**' "Good match" and "Similar" tags take the same green and orange outlines. The vision's palette
+    line is the user's to update.
+  - A group is green if it holds at least one Match. Its list shows each price in green or orange, with no dot. A price
+    is never the color of a pin it sits with: beside a pin it is black, and only a price with no pin is colored.
+  - A pin is a white bubble in both themes, with a black price (or "6 homes") and a green or orange border and pointer.
+    Pins use short prices, such as "$395K" or "$2,400/mo"; a group's list shows full prices, in darker shades of green
+    and orange in light mode and lighter ones in dark mode, so they stay readable.
+  - The map tool tells ChatGPT the map is already on screen, so its reply draws no map and lists no Homes. A search
+    ChatGPT doesn't call the tool for has no map.
+  - Building starts after tickets #72 to #74 merge, on a branch from the updated `main`.
+  - Only groups are clickable. The list opens over the map and closes with a click elsewhere or Escape.
+  - Where ChatGPT offers no side panel, the map still shows, with the carousel's 10 Homes.
+  - No new cap on Geoapify pictures; saved ones are deleted after 14 days.
+  - After a reload, the grid and the map both return to the first 10 Homes, even after "Show more".
 - **External APIs.** Geoapify, each request with the user's permission.
 - **Done when.** `npm run check` is green, and the user has seen the map and the panel agree in ChatGPT, after a search
   and after a Refinement.
