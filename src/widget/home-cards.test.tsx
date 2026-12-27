@@ -20,6 +20,7 @@ const forSale: Home = {
   location: { lat: 30.30561, lng: -97.69873 },
   photoUrl: null,
   mapUrl: null,
+  detailsUrl: "https://www.zillow.com/homes/4217-Berkman-Dr-Austin-TX-78723_rb/",
   matchReasons: [],
   similar: false,
 };
@@ -36,6 +37,7 @@ const forRent: Home = {
   location: { lat: 30.24987, lng: -97.76102 },
   photoUrl: null,
   mapUrl: null,
+  detailsUrl: "https://www.zillow.com/homes/907-W-Annie-St-Unit-4-Austin-TX-78704_rb/",
   matchReasons: [],
   similar: false,
 };

@@ -18,6 +18,7 @@ function home(id: string, status: Status, dollars: number, listedDate: string | 
     location: { lat: 30.25, lng: -97.75 },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: "https://www.zillow.com/homes/test_rb/",
     matchReasons: [],
     similar: false,
     ...facts,

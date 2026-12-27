@@ -14,6 +14,7 @@ import {
   titleFor,
 } from "../homes/criteria.ts";
 import { criteriaInput, statusOrder, toCriteria, uncheckedInput } from "../homes/criteria-input.ts";
+import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
 import type { Home, HomeRef, Searched, SearchResult, Status, WidgetHomes } from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
@@ -226,10 +227,20 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
   const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // ChatGPT reads redirect_domains only from its own CSP form, so it repeats the standard one: a Handoff to the
+  // Handoff Target then opens with no "Check this link is safe" dialog (spike #69).
+  const meta = {
+    ui: { csp },
+    "openai/widgetCSP": {
+      resource_domains: csp.resourceDomains,
+      connect_domains: [],
+      redirect_domains: [HANDOFF_ORIGIN],
+    },
+  };
   // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
-  // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
+  // a new build or a new CSP gets a new address, and ChatGPT fetches it instead of showing the old one.
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([widgetHtml, csp]))
+    .update(JSON.stringify([widgetHtml, meta]))
     .digest("hex")
     .slice(0, 12);
   const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
@@ -242,7 +253,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     }),
     { mimeType: RESOURCE_MIME_TYPE },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
+      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: meta }],
     }),
   );
 

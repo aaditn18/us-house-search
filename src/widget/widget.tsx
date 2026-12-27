@@ -201,6 +201,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         onDraft={setDraft}
         refining={refining}
         focusChips={view.refined ?? false}
+        onOpenLink={host.openLink}
       />
     );
   }

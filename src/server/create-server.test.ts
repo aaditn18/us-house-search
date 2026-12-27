@@ -90,6 +90,24 @@ test("search_homes gives the widget full Homes in _meta, and the model only a sh
   });
 });
 
+test("search_homes sends every Home to the widget with its Zillow link, and the model's references carry none", async () => {
+  const client = await connect();
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes to rent in Austin", criteria: { city: "Austin, TX", status: "forRent" } },
+  });
+
+  const widget = (result._meta as { homes: { id: string; detailsUrl?: unknown }[] }).homes;
+  expect(widget.find(({ id }) => id === "907-W-Annie-St,-Unit-4,-Austin,-TX-78704")?.detailsUrl).toBe(
+    "https://www.zillow.com/homes/907-W-Annie-St-Unit-4-Austin-TX-78704_rb/",
+  );
+  expect(widget.every(({ detailsUrl }) => typeof detailsUrl === "string")).toBe(true);
+  const { homes } = result.structuredContent as { homes: Record<string, unknown>[] };
+  expect(homes.length).toBeGreaterThan(0);
+  expect(homes.some((ref) => "detailsUrl" in ref)).toBe(false);
+});
+
 // 60 Matches for sale: the 8 fake sale listings and 52 copies of the first under new ids, listed a day apart so the
 // order is newest first by id number, each $10,000 dearer than the one before, so the first 10 cost $300k to $390k.
 const sixtyForSale = [
@@ -1081,6 +1099,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     location: { lat: 30.24987, lng: -97.76102 },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: "https://www.zillow.com/homes/907-W-Annie-St-Unit-4-Austin-TX-78704_rb/",
     matchReasons: ["✓ For rent in Austin, TX"],
     similar: false,
   });
@@ -1097,6 +1116,7 @@ test("search_homes returns rentals for rent at a monthly price, with unknown fac
     location: { lat: 30.35127, lng: -97.63391 },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: "https://www.zillow.com/homes/2013-Arborside-Dr-Austin-TX-78754_rb/",
     matchReasons: ["✓ For rent in Austin, TX"],
     similar: false,
   });
@@ -1758,7 +1778,7 @@ test.each([
   expect(homes.every((home) => (home.mapUrl === null) === !mapped)).toBe(true);
 });
 
-test("the widget resource lets images load only from the server's public origin", async () => {
+test("the widget resource lets images load only from the server's public origin, and links open on Zillow with no safety dialog", async () => {
   const on = await connect({
     maps: await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" }),
   });
@@ -1767,8 +1787,19 @@ test("the widget resource lets images load only from the server's public origin"
   const [withMaps] = (await on.readResource({ uri: await widgetUri(on) })).contents;
   const [withoutMaps] = (await off.readResource({ uri: await widgetUri(off) })).contents;
 
-  expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
-  expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
+  // ChatGPT reads redirect_domains only from its own legacy CSP form, which repeats the standard one (spike #69).
+  expect(withMaps?._meta).toEqual({
+    ui: { csp: { resourceDomains: ["https://homes.example.dev"] } },
+    "openai/widgetCSP": {
+      resource_domains: ["https://homes.example.dev"],
+      connect_domains: [],
+      redirect_domains: ["https://www.zillow.com"],
+    },
+  });
+  expect(withoutMaps?._meta).toEqual({
+    ui: { csp: { resourceDomains: [] } },
+    "openai/widgetCSP": { resource_domains: [], connect_domains: [], redirect_domains: ["https://www.zillow.com"] },
+  });
 });
 
 test("a failed map cleanup still returns the search's Homes", async () => {
@@ -1833,7 +1864,10 @@ test("a chat still holding an older widget address gets the newest build there, 
     uri: oldUri,
     mimeType: "text/html;profile=mcp-app",
     text: "<!doctype html><div id=root></div><!-- v2 -->",
-    _meta: { ui: { csp: { resourceDomains: [] } } },
+    _meta: {
+      ui: { csp: { resourceDomains: [] } },
+      "openai/widgetCSP": { resource_domains: [], connect_domains: [], redirect_domains: ["https://www.zillow.com"] },
+    },
   });
   await expect(client.readResource({ uri: "ui://widget/other.html" })).rejects.toThrow();
 });

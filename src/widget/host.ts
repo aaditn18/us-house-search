@@ -29,6 +29,11 @@ export type Host = {
   updateModelContext: (text: string) => Promise<void>;
   /** Sends text to the chat as the person's own message; fails when ChatGPT refuses it. */
   sendMessage: (text: string) => Promise<void>;
+  /**
+   * Opens a link in the person's browser, outside the widget, through MCP Apps' openLink, never ChatGPT's own
+   * openExternal (spec #68, Plan Changes); fails when ChatGPT refuses it.
+   */
+  openLink: (url: string) => Promise<void>;
 };
 
 function listeners<T extends unknown[]>() {
@@ -97,6 +102,10 @@ export function hostFrom(app: App): Host {
     sendMessage: async (text) => {
       const { isError } = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
       if (isError) throw new Error("ChatGPT refused the chat message.");
+    },
+    openLink: async (url) => {
+      const { isError } = await app.openLink({ url });
+      if (isError) throw new Error("ChatGPT refused to open the link.");
     },
   };
 }

@@ -47,6 +47,8 @@ export type Home = {
   photoUrl: null;
   /** Where the card loads a map of the Home's location, or null when maps are off. */
   mapUrl: string | null;
+  /** The link its Handoff opens: the Home's own page on its Handoff Target (GLOSSARY.md), never a list. */
+  detailsUrl: string;
   matchReasons: string[];
   /** Whether it's shown as a Similar Home rather than a Match (GLOSSARY.md). */
   similar: boolean;
