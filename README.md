@@ -5,7 +5,8 @@ the app turns it into filters you can see and edit, then shows the homes that ma
 
 > "3 bed homes for sale in Austin under $600k, 25 minutes or less to my office downtown, near a grocery store"
 
-![The Results Panel beside the chat: the search's filters as chips, then a grid of home cards, each listing the filters it meets](docs/evidence/54-grid-two-columns.jpg)
+<img width="3098" height="1786" alt="image" src="https://github.com/user-attachments/assets/6b15d327-5693-4137-a284-d9594f7e1932" />
+
 
 ## Contents
 
