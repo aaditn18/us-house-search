@@ -47,7 +47,7 @@ export type RequestCap = { requests: number; days: number };
 
 /** One day in milliseconds, which every cache's age and every cap's window counts in. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
-// When each request was sent, newest last, so the cap counts the app's own requests.
+// When each request was sent, newest last, so the ledger counts the app's own requests.
 const ledgerEntries = z.array(z.iso.datetime());
 
 /**

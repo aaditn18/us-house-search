@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+.cache
+.env
+.env.*
+.git
+.claude
+docs
+tests
+**/*.test.ts
+**/*.test.tsx

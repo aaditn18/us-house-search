@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, vi } from "vitest";
+import { austinArea } from "../../tests/city-fixtures.ts";
 import type { Commute, Priority } from "../homes/criteria.ts";
 import type { Home, HomeId, Minutes } from "../homes/home.ts";
 import { createCommuteTimes } from "./commutes.ts";
@@ -10,7 +11,7 @@ const recorded = async (path: string) =>
 const congressAve = await recorded("geoapify/1100-congress-ave");
 const driveTimes = await recorded("openrouteservice/austin-drive-times");
 
-const austin = "Austin, TX";
+const austin = austinArea;
 const at = (id: string, lng: number, lat = 30.25): Home => ({
   id: id as HomeId,
   status: "forSale",
@@ -105,15 +106,16 @@ test("each Home gets its recorded drive in whole minutes, and the search gets th
   expect(found.addresses).toEqual({ office: "1100 Congress Avenue, Austin, TX 78701, United States of America" });
 });
 
-test("the address is searched within 100 miles of the city, and OpenRouteService gets coordinates only", async () => {
+test("the address is searched within 100 miles of the looked-up city's centre, and OpenRouteService gets coordinates only", async () => {
   const providers = fakeProviders();
   const { times } = timesWith(providers);
 
   await times.drives(austin, homes, [office]);
 
   expect(providers.lookups[0]?.searchParams.get("text")).toBe("1100 Congress Ave");
-  expect(providers.lookups[0]?.searchParams.get("filter")).toBe("circle:-97.7431,30.2672,160934");
-  expect(providers.lookups[0]?.searchParams.get("bias")).toBe("proximity:-97.7431,30.2672");
+  // Austin's centre in the recorded city lookup.
+  expect(providers.lookups[0]?.searchParams.get("filter")).toBe("circle:-97.7436995,30.2711286,160934");
+  expect(providers.lookups[0]?.searchParams.get("bias")).toBe("proximity:-97.7436995,30.2711286");
   expect(providers.matrices).toHaveLength(1);
   expect(providers.matrices[0]?.headers.get("Authorization")).toBe("ors-key");
   expect(providers.matrices[0]?.body).toEqual({

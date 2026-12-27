@@ -1292,3 +1292,23 @@ test("the editor shows the address the server matched, and the model hears the C
   expect(refines).toMatchObject([edited]);
   expect(contexts[0]).toContain(JSON.stringify(edited.criteria.commutes));
 });
+
+test("the editor takes any city typed with its state, and a new city starts with no ZIPs or Commute Locations", async () => {
+  const office = { name: "office", address: "1100 Congress Ave", maxMinutes: 25, priority: "must" };
+  const criteria = { ...withoutBeds, zips: { codes: ["78704"], priority: "must" }, commutes: [office] } as Criteria;
+  const { host, refines, deliver } = fakeHost({ refined: async () => editableResult([home("9 New St")]) });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")], criteria));
+
+  fireEvent.click(screen.getByRole("button", { name: "Austin, TX" }));
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Denver" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  expect(refines).toEqual([]);
+  expect(screen.getByText("Enter a US city and its two-letter state, as City, ST.")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "denver, co" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  expect(refines.map(({ criteria }) => criteria)).toEqual([{ ...withoutBeds, city: "denver, CO" }]);
+});

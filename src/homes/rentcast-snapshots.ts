@@ -1,7 +1,8 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
-import { type CoveredCity, coveredCities } from "./covered-cities.ts";
+import { type City, cityOf, partsOf } from "./cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
 export type ListingKind = "sale" | "rental";
@@ -26,9 +27,9 @@ export type Snapshot = {
 /** Why there is no Snapshot: none is cached and live fetching is off, or a request failed or was refused. */
 export type NoSnapshot = { missing: "notCached" | "unavailable"; error?: string };
 
-/** The Listings provider port: a city's Snapshot of one kind, and the requests used in the cap's window. */
+/** The Listings provider port: a city's Snapshot of one kind, and the requests the counter has counted in its window. */
 export type ListingsProvider = {
-  snapshot(city: CoveredCity, kind: ListingKind): Promise<Snapshot | NoSnapshot>;
+  snapshot(city: City, kind: ListingKind): Promise<Snapshot | NoSnapshot>;
   requestsUsed(): Promise<number>;
 };
 
@@ -46,9 +47,9 @@ export type RentCastSettings = {
 const LIMIT = 500;
 // A Snapshot is refreshed once it is this old (spec #11).
 const EXPIRES_AFTER_DAYS = 14;
-// RentCast bills past 50 requests a month and has no hard cap, so the app stops itself at 45 in any 31 days: that
-// covers every billing month, whatever day it starts, and leaves room for a few manual requests.
-export const CAP: RequestCap = { requests: 45, days: 31 };
+// No cap, by the owner's choice (spec #98): RentCast bills past 50 requests a month, and people are never turned away.
+// The app still counts its requests in any 31 days, which covers every billing month, so the spending shows in its log.
+export const COUNTED: RequestCap = { requests: Number.POSITIVE_INFINITY, days: 31 };
 const endpoints: Record<ListingKind, string> = { sale: "listings/sale", rental: "listings/rental/long-term" };
 
 // One saved response, in the repo's API cache format (CLAUDE.md, External APIs).
@@ -74,7 +75,7 @@ export function createRentCastProvider({
   fetch = globalThis.fetch,
   now = () => new Date(),
 }: RentCastSettings): ListingsProvider {
-  const ledger = requestLedger(join(cacheDir, "ledger", "rentcast.json"), CAP, now);
+  const ledger = requestLedger(join(cacheDir, "ledger", "rentcast.json"), COUNTED, now);
   const ageInDays = (saved: SavedResponse) => Math.floor((now().getTime() - Date.parse(saved.fetchedAt)) / DAY_MS);
 
   // The first failed request, after which none is sent until a restart: an outage or a bad key would otherwise make
@@ -94,11 +95,8 @@ export function createRentCastProvider({
   ): Promise<SavedResponse | { error: string; failed?: true }> {
     if (failed)
       return { error: `RentCast failed earlier (${failed}), so no request is sent until the server restarts.` };
-    if (!(await ledger.take())) {
-      return { error: `The app's cap of ${CAP.requests} RentCast requests in ${CAP.days} days is reached.` };
-    }
-    // shortcut: no in-flight dedupe, so two concurrent first searches of a city each fetch; keep a Map of pending
-    // requests if live fetching ever serves more than one person at a time.
+    // Counted before sending, since a sent request is billed. There is no cap, so it is always taken.
+    await ledger.take();
     const headers = { "X-Api-Key": key, Accept: "application/json" };
     // A rejection may be any value, such as an abort reason, so it is wrapped rather than trusted to be an Error.
     const response = await fetch(request.url, { headers }).catch((reason: unknown) => ({ unreachable: reason }));
@@ -117,10 +115,18 @@ export function createRentCastProvider({
     return { request, fetchedAt: now().toISOString(), ...answer.data };
   }
 
+  // Two first searches of one city and kind at once share one request.
+  const pending = new Map<string, Promise<SavedResponse | { error: string }>>();
+  const sendOnce = (request: SavedResponse["request"], key: string, file: string) => {
+    const sending = pending.get(file) ?? send(request, key).finally(() => pending.delete(file));
+    pending.set(file, sending);
+    return sending;
+  };
+
   return {
     async snapshot(city, kind) {
       const params = new URLSearchParams({
-        ...coveredCities[city],
+        ...partsOf(city),
         status: "Active",
         limit: String(LIMIT),
         includeTotalCount: "true",
@@ -132,7 +138,7 @@ export function createRentCastProvider({
       if (cached && ageInDays(cached) < EXPIRES_AFTER_DAYS) return toSnapshot(cached, "cache", ageInDays(cached));
       if (!live || !apiKey) return cached ? toSnapshot(cached, "stale", ageInDays(cached)) : { missing: "notCached" };
 
-      const fetched = await send(request, apiKey);
+      const fetched = await sendOnce(request, apiKey, file);
       if ("error" in fetched) {
         const error = `${city} ${kind}: ${fetched.error}`;
         // The old Snapshot stays untouched, and is served with its age.
@@ -140,11 +146,32 @@ export function createRentCastProvider({
           ? { ...toSnapshot(cached, "stale", ageInDays(cached)), error }
           : { missing: "unavailable", error };
       }
+      // A shared answer is written by each search that waited for it: the same file, whole each time.
       await writeWhole(file, fetched);
       return toSnapshot(fetched, "live", 0);
     },
     requestsUsed: () => ledger.used(),
   };
+}
+
+/** The cities with a saved RentCast answer in the cache, each read from the request saved with it. */
+export async function cachedCities(cacheDir: string): Promise<City[]> {
+  const dir = join(cacheDir, "rentcast");
+  const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const cities = await Promise.all(
+    names
+      .filter((name) => name.endsWith(".json"))
+      .map(async (name) => {
+        // A damaged file names no city; a search of that city fetches it again.
+        const saved = await readSaved(join(dir, name)).catch(() => null);
+        const params = saved ? new URL(saved.request.url).searchParams : null;
+        return params ? cityOf(`${params.get("city") ?? ""}, ${params.get("state") ?? ""}`) : null;
+      }),
+  );
+  return [...new Set(cities.filter((city) => city !== null))];
 }
 
 async function readSaved(file: string): Promise<SavedResponse | null> {

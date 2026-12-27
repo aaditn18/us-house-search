@@ -623,14 +623,15 @@ test("the editor changes a Criterion's bounds and switches another between Must-
   });
 });
 
-test("City and Status can be changed but not removed or made nice-to-haves, and Status is only for sale or for rent", () => {
+test("City is typed and Status is chosen, neither can be removed or made nice-to-haves, and Status is only for sale or for rent", () => {
   openEditor();
 
   const options = (name: string) =>
     row(name)
       .getAllByRole("option")
       .map((option) => option.textContent);
-  expect(options("City")).toEqual(["Austin, TX", "San Francisco, CA"]);
+  expect((row("City").getByRole("textbox") as HTMLInputElement).value).toBe("Austin, TX");
+  expect(row("City").queryAllByRole("option")).toEqual([]);
   expect(options("Status")).toEqual(["For sale", "For rent"]);
   expect(row("City").queryByLabelText("Priority")).toBeNull();
   expect(row("Status").queryByLabelText("Priority")).toBeNull();
@@ -808,15 +809,15 @@ test("switching the City applies it and clears the ZIPs, which belong to the old
   const criteria: Criteria = { ...austinForSale, zips: { codes: ["78704"], priority: "must" } };
   const refinements = openEditor(criteria, []);
 
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("");
   apply();
 
   expect(refinements).toEqual([
     {
-      criteria: { city: "San Francisco, CA", status: "forSale" },
+      criteria: { city: "Denver, CO", status: "forSale" },
       uncheckedRequests: [],
-      change: { added: [], removed: ["78704"], changed: [{ from: "Austin, TX", to: "San Francisco, CA" }] },
+      change: { added: [], removed: ["78704"], changed: [{ from: "Austin, TX", to: "Denver, CO" }] },
     },
   ]);
 });
@@ -924,12 +925,12 @@ test("applying another edit keeps the Everyday Places, and a new City keeps them
   const refinements = openEditor(nearGymAndSchool, []);
 
   setValue(row("Beds").getByLabelText("Min"), "3");
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   apply();
 
   expect(refinements[0]?.criteria).toEqual({
     ...nearGymAndSchool,
-    city: "San Francisco, CA",
+    city: "Denver, CO",
     beds: { min: 3, priority: "must" },
   });
 });
@@ -1097,8 +1098,8 @@ test("a new City starts with no Commute Locations", () => {
   const refinements = commutePanel(twoCommutes);
   fireEvent.click(screen.getByRole("button", { name: "All filters" }));
 
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   apply();
 
-  expect(refinements[0]?.criteria).toEqual({ city: "San Francisco, CA", status: "forSale" });
+  expect(refinements[0]?.criteria).toEqual({ city: "Denver, CO", status: "forSale" });
 });

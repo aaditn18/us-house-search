@@ -1,4 +1,4 @@
-import type { CoveredCity } from "./covered-cities.ts";
+import type { City } from "./cities.ts";
 import type { Dollars, Home, Miles, Minutes, PlaceKind, PropertyType, SquareFeet, Status } from "./home.ts";
 
 /** Both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
@@ -33,7 +33,7 @@ export const commuteKey = (name: string) => name.replaceAll(/\s+/g, " ").trim().
  * (ADR 0005), so its price is a sale total or a monthly rent.
  */
 export type Criteria = {
-  city: CoveredCity;
+  city: City;
   /** 5-digit ZIPs, any of which a Home may be in. */
   zips?: Wishful<{ codes: string[] }>;
   beds?: Range;

@@ -4,7 +4,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { CachedListings } from "../homes/cached-homes.ts";
 import { cheaperMax } from "../homes/cheaper-max.ts";
-import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
+import type { City } from "../homes/cities.ts";
 import {
   type Change,
   type Criteria,
@@ -13,6 +13,7 @@ import {
   changeBetween,
   changeParts,
   chipsFor,
+  commuteId,
   type NotChecked,
   notCheckedIn,
   orList,
@@ -47,6 +48,7 @@ import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from
 import type { Maps } from "../maps/geoapify-maps.ts";
 import { type ResultsMap, resultsMaps } from "../maps/results-map.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
+import type { CityLookup } from "../places/city-lookup.ts";
 import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
@@ -108,7 +110,7 @@ const staleNotice = (staleDays: number | null) =>
  * The note under the Results Panel's grid, such as "From 1,000 of Austin's 9,612 listings.": the part of the count
  * line beyond the count, now that the count sits beside the title (roadmap #15).
  */
-function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number | null): string {
+function coverageNote(city: City, coverage: Coverage, staleDays: number | null): string {
   const from = coveredFrom(coverage, `${city.split(",")[0]}'s`);
   return `${from.charAt(0).toUpperCase()}${from.slice(1)}.${staleNotice(staleDays)}`;
 }
@@ -172,6 +174,8 @@ export type ServerInputs = {
   places: EverydayPlaces;
   /** The drive from each Home to the Commute Locations a person named, kept in memory only (ADR 0007). */
   commutes: CommuteTimes;
+  /** Finds a search's city, its spelling and its area, before any of its Listings are fetched. */
+  cities: CityLookup;
 };
 
 /** The widgets the server serves: the Home Cards of a search, and its Results Map. */
@@ -212,7 +216,7 @@ export type ZillowListingLog = {
 
 /** How a search_homes call ended. */
 export type Outcome =
-  "results" | "askedForCity" | "uncoveredCity" | "mismatch" | "notCached" | "unavailable" | "failed";
+  "results" | "askedForCity" | "cityNotFound" | "noListings" | "mismatch" | "notCached" | "unavailable" | "failed";
 
 /**
  * What each search_homes or refine_search call logs, even when it fails: what happened, where the Homes came from, and counts. Never
@@ -224,7 +228,7 @@ export type SearchLog = {
   source: Source | null;
   /** The oldest served Snapshot's age, in whole days. */
   ageDays: number | null;
-  /** RentCast requests the app sent in the cap's 31-day window. */
+  /** RentCast requests the app sent in the counter's 31-day window. */
   requestsUsed: number | null;
   /** Homes the widget got: up to 50 for the Results Panel to page through. */
   homes: number;
@@ -317,6 +321,7 @@ export async function createServer({
   photos,
   places,
   commutes,
+  cities,
 }: ServerInputs): Promise<McpServer> {
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so it loads images only from our origin, for the maps, and from Zillow's image
@@ -390,13 +395,23 @@ export async function createServer({
   // change from the chat's last Criteria, matching over the city's Snapshot, the result, and the model's text.
   const answer = async (
     entry: Entry,
-    { query, criteria, uncheckedRequests }: RefinedSearch & { query: string },
+    { query, criteria: asked, uncheckedRequests }: RefinedSearch & { query: string },
     chat: Chat | null,
     searched: Searched,
     /** The search_homes answer the panel refined, by its time; null when this call is a search_homes one. */
     refines: number | null = null,
   ) => {
     const reply = replyFor(entry, { query, uncheckedRequests }, searched);
+    // The city first, so a misspelled one costs no RentCast request, and a found one is searched under its own spelling.
+    const located = await cities.find(asked.city);
+    if ("notFound" in located) {
+      const summary = `No US city called ${located.notFound}. Check the spelling.`;
+      const result = { city: located.notFound, criteria: asked, summary, ...nothing, title: titleFor(asked) };
+      return reply("cityNotFound", { ...result, chips: chipsFor(asked, uncheckedRequests) });
+    }
+    const criteria = { ...asked, city: located.city };
+    // A city that couldn't be looked up has no area to find its places or addresses in, so neither can be checked.
+    const { area } = located;
     const remember = (map: ResultsMap | null) =>
       chat?.shows(refines ?? searched.searchedAt, {
         map,
@@ -423,19 +438,41 @@ export async function createServer({
     const { listings, ageDays, source } = found;
     const parsed = homesFromRentCast({ forSale: [], forRent: [], [criteria.status]: listings });
     Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
+    // A real city RentCast has nothing listed in: "none match" would send the person loosening Criteria for nothing.
+    if (parsed.homes.length === 0 && parsed.skipped === 0) {
+      remember(null);
+      const summary = `RentCast lists no homes ${criteria.status === "forSale" ? "for sale" : "for rent"} in ${city}.`;
+      const chips = chipsFor(criteria, uncheckedRequests);
+      const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
+      return reply("noListings", result, `${summary}${changeWords(change)}`);
+    }
     // A refresh may have dropped Homes, so their saved maps go too. A failed cleanup only leaves files behind, so it
     // never fails the search.
     if (source === "live") {
       await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
       // Its new Homes are measured now, so a later search near a place needn't wait for them.
-      void places.prepare(city, parsed.homes);
+      if (area) void places.prepare(area, parsed.homes);
     }
     // The step before matching: the Homes gain their miles, and a Criterion no Home can be checked against sits this
     // search out, though it stays in the search's Criteria.
     const kinds = criteria.nearby?.map(({ kind }) => kind) ?? [];
     const near: { homes: Home[]; cantCheck: NotChecked } =
-      kinds.length > 0 ? await places.closest(city, parsed.homes, kinds) : { homes: parsed.homes, cantCheck: {} };
-    const timed = criteria.commutes ? await commutes.drives(city, near.homes, criteria.commutes) : null;
+      kinds.length > 0 && area
+        ? await places.closest(area, parsed.homes, kinds)
+        : {
+            homes: parsed.homes,
+            cantCheck: Object.fromEntries(kinds.map((kind) => [`nearby:${kind}`, "unavailable"])),
+          };
+    const timed =
+      criteria.commutes && area
+        ? await commutes.drives(area, near.homes, criteria.commutes)
+        : criteria.commutes
+          ? {
+              homes: near.homes,
+              cantCheck: Object.fromEntries(criteria.commutes.map(({ name }) => [commuteId(name), "unavailable"])),
+              addresses: {},
+            }
+          : null;
     const homes = timed?.homes ?? near.homes;
     const cantCheck: NotChecked = { ...near.cantCheck, ...timed?.cantCheck };
     const applied = (Object.keys(cantCheck) as Exclude<CriterionId, "city" | "status">[]).reduce(
@@ -517,16 +554,16 @@ export async function createServer({
         "beds.min 1 and beds.max 1); 'at least', 'or more' or '3+' sets only min; 'up to' or 'at most' sets only max;",
         "'over 1,500 sq ft' is squareFeet.min 1500. propertyTypes lists the types the person accepts ('house' is",
         "singleFamily); include land only when they ask for land or a lot. zips are 5-digit ZIP codes.",
-        "Translate vague or undefined words into criteria the app can filter on, by your own judgment: a neighborhood",
-        "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words",
+        "Translate vague or undefined words into criteria the app can filter on, by your own judgment: a neighborhood,",
+        "street or area the person names becomes the ZIP codes that cover it, in whichever city they search, and size words",
         "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
         "what you chose, so say in your reply how you read such words.",
         "nearby is for a gym, grocery store, school or laundry close to home, in miles by road to the closest one: 'near'",
         "is maxMiles 1 and 'walking distance' is maxMiles 0.5, unless the person gives a distance. Parks and any other",
         "kind of place are uncheckedRequests, and so is how good a school is.",
         "commutes is for the drive to places in the person's life, at most 5, each with its own name, address and",
-        "maxMinutes: '25 min to my office at 1100 Congress Ave' is { name: 'office', address: '1100 Congress Ave',",
-        "maxMinutes: 25 }. Fill it only with an address or landmark the person gave ('UT Austin' is its own address):",
+        "maxMinutes: '25 min to my office at 100 Main St' is { name: 'office', address: '100 Main St',",
+        "maxMinutes: 25 }. Fill it only with an address or landmark the person gave (a landmark is its own address):",
         "when they gave none, pass their words ('25 min to my office') as an uncheckedRequest, and then ask for the address.",
         "With no time given ('close to my office at …') it is 30 minutes. Only driving is covered. Walking, cycling, transit",
         "and 'within 2 miles of' an address are uncheckedRequests.",
@@ -536,9 +573,9 @@ export async function createServer({
         "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
         "the same shape and within the need, for any of those criteria but nearby and commutes: '3+ beds, ideally 4' is beds { min: 3,",
-        "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",
-        "'78759'], priority: must, ideally: { codes: ['78758'] } }. A wish with no need, such as 'bonus if it's in the",
-        "Domain', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",
+        "priority: must, ideally: { min: 4, max: 4 } }; 'in 12345 or 12346, I'd love 12345' is zips { codes: ['12345',",
+        "'12346'], priority: must, ideally: { codes: ['12345'] } }. A wish with no need, such as 'bonus if it's",
+        "downtown', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",
         "person's words ('charming', 'near good schools'), at most 5.",
         "When the tool says the criteria disagree with a number the person stated, correct them; if the difference is",
         "on purpose, resend them unchanged with mismatchReason: income ('I make $120k'), monthlyPayment ('$3,000 a",
@@ -554,8 +591,9 @@ export async function createServer({
         "When a result has Homes, call show_results_map next, before you reply, unless its text doesn't ask for it.",
         "Reply as each result's text says: at most three sentences; never list, tabulate or re-filter the Homes the",
         "cards show, or draw a map of your own; never call a Similar Home a match; never describe who an area suits or call it safe.",
-        `Only ${cityNames.join(" and ")} are covered so far: pass the one the person names as criteria.city, leave it`,
-        "out when they name none, and tell them when they ask for another city that it isn't covered yet.",
+        "Any US city works: pass the one the person names as criteria.city, as 'City, ST' with its two-letter state.",
+        "Fill the state in when their words make it plain, ask them when a city's name is shared by several states, and",
+        "leave city out when they name none.",
       ].join(" "),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { resourceUri: cardsUri } },
@@ -564,7 +602,7 @@ export async function createServer({
           .string()
           .min(1, "query must be 1 to 500 characters")
           .max(500, "query must be 1 to 500 characters")
-          .describe("The person's latest message, word for word, such as '3 bed in Austin under $600k'."),
+          .describe("The person's latest message, word for word, such as '3 bed under $600k'."),
         criteria: criteriaInput,
         uncheckedRequests: uncheckedInput,
         mismatchReason: z
@@ -583,17 +621,10 @@ export async function createServer({
       return logged("search_homes", ctx.mcpReq._meta, chat, async (entry) => {
         const { query } = args;
         const { uncheckedRequests } = args;
-        // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
-        const named = args.criteria.city || null;
-        const city = (named && coveredCityIn(named)) ?? coveredCityIn(query);
-
-        if (named && !city) {
-          entry.outcome = "uncoveredCity";
-          const text = `criteria.city "${named}" isn't covered: pass ${cityNames.join(" or ")}, or tell the person it isn't covered yet.`;
-          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
-        }
+        // The schema has already checked a city given: one with no state never gets here.
+        const { city } = args.criteria;
         if (!city) {
-          const summary = `Which city: ${cityNames.join(" or ")}? Other cities aren't covered yet.`;
+          const summary = "Which city, and which state?";
           const reply = replyFor(entry, { query, uncheckedRequests }, searched);
           return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
         }
@@ -696,10 +727,10 @@ export async function createServer({
       const searched: Searched = { searchedAt: Date.now() };
       const chat = memory.chat(idsOf(ctx.mcpReq._meta));
       return logged("refine_search", ctx.mcpReq._meta, chat, async (entry) => {
-        const city = coveredCityIn(args.criteria.city ?? "");
+        const { city } = args.criteria;
         if (!city) {
-          entry.outcome = "uncoveredCity";
-          const text = `criteria.city must be ${cityNames.join(" or ")}.`;
+          entry.outcome = "askedForCity";
+          const text = "criteria.city is needed: the panel's search always has a city.";
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const { uncheckedRequests } = args;

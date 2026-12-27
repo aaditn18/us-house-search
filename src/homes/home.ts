@@ -155,7 +155,7 @@ export type Searched = { searchedAt: number };
 export type SearchResult = {
   query: string;
   city: string | null;
-  /** The Criteria applied, which a refinement edits (ADR 0003), or null when no covered city was named. */
+  /** The Criteria applied, which a refinement edits (ADR 0003), or null when no city was named. */
   criteria: Criteria | null;
   /** What the person asked for that no Criterion can check yet (GLOSSARY.md: Unchecked Request). */
   uncheckedRequests: string[];
@@ -163,7 +163,7 @@ export type SearchResult = {
   chips: Chip[];
   /**
    * The Results Panel's title, written by code from the must-have Property Types, the Status and the city, such as
-   * "Townhouses for sale in Austin, TX"; null when no covered city was named.
+   * "Townhouses for sale in Austin, TX"; null when no city was named.
    */
   title: string | null;
   summary: string;

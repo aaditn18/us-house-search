@@ -1,13 +1,14 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { austinArea } from "../../tests/city-fixtures.ts";
 import { austinGyms, austinLists, austinRoadMiles, fakePlaceProviders } from "../../tests/places-fixtures.ts";
 import { emptyCacheDir } from "../../tests/rentcast-fixtures.ts";
 import { type Home, type HomeId, placeKinds } from "../homes/home.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createEverydayPlaces } from "./everyday-places.ts";
 
-const austin = "Austin, TX";
+const austin = austinArea;
 const at = (id: string, lng: number, lat: number): Home => ({
   id: id as HomeId,
   status: "forSale",

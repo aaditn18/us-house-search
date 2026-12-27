@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { DAY_MS, unreachable } from "../cache/api-cache.ts";
-import type { CoveredCity } from "../homes/covered-cities.ts";
 import { type Commute, commuteId, commuteKey, type NotChecked } from "../homes/criteria.ts";
 import type { Home, Minutes } from "../homes/home.ts";
+import type { CityArea } from "./city-lookup.ts";
 import { type Point, spotOf } from "./geoapify-places.ts";
 import { driveSeconds } from "./openrouteservice.ts";
 
@@ -15,7 +15,7 @@ export type TimedHomes = { homes: Home[]; cantCheck: NotChecked; addresses: Reco
 /** The drive from each Home to the Commute Locations (GLOSSARY.md) a person named. */
 export type CommuteTimes = {
   /** Never rejects and never takes much over 5 seconds: what can't be worked out by then can't be checked this time. */
-  drives(city: CoveredCity, homes: Home[], commutes: Commute[]): Promise<TimedHomes>;
+  drives(area: CityArea, homes: Home[], commutes: Commute[]): Promise<TimedHomes>;
 };
 
 /** One address lookup and how it ended. Never the address, its name or where it is. */
@@ -49,12 +49,6 @@ export type CommuteTimesSettings = {
 const CONFIDENT = 0.8;
 /** How far from the city's center an address may be: 100 miles. */
 const METERS_MOST = 160_934;
-
-// Each city's center, which an address is searched near and measured from.
-const cityCenters: Record<CoveredCity, Point> = {
-  "Austin, TX": { lng: -97.7431, lat: 30.2672 },
-  "San Francisco, CA": { lng: -122.4194, lat: 37.7749 },
-};
 
 // Of Geoapify's result types, only a building or an amenity is one spot: a street address or a named landmark.
 const foundAddress = z.object({
@@ -92,13 +86,13 @@ export function createCommuteTimes({
   };
 
   // The spot an address names, from memory or with one request; undefined when the request failed.
-  async function locate(city: CoveredCity, address: string, signal: AbortSignal): Promise<Spot | null | undefined> {
-    const key = JSON.stringify([city, address.toLowerCase()]);
+  async function locate(area: CityArea, address: string, signal: AbortSignal): Promise<Spot | null | undefined> {
+    const key = JSON.stringify([area.city, address.toLowerCase()]);
     const known = spots.get(key);
     if (known !== undefined) return known;
     if (!geoapifyKey || !openRouteServiceKey) return undefined;
     const started = performance.now();
-    const found = await lookUp(city, address, geoapifyKey, signal);
+    const found = await lookUp(area.center, address, geoapifyKey, signal);
     const failed = "error" in found;
     log({
       event: "address_lookup",
@@ -111,13 +105,13 @@ export function createCommuteTimes({
     return found.spot;
   }
 
+  // Searched near the city's centre, which an address is measured from.
   async function lookUp(
-    city: CoveredCity,
+    center: Point,
     address: string,
     key: string,
     signal: AbortSignal,
   ): Promise<{ spot: Spot | null } | { error: string }> {
-    const center = cityCenters[city];
     const params = new URLSearchParams({
       text: address,
       filter: `circle:${center.lng},${center.lat},${METERS_MOST}`,
@@ -169,7 +163,7 @@ export function createCommuteTimes({
   const minutesTo = (spot: Point) => drivesTo.get(spotOf(spot));
 
   return {
-    async drives(city, homes, commutes) {
+    async drives(area, homes, commutes) {
       const signal = AbortSignal.timeout(giveUpMs);
       // Half the wait, so one slow address leaves time to work out the drives to the others.
       const lookupSignal = AbortSignal.timeout(giveUpMs / 2);
@@ -178,7 +172,7 @@ export function createCommuteTimes({
       const located = await Promise.all(
         commutes.map(async ({ name, address }) => {
           const key = address.toLowerCase();
-          const lookup = lookups.get(key) ?? locate(city, address, lookupSignal);
+          const lookup = lookups.get(key) ?? locate(area, address, lookupSignal);
           lookups.set(key, lookup);
           return { name, spot: await lookup };
         }),
