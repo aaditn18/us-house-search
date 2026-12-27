@@ -368,3 +368,63 @@ test("a result with no updatedDaysAgo shows no Updated line", () => {
 
   expect(screen.queryByText(/^Updated/)).toBeNull();
 });
+
+// "Show more" (ticket #53): n Homes for sale at distinct addresses, as a result of that many Matches would give them.
+const many = (n: number): Home[] =>
+  Array.from({ length: n }, (_, index) => ({
+    ...forSale,
+    id: `${index + 1}-Copy-St` as HomeId,
+    address: { ...forSale.address, line: `${index + 1} Copy St` },
+  }));
+const cardCount = () => within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/).length;
+const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+test("the Results Panel shows 10 Homes, and each Show more adds 10 until the result's Homes run out", () => {
+  render(<HomeCards {...inPanel(many(25))} />);
+  expect(cardCount()).toBe(10);
+
+  showMore();
+  expect(cardCount()).toBe(20);
+  showMore();
+
+  expect(cardCount()).toBe(25);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  // Every Match is shown, so there is nothing to narrow.
+  expect(screen.queryByText(/add a filter to narrow it/)).toBeNull();
+});
+
+test("with more than 50 Matches, the end of the 50 says how many there are and to add a filter", () => {
+  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
+
+  for (let click = 0; click < 4; click++) showMore();
+
+  expect(cardCount()).toBe(50);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  const end = screen.getByText("Showing 50 of 1,234: add a filter to narrow it");
+  expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(end)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("the end message waits until the last Homes are shown", () => {
+  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
+
+  expect(screen.queryByText(/add a filter to narrow it/)).toBeNull();
+});
+
+test("a carousel in the chat shows its first 10 Homes, with no Show more", () => {
+  render(<HomeCards {...result(many(25))} />);
+
+  expect(cardCount()).toBe(10);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("after Show more, keyboard focus moves to the first card it added, even when the button goes away", () => {
+  render(<HomeCards {...inPanel(many(15))} />);
+
+  showMore();
+
+  // The button is gone, since all 15 show; focus is on card 11 rather than lost to the page.
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByText("11 Copy St, Austin, TX 78723").closest("li"));
+});

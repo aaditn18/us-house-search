@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
@@ -30,6 +30,7 @@ function fakeHost({
   const cancels = new Set<() => void>();
   const modeChanges = new Set<() => void>();
   const requested: DisplayMode[] = [];
+  const toolCalls: string[] = [];
   const subscribe = <T,>(all: Set<T>, listener: T) => {
     all.add(listener);
     return () => {
@@ -56,6 +57,7 @@ function fakeHost({
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
     callServerTool: async (name) => {
+      toolCalls.push(name);
       if (serverDown) throw new Error("The server can't be reached.");
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       return { structuredContent: { newest } };
@@ -71,7 +73,14 @@ function fakeHost({
       cancelled = true;
       for (const listener of cancels) listener();
     });
-  return { host, requested, deliver, cancel, setMode: (next: DisplayMode) => act(() => setMode(next)) };
+  return {
+    host,
+    requested,
+    toolCalls,
+    deliver,
+    cancel,
+    setMode: (next: DisplayMode) => act(() => setMode(next)),
+  };
 }
 
 function home(id: string, similar = false): Home {
@@ -237,4 +246,36 @@ test("where ChatGPT offers no side panel, the widget shows the carousel without 
   expect(requested).toEqual([]);
   expect(screen.queryByRole("region", { name: "Results panel" })).toBeNull();
   expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+});
+
+// A result holding n Matches at distinct addresses, as search_homes gives the widget up to 50 (ticket #53).
+const manyHomes = (n: number, street: string) =>
+  Array.from({ length: n }, (_, index) => home(`${index + 1} ${street}`));
+const cardsShown = () => within(screen.getByRole("list", { name: "Homes" })).getAllByRole("listitem").length;
+
+test("Show more adds 10 Homes from the result the panel holds, with no call to the server", async () => {
+  const { host, toolCalls, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult(manyHomes(30, "Copy St")));
+  const before = [...toolCalls];
+
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+  expect(cardsShown()).toBe(20);
+  // Only the newest-search check, which every arriving result makes (ADR 0004).
+  expect(before).toEqual(["is_newest_search"]);
+  expect(toolCalls).toEqual(before);
+});
+
+test("a new result starts the panel again at its first 10 Homes", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult(manyHomes(30, "Copy St")));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+  await deliver(searchResult(manyHomes(30, "Other St")));
+
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("1 Other St")).toBeTruthy();
 });
