@@ -70,13 +70,8 @@ test("a lookup by full address answers the listing photos and the Zillow facts, 
     { year: 2026, taxPaid: 4781.96, value: 319414 },
     { year: 2025, taxPaid: 7519.26, value: 367423 },
   ]);
-  expect(found.facts.priceHistory).toEqual([
-    { date: "2013-05-29", event: "Sold", price: null, source: "Public Record" },
-    { date: "2013-04-25", event: "Pending sale", price: 196800, source: "RE/MAX METRO REALTY" },
-    { date: "2013-04-23", event: "Listed for sale", price: 196800, source: "RE/MAX METRO REALTY" },
-    { date: "2012-12-01", event: "Listing removed", price: 180000, source: "Owner" },
-    { date: "2012-09-23", event: "Listed for sale", price: 185000, source: "Owner" },
-  ]);
+  // Zillow's price history is dropped here: RentCast covers the listing history and status (spec #68, Plan Changes).
+  expect(Object.keys(found.facts)).toEqual(["description", "monthlyHoaFee", "schools", "taxHistory"]);
 });
 
 test("a condo's answer has its monthly HOA fee, and a rental with no tax history has an empty one", async () => {

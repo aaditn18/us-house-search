@@ -10,8 +10,6 @@ export const PHOTO_ORIGIN = "https://photos.zillowstatic.com";
 export type School = { name: string; rating: number | null; distanceMiles: number | null };
 /** One year of the Home's property tax: what was paid and the assessed value. */
 export type TaxYear = { year: number; taxPaid: Dollars | null; value: Dollars | null };
-/** One event in Zillow's price history, such as "Listed for sale", with its source, such as "Unlock MLS". */
-export type PriceEvent = { date: string; event: string; price: Dollars | null; source: string | null };
 
 /** The facts Zillow has about a Home, which the Quick Look's "From Zillow" section draws on (ADR 0006). */
 export type ZillowFacts = {
@@ -20,8 +18,6 @@ export type ZillowFacts = {
   schools: School[];
   /** Newest first, as Zillow gives it; empty when Zillow has none. */
   taxHistory: TaxYear[];
-  /** Newest first, as Zillow gives it. */
-  priceHistory: PriceEvent[];
 };
 
 /**
@@ -96,19 +92,10 @@ const school = z
 const taxYear = z
   .object({ year: z.number().int(), tax_paid: orNull(amount), value: orNull(amount) })
   .transform(({ year, tax_paid, value }): TaxYear => ({ year, taxPaid: tax_paid, value }));
-const priceEvent = z
-  .object({
-    date: z.iso.date(),
-    event: z.string().min(1),
-    extracted_price: orNull(amount),
-    source: orNull(z.string().min(1)),
-  })
-  .transform(
-    ({ date, event, extracted_price, source }): PriceEvent => ({ date, event, price: extracted_price, source }),
-  );
 
-// The fields kept from a zillow_property answer (spike #69); everything else is dropped. Schools and both histories
-// sit beside property_results, not inside it.
+// The fields kept from a zillow_property answer (spike #69); everything else is dropped, Zillow's price history too,
+// since RentCast covers the listing history and status (spec #68, Plan Changes). Schools and the tax history sit beside
+// property_results, not inside it.
 const zillowAnswer = z
   .object({
     property_results: z.object({
@@ -118,16 +105,14 @@ const zillowAnswer = z
     }),
     schools: listOf(school),
     tax_history: listOf(taxYear),
-    price_history: listOf(priceEvent),
   })
-  .transform(({ property_results, schools, tax_history, price_history }) => ({
+  .transform(({ property_results, schools, tax_history }) => ({
     photos: property_results.images,
     facts: {
       description: property_results.description,
       monthlyHoaFee: property_results.monthly_hoa_fee,
       schools,
       taxHistory: tax_history,
-      priceHistory: price_history,
     } satisfies ZillowFacts,
   }));
 // SerpApi's documented answer to a search with no results: a 200 with this error and no property. Any other error,

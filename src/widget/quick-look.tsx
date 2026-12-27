@@ -332,8 +332,7 @@ function Facts({ home, facts: known, hoaFromZillow }: { home: Home; facts: HomeF
           </div>
         ))}
       </dl>
-      {/* Only the newest listing event, the Listing's status now (the owner's decision during #72); the whole history
-          stays in open_home's answer for the "From Zillow" price history (#73). */}
+      {/* Only the newest listing event, the Listing's status now (the owner's decision during #72). */}
       <section className="history" aria-labelledby="listing-status">
         <h4 id="listing-status">Listing status</h4>
         {latest ? (
@@ -365,7 +364,8 @@ function historyPrice({ event, price, removedDate }: ListingEvent): string {
 
 /**
  * What Zillow adds to RentCast's facts, through SerpApi (ADR 0006): only what RentCast lacks, as the server's one rule
- * works it out, so nothing here repeats the fact grid or the listing status. It shows only when it holds something.
+ * works it out, so nothing here repeats the fact grid. No listing history or status, which RentCast covers. It shows
+ * only when it holds something.
  */
 function FromZillowSection({ facts: zillow }: { facts: FromZillow }) {
   return (
@@ -396,14 +396,6 @@ function FromZillowSection({ facts: zillow }: { facts: FromZillow }) {
           `${taxPaid === null ? "tax unknown" : `${dollars.format(taxPaid)} tax`} · ${
             value === null ? "value unknown" : `${dollars.format(value)} assessed`
           }`,
-        ])}
-      />
-      <Rows
-        name="Price history"
-        rows={zillow.priceHistory.map(({ date, event, price }) => [
-          day.format(Date.parse(`${date}T00:00:00Z`)),
-          event,
-          price === null ? "price unknown" : dollars.format(price),
         ])}
       />
     </section>

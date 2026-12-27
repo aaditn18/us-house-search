@@ -271,8 +271,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .from-zillow .description { margin: 0; white-space: pre-line; }
 .from-zillow .fact-grid { margin-top: 8px; }
 .zillow-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.zillow-rows li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
-.zillow-rows li:has(> span:nth-child(2):last-child) { grid-template-columns: minmax(0, 1fr) auto; }
+.zillow-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }

@@ -2918,8 +2918,8 @@ test("zillow_listing answers the From Zillow facts RentCast lacks, from the same
 
   const result = await zillowListing(client, norwegianWood);
 
-  // Its HOA fee is RentCast's too, and all its Zillow price history falls in RentCast's listing open since Aug 31,
-  // 2025, so neither shows again; Zillow has no tax history for it.
+  // Its HOA fee is RentCast's too, so it shows only in the fact grid; Zillow has no tax history for it, and its price
+  // history stays out, since RentCast covers the listing history and status.
   expect((result.structuredContent as { fromZillow: unknown }).fromZillow).toEqual({
     description: expect.stringMatching(
       /^Charming townhome, effortless living\. {2}Nestled in the desirable Gracywoods/,
@@ -2931,7 +2931,6 @@ test("zillow_listing answers the From Zillow facts RentCast lacks, from the same
       { name: "John B Connally High School", rating: 2, distanceMiles: 2.2 },
     ],
     taxHistory: [],
-    priceHistory: [],
   });
   expect(serpApi.requests).toHaveLength(1);
 });
