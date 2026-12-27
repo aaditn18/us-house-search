@@ -25,16 +25,17 @@ design interview) → `approve design` → spec issue → `approve spec #n` → 
 ## Next
 
 On 2026-12-27 the user moved feature 5 ahead of 12 to 15, with feature 2 straight after it. Feature 5 shipped the
-same day and absorbed 15, so the order is 2, 12, 13, 14, then 6 to 10.
+same day and absorbed 15. Later that day the user merged 7 into 6 and moved it to right after 2, and then
+promoted 16 to follow 6, so the order is 2, 6, 16, 12, 13, 14, then 8 to 10.
 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
 | 2 | Open one Home (handoff spike), widened on 2026-12-21 | End-state 6, 7; open decision "Redfin handoff" | A throwaway prototype that finds how the card's one button opens exactly one Home, never a list: asking Redfin's or Zillow's app in ChatGPT, per-home Redfin or Zillow links, allowed photo sources, or our own property page as the fallback; then the button and each Home's `detailsUrl` (FOLLOWUPS rows 1, 14) | Next, by the user's order on 2026-12-27. The vision calls the handoff untested and it shapes the card's only button | None from us (Redfin and Zillow are reached by ChatGPT or by the person's browser) |
-| 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order on 2026-12-27: third, after 5 and 2. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
-| 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood and "within X mi of an address" (both need geocoding, since RentCast Listings carry no neighborhood), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10 | The user's order on 2026-12-27: fourth, after 12. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
-| 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order on 2026-12-27: fifth, after 13 | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
-| 6 | Commute to several places | End-state 2, 4; "What makes it different" | Commute chips such as "≤ 25 min by car to my office", several places at once, "✓ 22 min" on cards, honest "unknown" when a time cannot be computed | The first differentiator from the vision, built on top of working filters | A routing API for drive-time areas (isochrones), one request per place, cached |
-| 7 | Nearby and custom places | Filters "Lifestyle and neighborhood" | "Gym within 2 mi", laundry, groceries, parks, schools by distance, any place the person names; "• Gym 1.8 mi" on cards | Second half of the life-based filters; reuses feature 6's place handling | OpenStreetMap place search, cached per city |
+| 6 | Places in your life: commute, nearby and custom places (absorbs 7; FOLLOWUPS row 34) | End-state 2, 4; "What makes it different"; Filters "Lifestyle and neighborhood" | Commute chips such as "≤ 25 min by car to my office", several places at once, and "✓ 22 min" on cards; "Gym within 2 mi", laundry, groceries, parks and schools by distance, and "✓ Gym 0.8 mi" on cards; "within X mi of an address" (from 13); honest "unknown" when a time cannot be computed | The user's order on 2026-12-27: straight after 2. The first differentiator from the vision, with its providers already tested (`docs/spikes/places-in-your-life.md`) | OpenRouteService for travel times, one request per new address; Geoapify for address lookup and places; each request with the user's permission |
+| 16 | A map of the results in the chat (FOLLOWUPS row 35), promoted by the user on 2026-12-27 | End-state 3 ("a short version of the card appears in the chat itself") and 5 | One map right above ChatGPT's message while the Results Panel holds the side panel, with price pins for the grid's first 10 Homes, crowded pins grouped as "6 homes", and no map when there are no Homes; a Refinement in the panel updates it | The user's order on 2026-12-27: after the "within X mi" feature, which is now 6. The spike proved the map and the panel show together | Geoapify static maps on the free plan, one picture per new set of Homes, cached |
+| 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order on 2026-12-27: after 5, 2 and 6. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
+| 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood (which needs geocoding, since RentCast Listings carry none), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10. "Within X mi of an address" moved to 6 | The user's order on 2026-12-27: after 12. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
+| 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order on 2026-12-27: after 13 | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
 | 8 | Home details and money filters | Filters "Home details", "Money" | Lot size, year built, HOA, pool, garage and similar from property records; estimated monthly cost (computed in code), price per sq ft, tax, rent estimate | Widens the criteria people can type, each one honest about gaps | RentCast property records and estimates |
 | 9 | Sold, off-market and investor | Filters "Core status", "Off-market and investor" | Recently sold and off-market homes in the same search; last sale, years owned, estimated equity, owner-occupied or absentee | Completes "every home, not only listings" for investors | RentCast property records |
 | 10 | Location risk and property view | Filters "Location risk"; End-state 7 | Flood zone (FEMA) and other risk chips; a property view with history, estimates, monthly cost, commute and nearby places | Deepest data, least needed for the core demo | FEMA flood data, others to be chosen |
@@ -49,8 +50,7 @@ These are listed here so they are not forgotten; each is settled in that feature
 
 | Feature | Decision |
 |---|---|
-| 6 | Routing provider (OpenRouteService, Mapbox or another free tier); whether transit commute is in scope, since most free routing APIs only do car, walk and bike |
-| 7 | OpenStreetMap place search (free, no key) or a paid places API |
+| 6 | How the arguments and Chips name several places at once; the default distance for "near a gym"; whether laundry and parks are fetched ahead too, and how often every place list is refreshed; where travel times and addresses may be kept; whether transit is in scope, since OpenRouteService has none. The provider is settled: OpenRouteService |
 | 10 | School ratings source, since free ratings data is scarce |
 
 ## Brief for feature 2, open one Home (next)
@@ -75,11 +75,57 @@ Read this at `/start-feature open one home`, together with `docs/VISION.md`, `do
 - **Done when.** `npm run check` is green, the spike's answers are recorded, and the user has opened one real Home from
   a card in ChatGPT.
 
-## Brief for feature 12, a smarter order for Similar Homes (after 2)
+## Brief for feature 6, places in your life (after 2)
+
+Read this at `/start-feature places in your life`, together with `docs/VISION.md`, `docs/spikes/places-in-your-life.md`
+and `CLAUDE.md`.
+
+- **Goal.** A person filters Homes by the places in their life: minutes to one or more addresses they name, and miles
+  to the closest gym, grocery, laundry, park or school, each shown as a **Chip** and a **Match Reason**, and each a
+  **Must-have** or a **Nice-to-have**.
+- **Already known (the spike's live test, 2026-12-27).** OpenRouteService timed 500 Homes to 7 places in one request
+  in half a second, of 500 requests a day. Geoapify found an address with full confidence, and 129 gyms across Austin in
+  5.4 seconds, too slow to fetch during a search. `rangeCriterion` already handles any number, so minutes and miles fit.
+- **Decided by the user on 2026-12-27.** Each covered city's grocery stores, gyms and schools are fetched in the
+  background when the server starts, and cached, so no search waits for them.
+- **Largest change.** Chips, **Changes** and chip removal pair by field name, one per kind; several places each need
+  their own identity.
+- **Follow-ups this feature absorbs.** Row 34, and the "within X mi of an address" part of row 26. Row 18 (phrases such
+  as "kid-friendly") was meant for roadmap #7; the interview decides whether it comes along.
+- **To settle in the design interview.** The decisions listed for 6 above, and the order of the slices; the spike
+  suggests nearby places, then one address, then several.
+- **External APIs.** OpenRouteService and Geoapify, each request with the user's permission. An address stays out of
+  logs and files, and OpenRouteService gets coordinates only.
+- **Done when.** `npm run check` is green, and the user has filtered real Homes in ChatGPT by minutes to an address and
+  by distance to a gym in one search.
+
+## Brief for feature 16, a map of the results in the chat (after 6)
+
+Read this at `/start-feature map in chat`, together with `docs/VISION.md`, FOLLOWUPS row 35, ADR 0004 and `CLAUDE.md`.
+
+- **Goal.** The chat shows where the grid's first 10 Homes are, on one map right above ChatGPT's message, while the
+  **Results Panel** stays in the side panel. With 1 to 9 Homes the map shows that many; with none there is no map.
+- **Decided by the user on 2026-12-27.** A second tool that ChatGPT calls after `search_homes` shows the map in its own
+  widget. Pins show prices, and pins too close to read share one, such as "6 homes", which lists its Homes when
+  clicked. It must be free and load fast. The user approved the look of the Geoapify picture and the grouped pins.
+- **Proved by the spike.** `SPIKE-map-beside-panel.md` and `spike-map-beside-panel/`, in the folder above this repo:
+  map and panel together in 6 of 6 searches with Homes, no map in the one search without, and a **Refinement** in the
+  panel reaching the map through `BroadcastChannel`. The map came 3 to 4 s after the grid.
+- **To build on.** One Geoapify static map fitted to the Homes, with the pins drawn by the widget. A new picture took
+  5 s, so fetch it during `search_homes` and show the pins first. After a reload the map asks the server for the
+  current Homes.
+- **Follow-ups this feature absorbs.** Row 35.
+- **To settle in the design interview.** Whether "Show more" adds pins (proposed: no); dark mode; how **Similar
+  Homes**' pins differ; and the "Opened…" line ChatGPT leaves when a Refinement ends with no Homes.
+- **External APIs.** Geoapify, each request with the user's permission.
+- **Done when.** `npm run check` is green, and the user has seen the map and the panel agree in ChatGPT, after a search
+  and after a Refinement.
+
+## Brief for feature 12, a smarter order for Similar Homes (after 16)
 
 On 2026-12-26 the user promoted five follow-ups to come next, in this order: rows 29, 30, 26, 27 and 28, as features
-11 to 15. Feature 11 shipped on 2026-12-27. The same day the user moved 5 (side panel) and then 2 ahead of 12, and 5
-absorbed 15. Read this at
+11 to 15. Feature 11 shipped on 2026-12-27. The same day the user moved 5 (side panel), 2 and then 6 ahead of 12, and
+5 absorbed 15. Read this at
 `/start-feature similar order`, together with `docs/VISION.md` and `CLAUDE.md`.
 
 - **Goal.** As the person scrolls past the Matches, the **Similar Homes** get steadily further from the search on each

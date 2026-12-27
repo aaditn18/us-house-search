@@ -279,6 +279,21 @@ describe("external API requests", () => {
     assert.match(checkBash(rentcast, lookup, "feat/69").deny ?? "", /allow serpapi once/);
   });
 
+  it("cover OpenRouteService, by its own name only and at its current address", () => {
+    const allowed = applyPrompt(BUILDING, "allow openrouteservice 2").state;
+    assert.deepEqual(allowed.apiAllowances, { openrouteservice: 2 });
+    assert.deepEqual(applyPrompt(BUILDING, "Allow Open Route Service API once").state.apiAllowances, {
+      openrouteservice: 1,
+    });
+    const matrix = "curl -s -X POST 'https://api.heigit.org/openrouteservice/v2/matrix/driving-car' -d @body.json";
+    assert.deepEqual(checkBash(allowed, matrix, "feat/69"), { spend: { provider: "openrouteservice", count: 1 } });
+    const geoapify = applyPrompt(BUILDING, "allow geoapify 2").state;
+    assert.match(checkBash(geoapify, matrix, "feat/69").deny ?? "", /allow openrouteservice once/);
+    // The address it retired in 2026 is no provider's.
+    const retired = "curl -s 'https://api.openrouteservice.org/v2/matrix/driving-car'";
+    assert.match(checkBash(allowed, retired, "feat/69").deny ?? "", /no provider covers/);
+  });
+
   it("are charged to the host a request really goes to, never to a name elsewhere in the command", () => {
     const rentcast = applyPrompt(BUILDING, "allow rentcast 5").state;
     for (const cmd of [
@@ -392,7 +407,7 @@ describe("external API requests", () => {
 
   it("are part of the context every session starts with", () => {
     assert.match(sessionContext(initialState()), /allow <provider> once/);
-    assert.match(sessionContext(initialState()), /rentcast, geoapify, reporails, serpapi/);
+    assert.match(sessionContext(initialState()), /rentcast, geoapify, reporails, serpapi, openrouteservice/);
     assert.match(sessionContext(initialState()), /\.cache\/api/);
   });
 });
