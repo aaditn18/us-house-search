@@ -54,6 +54,38 @@ export type Home = {
   similar: boolean;
 };
 
+/** One event in a Listing's history on RentCast, such as a sale listing and when it came off the market. */
+export type ListingEvent = {
+  /** The day it was listed, such as "2025-08-31". */
+  date: string;
+  /** RentCast's name for it, such as "Sale Listing" or "Rental Listing". */
+  event: string;
+  price: Dollars | null;
+  removedDate: IsoDateTime | null;
+};
+
+/**
+ * The RentCast facts of one Home that its card doesn't carry, which the Quick Look's fact grid shows. A null fact is
+ * unknown, never guessed.
+ */
+export type HomeFacts = {
+  yearBuilt: number | null;
+  lotSize: SquareFeet | null;
+  /** The HOA's fee per month. */
+  hoaFee: Dollars | null;
+  /** The price over the square feet, to the cent: a sale's in total, a rent's per month. */
+  pricePerSquareFoot: Dollars | null;
+  daysOnMarket: number | null;
+  mlsName: string | null;
+  mlsNumber: string | null;
+  county: string | null;
+  /** Newest first; null when RentCast has none. */
+  history: ListingEvent[] | null;
+};
+
+/** What open_home answers for one Home: its facts, and its map at the Quick Look's size, or null when maps are off. */
+export type OpenHome = { facts: HomeFacts; mapUrl: string | null };
+
 /**
  * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without
  * the data to re-list or map the Homes the cards already show.

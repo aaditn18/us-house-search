@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
+import { type CachedListings, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
@@ -20,6 +21,7 @@ async function connect(
     maps?: Maps | null;
     readWidgetHtml?: () => Promise<string>;
     memory?: ChatMemory;
+    cached?: () => Promise<CachedListings>;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
@@ -29,6 +31,7 @@ async function connect(
     log: (entry) => logged.push(entry),
     maps: inputs.maps ?? null,
     memory: inputs.memory ?? createChatMemory(),
+    cached: inputs.cached ?? (async () => ({ homes: [], facts: new Map() })),
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -1184,10 +1187,10 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   const { tools } = await client.listTools();
 
   // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search"]);
+  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search", "open_home"]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"]]);
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -2661,4 +2664,141 @@ test("a panel edit becomes the chat's last search, so the next chat refinement's
 
   expect(change(edited)).toEqual({ added: [], removed: ["3+ bd"], changed: [] });
   expect(change(cheaper)).toEqual({ added: [], removed: [], changed: [{ from: "Under $600k", to: "Under $540k" }] });
+});
+
+// Austin's real records, cached through the fake RentCast as a search would cache them, and open_home's lookup over
+// that cache; the fake records every request, so a test can show open_home sends none.
+async function cachedRealAustin(sale: unknown[] = realAustin.forSale) {
+  const cacheDir = await emptyCacheDir();
+  const rentCast = fakeRentCast({ sale: { body: sale }, rental: { body: realAustin.forRent } });
+  const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
+  await provider.snapshot("Austin, TX", "sale");
+  await provider.snapshot("Austin, TX", "rental");
+  return { provider, rentCast, cached: cachedListings({ cacheDir }) };
+}
+
+const openHome = (client: Client, id: string, meta?: Record<string, unknown>) =>
+  client.callTool({ name: "open_home", arguments: { id }, ...(meta ? { _meta: meta } : {}) });
+
+test("open_home answers a cached Home's RentCast facts, newest listing event first, without a RentCast request", async () => {
+  const { provider, rentCast, cached } = await cachedRealAustin();
+  const client = await connect({ provider, cached });
+  const before = rentCast.requests.length;
+
+  const result = await openHome(client, "11716-Norwegian-Wood-Dr,-Austin,-TX-78758");
+
+  expect(result.isError ?? false).toBe(false);
+  expect(result.structuredContent).toEqual({
+    facts: {
+      yearBuilt: 1983,
+      lotSize: 5619,
+      hoaFee: 350,
+      // $250,000 over 1,160 sq ft.
+      pricePerSquareFoot: 215.52,
+      daysOnMarket: 481,
+      mlsName: "UnlockMLS",
+      mlsNumber: "8822045",
+      county: "Travis",
+      history: [{ date: "2025-08-31", event: "Sale Listing", price: 250000, removedDate: null }],
+    },
+    mapUrl: null,
+  });
+  expect(rentCast.requests.length).toBe(before);
+});
+
+test("open_home answers each fact RentCast lacks as null, which the Quick Look shows as unknown", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const client = await connect({ provider, cached });
+
+  const result = await openHome(client, "10204-Epsilon-Way,-Austin,-TX-78730");
+
+  expect((result.structuredContent as { facts: unknown }).facts).toEqual({
+    yearBuilt: null,
+    lotSize: null,
+    hoaFee: null,
+    // $2,999,990 over 5,266 sq ft.
+    pricePerSquareFoot: 569.69,
+    daysOnMarket: 2,
+    mlsName: null,
+    mlsNumber: null,
+    county: "Travis",
+    history: [
+      { date: "2026-12-24", event: "Sale Listing", price: 2999990, removedDate: null },
+      { date: "2026-12-17", event: "Sale Listing", price: 3657617, removedDate: "2026-12-24T00:00:00.000Z" },
+    ],
+  });
+});
+
+test("a fact RentCast garbles is unknown, and never keeps its Home from showing or opening", async () => {
+  const [first, ...rest] = realAustin.forSale as Record<string, unknown>[];
+  const garbled = { ...first, yearBuilt: "old", hoa: { fee: "ask" }, county: 7, mlsNumber: 42, history: "none" };
+  const { provider, cached } = await cachedRealAustin([garbled, ...rest]);
+  const client = await connect({ provider, cached });
+  const id = String(first?.id);
+
+  const searched = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes for sale in Austin", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+  const opened = await openHome(client, id);
+
+  expect((searched._meta as { homes: { id: string }[] }).homes.map((home) => home.id)).toContain(id);
+  expect((opened.structuredContent as { facts: unknown }).facts).toMatchObject({
+    yearBuilt: null,
+    hoaFee: null,
+    county: null,
+    mlsNumber: null,
+    history: null,
+  });
+});
+
+test("open_home answers a Home in no cached Snapshot with an error, and sends no RentCast request", async () => {
+  const { provider, rentCast, cached } = await cachedRealAustin();
+  const client = await connect({ provider, cached });
+  const before = rentCast.requests.length;
+
+  const result = await openHome(client, "1-Nowhere-St,-Austin,-TX-78701");
+
+  expect(result.isError).toBe(true);
+  expect((result.content as { text: string }[])[0]?.text).toBe(
+    "No cached Home has this id: open only a Home from a search result.",
+  );
+  expect(rentCast.requests.length).toBe(before);
+});
+
+test("open_home logs its outcome and duration, never the Home's id, its address, the chat's ids or the search", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, logged });
+  const meta = chat("user-7f3a", "chat-91c2");
+
+  await openHome(client, "11716-Norwegian-Wood-Dr,-Austin,-TX-78758", meta);
+  await openHome(client, "1-Nowhere-St,-Austin,-TX-78701", meta);
+
+  expect(logged).toEqual([
+    { event: "open_home", outcome: "details", durationMs: expect.any(Number) },
+    { event: "open_home", outcome: "unknownHome", durationMs: expect.any(Number) },
+  ]);
+  expect(JSON.stringify(logged)).not.toMatch(/Norwegian|Nowhere|11716|user-7f3a|chat-91c2|Austin/);
+});
+
+test("with maps on, open_home answers the Quick Look's own map, larger than the card's", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const maps = createMaps({
+    publicUrl: "https://homes.example.dev",
+    geoapifyKey: "map-secret-key",
+    cacheDir: await emptyCacheDir(),
+    homes: async () => (await cached()).homes,
+    log: () => {},
+  });
+  const client = await connect({ provider, cached, maps });
+
+  const result = await openHome(client, "11716-Norwegian-Wood-Dr,-Austin,-TX-78758");
+
+  const mapUrl = new URL((result.structuredContent as { mapUrl: string }).mapUrl);
+  expect(`${mapUrl.origin}${mapUrl.pathname}`).toBe(
+    `https://homes.example.dev/map/${encodeURIComponent("11716-Norwegian-Wood-Dr,-Austin,-TX-78758")}`,
+  );
+  expect(mapUrl.searchParams.get("size")).toBe("quickLook");
+  expect(mapUrl.searchParams.get("v")).toMatch(/^[0-9a-f]{12}$/);
 });

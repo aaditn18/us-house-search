@@ -12,14 +12,17 @@ export type MapLog = {
   durationMs: number;
 };
 
+/** Which picture a map is drawn for: a Home Card's tile, or the Quick Look's larger picture (spike #69). */
+export type MapSize = "card" | "quickLook";
+
 /** Map images for Home Cards, fetched from Geoapify through our server so the key never reaches the widget. */
 export type Maps = {
   /** The origin map images are served from, the only one the widget's CSP allows. */
   origin: string;
   /** Where the widget loads a Home's map from; it changes whenever the Home's map image would. */
-  urlFor(home: Home): string;
-  /** Answers the map route for one Home id, and the version its URL names (urlFor), if any. */
-  serve(homeId: string, version?: string | null): Promise<Response>;
+  urlFor(home: Home, size?: MapSize): string;
+  /** Answers the map route for one Home id, the version its URL names (urlFor), if any, and its size, if not a card's. */
+  serve(homeId: string, version?: string | null, size?: string | null): Promise<Response>;
   /** Deletes each saved map whose Home is no longer in a cached Snapshot. */
   prune(): Promise<void>;
 };
@@ -43,6 +46,16 @@ const savedMap = z.object({
 });
 type SavedMap = z.infer<typeof savedMap>;
 
+// Each picture's size in CSS pixels, drawn at scale 2 for sharp screens. A card's is the most its tile shows (220 x 112
+// in the carousel, about 300 x 220 in the panel at its widest): a third of 600 x 300's pixels, so each new widget
+// downloads less (ticket #65). The Quick Look's fills its picture at the panel's widest single column, since the card's
+// map stretched there looked blurry (spike #69).
+const dimensions: Record<MapSize, { width: string; height: string }> = {
+  card: { width: "300", height: "220" },
+  quickLook: { width: "720", height: "400" },
+};
+const sizes = Object.keys(dimensions) as MapSize[];
+
 /** The maps feature, or null when either setting is missing, which leaves every card with its address tile. */
 export function createMaps({
   publicUrl,
@@ -56,13 +69,10 @@ export function createMaps({
   const dir = join(cacheDir, "geoapify");
 
   // The request without its key, which is what gets hashed, saved and logged; the key is added only when sending.
-  const mapRequest = ({ location }: Home) => {
+  const mapRequest = ({ location }: Home, size: MapSize) => {
     const params = new URLSearchParams({
       style: "osm-bright",
-      // The most a Home Card's map shows (220 x 112 in the carousel, about 300 x 220 in the panel at its widest), at scale 2
-      // for sharp screens: a third of 600 x 300's pixels, so each new widget downloads less (ticket #65).
-      width: "300",
-      height: "220",
+      ...dimensions[size],
       scaleFactor: "2",
       center: `lonlat:${location.lng},${location.lat}`,
       zoom: "15",
@@ -72,7 +82,8 @@ export function createMaps({
   };
 
   // A map's version: the start of the hash its saved file is named by, so the URL and the saved map change together.
-  const versionOf = (home: Home) => basename(cacheFile(dir, mapRequest(home)), ".json").slice(0, 12);
+  const versionOf = (home: Home, size: MapSize) =>
+    basename(cacheFile(dir, mapRequest(home, size)), ".json").slice(0, 12);
 
   // After any failed Geoapify request no more are sent until a restart, as with RentCast: a bad key or an outage
   // would otherwise cost one doomed request per card.
@@ -107,9 +118,12 @@ export function createMaps({
     origin: publicUrl,
     // The version is the start of the saved map's own hash, so a moved Home or a new map size gets a new URL and the
     // browser never shows a kept image that is stale.
-    urlFor: (home) => `${publicUrl}/map/${encodeURIComponent(home.id)}?v=${versionOf(home)}`,
+    urlFor: (home, size = "card") =>
+      `${publicUrl}/map/${encodeURIComponent(home.id)}?v=${versionOf(home, size)}${size === "card" ? "" : `&size=${size}`}`,
 
-    async serve(homeId, version = null) {
+    async serve(homeId, version = null, sizeParam = null) {
+      // Any size but the Quick Look's is a card's, so an odd value costs at most the card's map.
+      const size: MapSize = sizeParam === "quickLook" ? "quickLook" : "card";
       const started = performance.now();
       // Whether the URL names the map's current version, set once the Home is found.
       let current = false;
@@ -133,9 +147,9 @@ export function createMaps({
       try {
         const home = (await homes()).find(({ id }) => id === homeId);
         if (!home) return done("unknown", new Response("No cached Home has this id.", { status: 404 }));
-        current = version === versionOf(home);
+        current = version === versionOf(home, size);
 
-        const request = mapRequest(home);
+        const request = mapRequest(home, size);
         const file = cacheFile(dir, request);
         // A damaged saved map counts as none, so it is fetched again and replaced.
         const saved = savedMap.safeParse(await readJson(file).catch(() => null));
@@ -155,7 +169,9 @@ export function createMaps({
 
     async prune() {
       // Homes at the same spot, such as two flats in one building, share one map, kept while any of them is cached.
-      const keep = new Set((await homes()).map((home) => basename(cacheFile(dir, mapRequest(home)))));
+      const keep = new Set(
+        (await homes()).flatMap((home) => sizes.map((size) => basename(cacheFile(dir, mapRequest(home, size))))),
+      );
       const names = await readdir(dir).catch(() => [] as string[]);
       await Promise.all(
         names
