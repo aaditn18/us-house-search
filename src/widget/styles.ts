@@ -48,14 +48,15 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
    needed. */
 .chip.nice { background: transparent; border-color: light-dark(#b9c1c2, #4d5658); color: var(--text); }
 .chip.unchecked { background: transparent; border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; }
-/* A chip's ×, in its own color, with a target large enough to press; it fades while an edit runs. */
+/* A chip's ×, in its own color, with a target large enough to press; it fades while a refinement runs. */
 .chip .remove {
   margin: -4px -6px -4px 4px; padding: 0 6px; min-width: 24px; min-height: 24px; border: 0; border-radius: 999px;
   background: transparent; color: inherit; font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
 }
 .chip .remove:hover { background: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)); }
 .chip .remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chip .remove:disabled { cursor: default; opacity: 0.4; }
+.chip .remove[aria-disabled="true"] { cursor: default; opacity: 0.4; }
+.chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 .updating, .failed { margin: 0 0 12px; font-size: 14px; }
 .updating { color: var(--muted); }
 .failed { color: light-dark(#a1281f, #ff8a80); }

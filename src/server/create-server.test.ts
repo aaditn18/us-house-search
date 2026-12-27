@@ -1165,7 +1165,9 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
 
   // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
   expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search"]);
-  expect((tools[1]?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
+  const visibility = ({ _meta }: { _meta?: unknown }) =>
+    (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.

@@ -345,7 +345,7 @@ test("pressing a chip's × runs refine_search without it and shows its answer in
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-test("after a panel edit, the widget tells the model the new criteria and the change, and adds no chat message", async () => {
+test("after a panel refinement, the widget tells the model the new criteria and the change, and adds no chat message", async () => {
   const { host, contexts, messages, deliver } = fakeHost({
     refined: async () => editableResult([home("9 New St")], withoutBeds),
   });
@@ -360,7 +360,7 @@ test("after a panel edit, the widget tells the model the new criteria and the ch
   expect(messages).toEqual([]);
 });
 
-test("when the model's context can't be updated, the widget sends the edit as the person's chat message instead", async () => {
+test("when the model's context can't be updated, the widget sends the refinement as the person's chat message instead", async () => {
   const { host, contexts, messages, deliver } = fakeHost({
     refined: async () => editableResult([home("9 New St")], withoutBeds),
     contextFails: true,
@@ -394,4 +394,37 @@ test.each([
   expect(screen.getByRole("button", { name: "Remove 3+ bd" })).toBeTruthy();
   expect(refines).toHaveLength(1);
   expect([contexts, messages]).toEqual([[], []]);
+});
+
+test("keyboard focus stays on the × while a Refinement runs, then moves to the new search's chips", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, deliver } = fakeHost({
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+  const remove = screen.getByRole("button", { name: "Remove 3+ bd" });
+  remove.focus();
+
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(remove);
+  await act(async () => answer(editableResult([home("9 New St")], withoutBeds)));
+
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Criteria" }));
+});
+
+test("when a Refinement fails, keyboard focus stays on the × that started it", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+  const remove = screen.getByRole("button", { name: "Remove 3+ bd" });
+  remove.focus();
+
+  await act(async () => fireEvent.click(remove));
+
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(document.activeElement).toBe(remove);
 });

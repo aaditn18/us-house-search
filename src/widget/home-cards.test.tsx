@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test } from "vitest";
 import { type Chip, type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
-import { HomeCards, type Layout, type PanelEdit } from "./home-cards.tsx";
+import { HomeCards, type Layout, type PanelRefinement } from "./home-cards.tsx";
 
 afterEach(cleanup);
 
@@ -448,7 +448,7 @@ const removeButtons = () =>
   screen.queryAllByRole("button", { name: /^Remove / }).map((button) => button.getAttribute("aria-label"));
 
 test("in the Results Panel every chip but City and Status has a ×, a Can't check chip too", () => {
-  render(<HomeCards {...editable()} onEdit={() => {}} />);
+  render(<HomeCards {...editable()} onRefine={() => {}} />);
 
   expect(removeButtons()).toEqual(["Remove Under $600k", "Remove 3+ bd", "Remove Can't check: charming"]);
 });
@@ -462,34 +462,34 @@ test.each([
     },
   ],
   ["Can't check: charming", { criteria: panelCriteria, uncheckedRequests: [] }],
-])("pressing the × on %s edits the search without that chip", (label, search) => {
-  const edits: PanelEdit[] = [];
-  render(<HomeCards {...editable()} onEdit={(edit) => edits.push(edit)} />);
+])("pressing the × on %s refines the search without that chip", (label, search) => {
+  const refinements: PanelRefinement[] = [];
+  render(<HomeCards {...editable()} onRefine={(refinement) => refinements.push(refinement)} />);
 
   fireEvent.click(screen.getByRole("button", { name: `Remove ${label}` }));
 
-  expect(edits).toEqual([{ ...search, change: [`removed ${label}`] }]);
+  expect(refinements).toEqual([{ ...search, change: { added: [], removed: [label], changed: [] } }]);
 });
 
-test("a carousel in the chat shows its chips with no ×: only the Results Panel edits a search", () => {
-  render(<HomeCards {...editable()} layout="carousel" onEdit={() => {}} />);
+test("a carousel in the chat shows its chips with no ×: only the Results Panel refines a search", () => {
+  render(<HomeCards {...editable()} layout="carousel" onRefine={() => {}} />);
 
   expect(screen.getAllByRole("listitem", { name: /must-have|not applied/ })).toHaveLength(5);
   expect(removeButtons()).toEqual([]);
 });
 
-test("while an edit runs, the grid dims under Updating… and the chips take no second edit", () => {
-  const edits: PanelEdit[] = [];
-  render(<HomeCards {...editable()} onEdit={(edit) => edits.push(edit)} editing="updating" />);
+test("while a refinement runs, the grid dims under Updating… and the chips take no second refinement", () => {
+  const refinements: PanelRefinement[] = [];
+  render(<HomeCards {...editable()} onRefine={(refinement) => refinements.push(refinement)} refining="updating" />);
 
   expect(screen.getByRole("status").textContent).toBe("Updating…");
   expect(screen.getByRole("list", { name: "Homes" }).getAttribute("aria-busy")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
-  expect(edits).toEqual([]);
+  expect(refinements).toEqual([]);
 });
 
-test("after an edit fails, the panel keeps its chips and Homes and says to try again", () => {
-  render(<HomeCards {...editable()} onEdit={() => {}} editing="failed" />);
+test("after a refinement fails, the panel keeps its chips and Homes and says to try again", () => {
+  render(<HomeCards {...editable()} onRefine={() => {}} refining="failed" />);
 
   expect(screen.getByRole("alert").textContent).toBe("Couldn't update the search. Try again.");
   expect(removeButtons()).toEqual(["Remove Under $600k", "Remove 3+ bd", "Remove Can't check: charming"]);

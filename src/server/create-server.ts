@@ -9,10 +9,12 @@ import {
   type Change,
   type Criteria,
   changeBetween,
+  changeParts,
   chipsFor,
   orList,
   type Priority,
   type Range,
+  type RefinedSearch,
   titleFor,
 } from "../homes/criteria.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
@@ -176,6 +178,8 @@ const uncheckedInput = z
   )
   .max(5, "uncheckedRequests takes at most 5")
   .optional()
+  // Parsed once here, so no tool shows one request's chip twice.
+  .transform((requests) => [...new Set(requests ?? [])])
   .describe("What the person asked for that no criterion can express, in their words, such as 'charming'.");
 
 const kindFor: Record<Status, ListingKind> = { forSale: "sale", forRent: "rental" };
@@ -256,12 +260,7 @@ function idsSent(meta: Record<string, unknown> | undefined): SearchLog["ids"] {
 // The change from the chat's last search, for the tool text: nothing when the chat has no last search.
 function changeWords(change: Change | null): string {
   if (!change) return "";
-  const { added, removed, changed } = change;
-  const parts = [
-    ...changed.map(({ from, to }) => `${from} → ${to}`),
-    ...added.map((words) => `added ${words}`),
-    ...removed.map((words) => `removed ${words}`),
-  ];
+  const parts = changeParts(change);
   return parts.length === 0
     ? " Same criteria as the last search."
     : ` Changed since the last search: ${parts.join("; ")}.`;
@@ -472,7 +471,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
   // change from the chat's last Criteria, matching over the city's Snapshot, the result, and the model's text.
   const answer = async (
     entry: Entry,
-    { query, criteria, uncheckedRequests }: { query: string; criteria: Criteria; uncheckedRequests: string[] },
+    { query, criteria, uncheckedRequests }: RefinedSearch & { query: string },
     chat: Chat | null,
     searched: Searched,
   ) => {
@@ -612,7 +611,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       chat?.answered(searched.searchedAt);
       return logged("search_homes", ctx.mcpReq._meta, chat, async (entry) => {
         const { query } = args;
-        const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
+        const { uncheckedRequests } = args;
         // ChatGPT often leaves city out, or fills it with a state, so the request text is the fallback.
         const named = args.criteria.city || null;
         const city = (named && coveredCityIn(named)) ?? coveredCityIn(query);
@@ -688,7 +687,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
           const text = `criteria.city must be ${cityNames.join(" or ")}.`;
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
-        const uncheckedRequests = [...new Set(args.uncheckedRequests ?? [])];
+        const { uncheckedRequests } = args;
         // A panel edit has no typed words: the widget keeps the search's own in its search bar.
         const search = { query: "", criteria: toCriteria(city, args.criteria), uncheckedRequests };
         return answer(entry, search, chat, searched);

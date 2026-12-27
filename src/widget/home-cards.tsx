@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type Chip, type EditedSearch, statusLabels, withoutChip } from "../homes/criteria.ts";
+import { type Change, type Chip, type RefinedSearch, statusLabels, withoutChip } from "../homes/criteria.ts";
 import type { Home, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
 
@@ -23,8 +23,8 @@ const priorityName = {
   unchecked: "not applied",
 } satisfies Record<Chip["priority"], string>;
 
-/** A Results Panel edit: the search it makes, and what changed in the chips' words, such as "removed 3+ bd". */
-export type PanelEdit = EditedSearch & { change: string[] };
+/** A Refinement in the Results Panel: the search it makes, and its Change, such as removed "3+ bd". */
+export type PanelRefinement = RefinedSearch & { change: Change };
 
 /** Where the Home Cards show: the Results Panel's grid in ChatGPT's side panel, or a carousel in the chat. */
 export type Layout = "panel" | "carousel";
@@ -57,16 +57,19 @@ export function HomeCards({
   result,
   homes,
   layout,
-  onEdit,
-  editing = null,
+  onRefine,
+  refining = null,
+  focusChips = false,
 }: {
   result: SearchResult;
   homes: Home[];
   layout: Layout;
-  /** Runs an edit of the Results Panel's search; without it, or in the carousel, the chips only show the search. */
-  onEdit?: (edit: PanelEdit) => void;
-  /** Where the last edit stands: running, failed with the previous search still shown, or neither. */
-  editing?: "updating" | "failed" | null;
+  /** Runs a refinement of the Results Panel's search; without it, or in the carousel, the chips only show the search. */
+  onRefine?: (refinement: PanelRefinement) => void;
+  /** Where the last refinement stands: running, failed with the previous search still shown, or neither. */
+  refining?: "updating" | "failed" | null;
+  /** Whether the chips take keyboard focus as they show: after a Refinement, whose × went with the old search. */
+  focusChips?: boolean;
 }) {
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
@@ -77,12 +80,19 @@ export function HomeCards({
   useEffect(() => {
     if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
   }, [shown]);
-  // Only the Results Panel edits its search: an earlier search's carousel in the chat stays as it was.
+  const chipsRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (focusChips) chipsRef.current?.focus();
+  }, [focusChips]);
+  // Only the Results Panel refines its search: an earlier search's carousel in the chat stays as it was.
   const { criteria } = result;
   const removal = (label: string) =>
-    layout === "panel" && onEdit && criteria ? withoutChip(criteria, result.uncheckedRequests, label) : null;
+    layout === "panel" && onRefine && criteria
+      ? withoutChip({ criteria, uncheckedRequests: result.uncheckedRequests }, label)
+      : null;
   const chips = result.chips.length > 0 && (
-    <ul className="chips" aria-label="Criteria">
+    // Focusable only from code, after a Refinement: it stays out of the Tab order.
+    <ul ref={chipsRef} className="chips" aria-label="Criteria" tabIndex={-1}>
       {result.chips.map(({ label, priority }) => {
         const without = removal(label);
         return (
@@ -93,9 +103,13 @@ export function HomeCards({
                 type="button"
                 className="remove"
                 aria-label={`Remove ${label}`}
-                // One edit at a time, so a slow answer never lands over a newer one.
-                disabled={editing === "updating"}
-                onClick={() => onEdit?.({ ...without, change: [`removed ${label}`] })}
+                // One Refinement at a time, so a slow answer never lands over a newer one. Not disabled, which would drop
+                // keyboard focus from the × while it runs.
+                aria-disabled={refining === "updating"}
+                onClick={() => {
+                  if (refining !== "updating")
+                    onRefine?.({ ...without, change: { added: [], removed: [label], changed: [] } });
+                }}
               >
                 ×
               </button>
@@ -108,9 +122,9 @@ export function HomeCards({
   const grid = homes.length > 0 && (
     <ul
       ref={gridRef}
-      className={layout === "panel" ? `grid${editing === "updating" ? " dimmed" : ""}` : "carousel"}
+      className={layout === "panel" ? `grid${refining === "updating" ? " dimmed" : ""}` : "carousel"}
       aria-label="Homes"
-      aria-busy={editing === "updating"}
+      aria-busy={refining === "updating"}
     >
       {visible.map((home) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
@@ -131,14 +145,14 @@ export function HomeCards({
       </section>
     );
   }
-  // Nothing retries by itself: the previous search stays until the person edits again.
-  const edit =
-    editing === "updating" ? (
+  // Nothing retries by itself: the previous search stays until the person refines again.
+  const progress =
+    refining === "updating" ? (
       <p className="updating" role="status">
         Updating…
       </p>
     ) : (
-      editing === "failed" && (
+      refining === "failed" && (
         <p className="failed" role="alert">
           Couldn't update the search. Try again.
         </p>
@@ -149,7 +163,7 @@ export function HomeCards({
     return (
       <ResultsPanel>
         {chips}
-        {edit}
+        {progress}
         <p className="summary">{result.summary}</p>
       </ResultsPanel>
     );
@@ -164,7 +178,7 @@ export function HomeCards({
         <p className="count">{countOf(result)}</p>
       </header>
       {chips}
-      {edit}
+      {progress}
       {grid}
       {visible.length < homes.length ? (
         <button type="button" className="more" onClick={() => setShown(shown + PAGE)}>
