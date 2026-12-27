@@ -2895,7 +2895,7 @@ test("zillow_listing answers a cached Home's listing photos, looked up once by i
       event: "zillow_listing",
       outcome: "photosFetched",
       photos: 35,
-      fromZillow: true,
+      description: true,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
@@ -2903,7 +2903,7 @@ test("zillow_listing answers a cached Home's listing photos, looked up once by i
       event: "zillow_listing",
       outcome: "photosFromCache",
       photos: 35,
-      fromZillow: true,
+      description: true,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
@@ -2911,32 +2911,22 @@ test("zillow_listing answers a cached Home's listing photos, looked up once by i
   expect(JSON.stringify(logged)).not.toMatch(/Norwegian|11716|zillowstatic|user-7f3a|chat-91c2|Austin/);
 });
 
-test("zillow_listing answers the From Zillow facts RentCast lacks, from the same one lookup", async () => {
+test("zillow_listing answers the Home's description from Zillow, from the same one lookup", async () => {
   const { provider, cached } = await cachedRealAustin();
   const { photos, serpApi } = await photosFor();
   const client = await connect({ provider, cached, photos });
 
   const result = await zillowListing(client, norwegianWood);
 
-  // Its HOA fee is RentCast's too, so it shows only in the fact grid; Zillow has no tax history for it, and its price
-  // history stays out, since RentCast covers the listing history and status.
-  expect((result.structuredContent as { fromZillow: unknown }).fromZillow).toEqual({
-    description: expect.stringMatching(
-      /^Charming townhome, effortless living\. {2}Nestled in the desirable Gracywoods/,
-    ),
-    hoaFee: null,
-    schools: [
-      { name: "River Oaks Elementary School", rating: 5, distanceMiles: 1.3 },
-      { name: "Westview Middle School", rating: 3, distanceMiles: 1.7 },
-      { name: "John B Connally High School", rating: 2, distanceMiles: 2.2 },
-    ],
-    taxHistory: [],
-  });
+  // Only the photos and the description: RentCast covers the rest (spec #68, Plan Changes).
+  const answer = result.structuredContent as { photos: string[]; description: string };
+  expect(Object.keys(answer)).toEqual(["photos", "description"]);
+  expect(answer.description).toMatch(/^Charming townhome, effortless living\. {2}Nestled in the desirable Gracywoods/);
   expect(serpApi.requests).toHaveLength(1);
 });
 
 // An answer with a property and none of its photos, as SerpApi shapes one, with the lists the spike saw left empty.
-const noImages = { property_results: { images: [] }, schools: [], tax_history: [], price_history: [] };
+const noImages = { property_results: { images: [] } };
 
 test.each([
   [
@@ -2955,14 +2945,14 @@ test.each([
   const result = await zillowListing(client, norwegianWood);
 
   expect(result.isError ?? false).toBe(false);
-  expect(result.structuredContent).toEqual({ photos: [], fromZillow: null });
+  expect(result.structuredContent).toEqual({ photos: [], description: null });
   expect(logged).toEqual([
     {
       event: "zillow_listing",
       outcome: "noPhotos",
       noPhotos: why,
       photos: 0,
-      fromZillow: false,
+      description: false,
       requestsUsed: 1,
       durationMs: expect.any(Number),
     },
@@ -2976,13 +2966,13 @@ test("with photos off, zillow_listing answers no photos and logs that they are o
 
   const result = await zillowListing(client, norwegianWood);
 
-  expect(result.structuredContent).toEqual({ photos: [], fromZillow: null });
+  expect(result.structuredContent).toEqual({ photos: [], description: null });
   expect(logged).toEqual([
     {
       event: "zillow_listing",
       outcome: "off",
       photos: 0,
-      fromZillow: false,
+      description: false,
       requestsUsed: null,
       durationMs: expect.any(Number),
     },

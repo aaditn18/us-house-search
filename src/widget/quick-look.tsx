@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { capitalized, typeNames } from "../homes/criteria.ts";
 import type { Home, HomeFacts, ListingEvent, OpenHome, ZillowListing } from "../homes/home.ts";
-import type { FromZillow } from "../photos/from-zillow.ts";
 import {
   count,
   dollars,
@@ -56,7 +55,7 @@ export function QuickLook({
   onBack: () => void;
   /** open_home's answer for one Home, or null when it failed. */
   load: (home: Home) => Promise<OpenHome | null>;
-  /** Each opened Home's photos and From Zillow facts, by its id, once zillow_listing has answered. */
+  /** Each opened Home's photos and Zillow description, by its id, once zillow_listing has answered. */
   listings: Record<string, ZillowListing>;
   /** Asks zillow_listing about one Home; the widget asks each Home at most once. */
   loadListing: (home: Home) => void;
@@ -87,7 +86,7 @@ export function QuickLook({
     const asking = setTimeout(() => loadListing(home), PHOTO_DWELL_MS);
     return () => clearTimeout(asking);
   }, [home, listing, loadListing]);
-  const fromZillow = listing?.fromZillow ?? null;
+  const description = listing?.description ?? null;
 
   // Focus lands on the heading when a Home opens from a card, never when an arrow steps, which keeps its own focus.
   // The heading is keyed by its Home, so this runs as each new one mounts.
@@ -185,12 +184,19 @@ export function QuickLook({
         ) : answer === "failed" ? (
           <p className="loading">Couldn't load this home's facts.</p>
         ) : (
-          <Facts home={home} facts={answer.facts} hoaFromZillow={fromZillow?.hoaFee != null} />
+          <Facts home={home} facts={answer.facts} />
+        )}
+        {/* Zillow's description of the Home, the one thing taken from Zillow (spec #68, Plan Changes), at the bottom,
+            just above the button that opens the Home on Zillow. */}
+        {description && (
+          <section className="from-zillow" aria-labelledby="from-zillow">
+            <h4 id="from-zillow">From Zillow</h4>
+            <p className="description">{description}</p>
+          </section>
         )}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
-        {fromZillow && <FromZillowSection facts={fromZillow} />}
         <p className="source">
-          {fromZillow ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}
+          {description ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}
         </p>
       </article>
     </div>
@@ -298,7 +304,7 @@ function listedWords({ listedDate }: Home): string {
 const unknown = "unknown";
 
 // The fact grid and the listing history, each gap shown as unknown (VISION.md, Principles: "Honest about gaps").
-function Facts({ home, facts: known, hoaFromZillow }: { home: Home; facts: HomeFacts; hoaFromZillow: boolean }) {
+function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
   const perMonth = home.price.per === "month";
   const perFoot = known.pricePerSquareFoot;
   const mls = [known.mlsName, known.mlsNumber && `#${known.mlsNumber}`].filter(Boolean).join(" ");
@@ -309,10 +315,7 @@ function Facts({ home, facts: known, hoaFromZillow }: { home: Home; facts: HomeF
     ["Property type", type ? capitalized(type) : unknown],
     ["Year built", known.yearBuilt === null ? unknown : String(known.yearBuilt)],
     ["Lot size", known.lotSize === null ? unknown : `${count.format(known.lotSize)} sq ft`],
-    // An HOA fee only Zillow has shows From Zillow, so the grid doesn't call it unknown beside it.
-    ...(hoaFromZillow
-      ? []
-      : [["HOA fee", known.hoaFee === null ? unknown : `${dollars.format(known.hoaFee)}/mo`] as [string, string]]),
+    ["HOA fee", known.hoaFee === null ? unknown : `${dollars.format(known.hoaFee)}/mo`],
     // A rent per square foot is a few dollars a month, so it keeps its cents.
     [
       "Price per sq ft",
@@ -360,66 +363,4 @@ function historyPrice({ event, price, removedDate }: ListingEvent): string {
   const amount =
     price === null ? "price unknown" : `${dollars.format(price)}${event === "Rental Listing" ? "/mo" : ""}`;
   return removedDate === null ? amount : `${amount} · off market ${day.format(Date.parse(removedDate))}`;
-}
-
-/**
- * What Zillow adds to RentCast's facts, through SerpApi (ADR 0006): only what RentCast lacks, as the server's one rule
- * works it out, so nothing here repeats the fact grid. No listing history or status, which RentCast covers. It shows
- * only when it holds something.
- */
-function FromZillowSection({ facts: zillow }: { facts: FromZillow }) {
-  return (
-    <section className="from-zillow" aria-labelledby="from-zillow">
-      <h4 id="from-zillow">From Zillow</h4>
-      {zillow.description && <p className="description">{zillow.description}</p>}
-      {zillow.hoaFee !== null && (
-        <dl className="fact-grid">
-          <div>
-            <dt>HOA fee</dt>
-            <dd>{`${dollars.format(zillow.hoaFee)}/mo`}</dd>
-          </div>
-        </dl>
-      )}
-      <Rows
-        name="Schools"
-        rows={zillow.schools.map(({ name, rating, distanceMiles }) => [
-          name,
-          [rating === null ? "rating unknown" : `${rating}/10`, distanceMiles !== null && `${distanceMiles} mi`]
-            .filter(Boolean)
-            .join(" · "),
-        ])}
-      />
-      <Rows
-        name="Tax history"
-        rows={zillow.taxHistory.map(({ year, taxPaid, value }) => [
-          String(year),
-          `${taxPaid === null ? "tax unknown" : `${dollars.format(taxPaid)} tax`} · ${
-            value === null ? "value unknown" : `${dollars.format(value)} assessed`
-          }`,
-        ])}
-      />
-    </section>
-  );
-}
-
-// One titled list of the From Zillow section, left out when it is empty.
-function Rows({ name, rows }: { name: string; rows: string[][] }) {
-  if (rows.length === 0) return null;
-  const id = `zillow-${name.toLowerCase().replace(/ /g, "-")}`;
-  return (
-    <>
-      <h5 id={id}>{name}</h5>
-      <ul className="zillow-rows" aria-labelledby={id}>
-        {rows.map((cells) => (
-          <li key={cells.join(" ")}>
-            {cells.map((cell, index) => (
-              // The cells of one row never reorder, so their place is their identity.
-              // biome-ignore lint/suspicious/noArrayIndexKey: fixed columns
-              <span key={index}>{cell}</span>
-            ))}
-          </li>
-        ))}
-      </ul>
-    </>
-  );
 }

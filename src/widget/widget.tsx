@@ -249,15 +249,15 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
     },
     [host],
   );
-  // zillow_listing's photos and From Zillow facts for one Home, asked once: a failed call means neither, since the map
-  // and RentCast's facts stand in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait
+  // zillow_listing's photos and description for one Home, asked once: a failed call means neither, since the map
+  // stand in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait
   // for a Home to stay open holds.
   const loadListing = useCallback(
     (home: Home) => {
       if (listingsAsked.current.has(home.id)) return;
       listingsAsked.current.add(home.id);
       const found = (listing: ZillowListing) => setListings((known) => ({ ...known, [home.id]: listing }));
-      const nothing: ZillowListing = { photos: [], fromZillow: null };
+      const nothing: ZillowListing = { photos: [], description: null };
       host
         .callServerTool("zillow_listing", { id: home.id })
         // Our own server built the answer from parsed values, so it needs no second parse here.

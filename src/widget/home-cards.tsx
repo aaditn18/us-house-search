@@ -79,7 +79,7 @@ export function HomeCards({
   onOpenLink: (url: string) => Promise<void>;
   /** open_home's answer for one Home; without it, or in the carousel, a card opens no Quick Look (ADR 0004). */
   loadHome?: (home: Home) => Promise<OpenHome | null>;
-  /** Each opened Home's photos and From Zillow facts, by its id, once zillow_listing has answered. */
+  /** Each opened Home's photos and Zillow description, by its id, once zillow_listing has answered. */
   listings?: Record<string, ZillowListing>;
   /** Asks zillow_listing about one Home, at most once per Home. */
   loadListing?: (home: Home) => void;

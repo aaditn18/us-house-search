@@ -38,7 +38,6 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
-import { fromZillow } from "../photos/from-zillow.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
@@ -170,8 +169,8 @@ export type ZillowListingLog = {
   noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
   /** How many listing photos the answer holds. */
   photos: number;
-  /** Whether the answer holds From Zillow facts, which the Quick Look then shows. */
-  fromZillow: boolean;
+  /** Whether the answer holds Zillow's description, which the Quick Look then shows. */
+  description: boolean;
   /** SerpApi requests the app sent in the cap's 31-day window, or null when photos are off. */
   requestsUsed: number | null;
   durationMs: number;
@@ -627,7 +626,7 @@ export async function createServer({
     },
   );
 
-  // One cached Home's listing photos and From Zillow facts, from one SerpApi lookup (ADR 0006): a call of its own so
+  // One cached Home's listing photos and Zillow description, from one SerpApi lookup (ADR 0006): a call of its own so
   // open_home's facts never wait for SerpApi. The widget asks only once a Home has stayed open, so stepping past one
   // spends no request (spec #68, Plan Changes).
   registerAppTool(
@@ -636,7 +635,7 @@ export async function createServer({
     {
       title: "One home's Zillow listing",
       description:
-        "Only for the US House Search widget: one cached Home's listing photos and From Zillow facts for the Quick Look.",
+        "Only for the US House Search widget: one cached Home's listing photos and Zillow description for the Quick Look.",
       // It reaches SerpApi only when listing photos are on.
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: photos !== null },
       _meta: { ui: { visibility: ["app"] } },
@@ -648,7 +647,7 @@ export async function createServer({
         event: "zillow_listing",
         outcome: "failed",
         photos: 0,
-        fromZillow: false,
+        description: false,
         requestsUsed: null,
       };
       try {
@@ -662,12 +661,8 @@ export async function createServer({
         const listing = looked && "photos" in looked ? looked : null;
         const shown = listing?.photos ?? [];
         Object.assign(entry, photoOutcome(looked), { photos: shown.length });
-        // RentCast first, Zillow only for what RentCast lacks, so no fact shows twice in the Quick Look.
-        const answer: ZillowListing = {
-          photos: shown,
-          fromZillow: listing ? fromZillow(found.facts, listing.facts) : null,
-        };
-        entry.fromZillow = answer.fromZillow !== null;
+        const answer: ZillowListing = { photos: shown, description: listing?.description ?? null };
+        entry.description = answer.description !== null;
         return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
       } finally {
         if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);

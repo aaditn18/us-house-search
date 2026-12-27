@@ -1,4 +1,3 @@
-import type { FromZillow } from "../photos/from-zillow.ts";
 import type { CheaperMax } from "./cheaper-max.ts";
 import type { Change, Chip, Criteria } from "./criteria.ts";
 import type { Headline } from "./headline.ts";
@@ -90,9 +89,9 @@ export type OpenHome = { facts: HomeFacts; mapUrl: string | null };
 
 /**
  * What zillow_listing answers for one Home, from one SerpApi lookup (ADR 0006): its listing photos on Zillow's image
- * servers, and the facts Zillow adds to RentCast's; empty and null when photos are off or Zillow found nothing.
+ * servers, and Zillow's description of it; empty and null when photos are off or Zillow found nothing.
  */
-export type ZillowListing = { photos: string[]; fromZillow: FromZillow | null };
+export type ZillowListing = { photos: string[]; description: string | null };
 
 /**
  * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without

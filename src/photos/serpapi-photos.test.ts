@@ -36,7 +36,7 @@ async function photosWith({
 // An address no recorded answer has, numbered, so each one costs its own request.
 const street = (n: number): Home["address"] => ({ line: `${n} Test St`, city: "Austin", state: "TX", zip: "78701" });
 
-test("a lookup by full address answers the listing photos and the Zillow facts, from one zillow_property request", async () => {
+test("a lookup by full address answers the listing photos and the description, from one zillow_property request", async () => {
   const { photos, serpApi } = await photosWith();
 
   const found = await photos.lookUp(testHomes.windslow);
@@ -58,32 +58,22 @@ test("a lookup by full address answers the listing photos and the Zillow facts, 
   expect(found.photos[4]).toBe(
     "https://photos.zillowstatic.com/fp/56d4dcffd4919d2db0b128f4895c6852-uncropped_scaled_within_1536_1152.jpg",
   );
-  expect(found.facts.description).toMatch(/^WINDSOR PARK \| CUL-DE-SAC LOCATION/);
-  expect(found.facts.monthlyHoaFee).toBeNull();
-  expect(found.facts.schools).toEqual([
-    { name: "Harris Elementary School", rating: 4, distanceMiles: 2.3 },
-    { name: "Webb Middle School", rating: 2, distanceMiles: 2.1 },
-    { name: "Northeast Early College High School", rating: 3, distanceMiles: 1 },
-  ]);
-  expect(found.facts.taxHistory).toHaveLength(23);
-  expect(found.facts.taxHistory.slice(0, 2)).toEqual([
-    { year: 2026, taxPaid: 4781.96, value: 319414 },
-    { year: 2025, taxPaid: 7519.26, value: 367423 },
-  ]);
-  // Zillow's price history is dropped here: RentCast covers the listing history and status (spec #68, Plan Changes).
-  expect(Object.keys(found.facts)).toEqual(["description", "monthlyHoaFee", "schools", "taxHistory"]);
+  expect(found.description).toMatch(/^WINDSOR PARK \| CUL-DE-SAC LOCATION/);
+  // Only the photos and the description are kept from Zillow's answer: RentCast covers the rest (spec #68, Plan
+  // Changes).
+  expect(Object.keys(found).sort()).toEqual(["description", "photos", "source"]);
 });
 
-test("a condo's answer has its monthly HOA fee, and a rental with no tax history has an empty one", async () => {
-  const { photos } = await photosWith();
+test("an answer with no description has none, and its photos still come", async () => {
+  const { body } = recorded.windslow as { body: Record<string, unknown> };
+  const property = body.property_results as Record<string, unknown>;
+  const undescribed = { ...body, property_results: { ...property, description: null } };
+  const { photos } = await photosWith({ serpApi: fakeSerpApi({ status: 200, body: undescribed }) });
 
-  const condo = await photos.lookUp(testHomes.westAve);
-  const rental = await photos.lookUp(testHomes.duvalApt);
+  const found = await photos.lookUp(testHomes.windslow);
 
-  expect(condo).toMatchObject({ facts: { monthlyHoaFee: 679 } });
-  expect((condo as { photos: string[] }).photos).toHaveLength(14);
-  expect(rental).toMatchObject({ facts: { taxHistory: [] } });
-  expect((rental as { photos: string[] }).photos).toHaveLength(24);
+  expect(found).toMatchObject({ description: null });
+  expect((found as { photos: string[] }).photos).toHaveLength(5);
 });
 
 test("a photo address on any host but Zillow's image servers is dropped, so the widget loads none from elsewhere", async () => {

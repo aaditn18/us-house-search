@@ -1,32 +1,20 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
-import type { Dollars, Home } from "../homes/home.ts";
+import type { Home } from "../homes/home.ts";
 
 /** Zillow's image servers, the one host every listing photo comes from (spike #69), which the widget's CSP allows. */
 export const PHOTO_ORIGIN = "https://photos.zillowstatic.com";
 
-/** A school near the Home, as Zillow lists it: its GreatSchools rating out of 10 and its distance in miles. */
-export type School = { name: string; rating: number | null; distanceMiles: number | null };
-/** One year of the Home's property tax: what was paid and the assessed value. */
-export type TaxYear = { year: number; taxPaid: Dollars | null; value: Dollars | null };
-
-/** The facts Zillow has about a Home, which the Quick Look's "From Zillow" section draws on (ADR 0006). */
-export type ZillowFacts = {
-  description: string | null;
-  monthlyHoaFee: Dollars | null;
-  schools: School[];
-  /** Newest first, as Zillow gives it; empty when Zillow has none. */
-  taxHistory: TaxYear[];
-};
-
 /**
- * What a lookup of one Home found: its listing photos (possibly none) and Zillow's facts, from the cache or a live
+ * What a lookup of one Home found: its listing photos (possibly none) and Zillow's description of it, the Quick Look's
+ * From Zillow section (ADR 0006), from the cache or a live
  * request; or why there are none: the cap is reached, a request failed (now or earlier), or Zillow doesn't know the
  * address. Never an exception, so a missing photo never breaks the Quick Look.
  */
 export type PhotoLookup =
-  { photos: string[]; facts: ZillowFacts; source: "cache" | "live" } | { noPhotos: "capped" | "failed" | "notFound" };
+  | { photos: string[]; description: string | null; source: "cache" | "live" }
+  | { noPhotos: "capped" | "failed" | "notFound" };
 
 /** Listing photos from SerpApi's Zillow lookup, fetched only when one Home opens (ADR 0006). */
 export type ListingPhotos = {
@@ -63,16 +51,12 @@ const savedAnswer = z.object({
 });
 type SavedAnswer = z.infer<typeof savedAnswer>;
 
-// Each fact is kept or dropped on its own, so one odd value never costs a Home its photos.
+// An odd description is dropped on its own, so it never costs a Home its photos.
 const orNull = <T extends z.ZodType>(schema: T) =>
   schema
     .nullish()
     .transform((value) => value ?? null)
     .catch(null);
-const amount = z
-  .number()
-  .nonnegative()
-  .transform((value) => value as Dollars);
 const listOf = <T extends z.ZodType>(item: T) =>
   z
     .array(z.unknown())
@@ -86,34 +70,13 @@ const listOf = <T extends z.ZodType>(item: T) =>
 // Only Zillow's image servers over HTTPS, so the widget is never handed a picture from anywhere else.
 const photoUrl = z.string().refine((url) => URL.canParse(url) && new URL(url).origin === PHOTO_ORIGIN);
 
-const school = z
-  .object({ name: z.string().min(1), rating: orNull(z.number()), distance: orNull(z.number().nonnegative()) })
-  .transform(({ name, rating, distance }): School => ({ name, rating, distanceMiles: distance }));
-const taxYear = z
-  .object({ year: z.number().int(), tax_paid: orNull(amount), value: orNull(amount) })
-  .transform(({ year, tax_paid, value }): TaxYear => ({ year, taxPaid: tax_paid, value }));
-
-// The fields kept from a zillow_property answer (spike #69); everything else is dropped, Zillow's price history too,
-// since RentCast covers the listing history and status (spec #68, Plan Changes). Schools and the tax history sit beside
-// property_results, not inside it.
+// The fields kept from a zillow_property answer (spike #69): the photos and the description. Everything else is
+// dropped, since RentCast covers the Home's facts, listing history and status (spec #68, Plan Changes).
 const zillowAnswer = z
-  .object({
-    property_results: z.object({
-      images: listOf(photoUrl),
-      description: orNull(z.string().min(1)),
-      monthly_hoa_fee: orNull(amount),
-    }),
-    schools: listOf(school),
-    tax_history: listOf(taxYear),
-  })
-  .transform(({ property_results, schools, tax_history }) => ({
+  .object({ property_results: z.object({ images: listOf(photoUrl), description: orNull(z.string().min(1)) }) })
+  .transform(({ property_results }) => ({
     photos: property_results.images,
-    facts: {
-      description: property_results.description,
-      monthlyHoaFee: property_results.monthly_hoa_fee,
-      schools,
-      taxHistory: tax_history,
-    } satisfies ZillowFacts,
+    description: property_results.description,
   }));
 // SerpApi's documented answer to a search with no results: a 200 with this error and no property. Any other error,
 // such as an account's, is a failure, so it stops further requests rather than being kept as "not found".

@@ -47,9 +47,9 @@ its map on its **Home Cards**.
 _Avoid_: image, picture (a Home's picture is its photo, its map or its street)
 
 **From Zillow**:
-The **Quick Look**'s section of facts Zillow has and RentCast lacks: the description, schools, tax history and an HOA
-fee RentCast doesn't have. Never a listing history or status, which RentCast covers. They come from the same lookup as
-the **Listing Photos**, and one rule puts RentCast first, so no fact shows twice.
+The **Quick Look**'s section holding only Zillow's description of the **Home**, at the bottom, just above the button
+that opens it on Zillow. It comes from the same lookup as the **Listing Photos**. Every other fact is RentCast's, so
+the two sources never overlap.
 _Avoid_: Zillow data, extra details
 
 **Results Panel**:

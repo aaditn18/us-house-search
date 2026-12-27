@@ -37,7 +37,7 @@ function fakeHost({
   panelFails = false,
   linkFails = false,
   details = async () => ({ isError: true }),
-  photosFor = async () => ({ structuredContent: { photos: [], fromZillow: null } }),
+  photosFor = async () => ({ structuredContent: { photos: [], description: null } }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -1147,7 +1147,7 @@ const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_
 const threePhotos = [photo(1), photo(2), photo(3)];
 const cardMap = "https://homes.example.dev/map/4217?v=1";
 const withPhotos = async ({ id }: Record<string, unknown>): Promise<ToolResult> => ({
-  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [], fromZillow: null },
+  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [], description: null },
 });
 // How long a Home stays open before its photos are asked for (spec #68, Plan Changes).
 const DWELL_MS = 500;
@@ -1327,49 +1327,28 @@ test("stepping to the next Home shows only its own picture, never the one before
   errors.mockRestore();
 });
 
-// The "From Zillow" facts (ticket #73): what zillow_listing adds to RentCast's, as its server test pins them down.
-const fromZillow = {
-  description: "Corner lot with a new roof.",
-  hoaFee: null,
-  schools: [
-    { name: "Harris Elementary School", rating: 4, distanceMiles: 2.3 },
-    { name: "Webb Middle School", rating: null, distanceMiles: null },
-  ],
-  taxHistory: [{ year: 2025, taxPaid: 9876, value: 512000 }],
-};
-async function zillowPanel(answer: unknown, details = answered()) {
+// The From Zillow description (ticket #73), as zillow_listing answers it.
+const description = "Corner lot with a new roof.";
+async function zillowPanel(answer: string | null) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  await openedPanel({ details, photosFor: async () => ({ structuredContent: { photos: [], fromZillow: answer } }) });
+  await openedPanel({ photosFor: async () => ({ structuredContent: { photos: [], description: answer } }) });
   await openAndStay("4217 Berkman Dr, Austin, TX 78723");
 }
 
-test("once a Home has stayed open, the facts Zillow adds show From Zillow, below RentCast's", async () => {
-  await zillowPanel(fromZillow);
+test("once a Home has stayed open, its description from Zillow shows at the bottom, just above the Zillow button", async () => {
+  await zillowPanel(description);
 
   const section = within(quickLook()).getByRole("region", { name: "From Zillow" });
-  expect(within(section).getByText("Corner lot with a new roof.")).toBeTruthy();
-  const rows = (name: string) =>
-    within(within(section).getByRole("list", { name }))
-      .getAllByRole("listitem")
-      .map((row) => row.textContent);
-  expect(rows("Schools")).toEqual(["Harris Elementary School4/10 · 2.3 mi", "Webb Middle Schoolrating unknown"]);
-  expect(rows("Tax history")).toEqual(["2025$9,876 tax · $512,000 assessed"]);
-  // The section comes after the Handoff button, so a long description never pushes the button down (spec #68).
+  expect(section.textContent).toBe(`From Zillow${description}`);
+  // After RentCast's facts and listing status, and just before the Handoff button.
+  const status = within(quickLook()).getByRole("region", { name: "Listing status" });
   const button = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
-  expect(button.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(status.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(section.nextElementSibling).toBe(button);
   expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
 });
 
-test("an HOA fee only Zillow has shows From Zillow, and the fact grid no longer says it is unknown", async () => {
-  await zillowPanel({ ...fromZillow, hoaFee: 285 }, answered({ ...facts, hoaFee: null } as unknown as HomeFacts));
-
-  const section = within(quickLook()).getByRole("region", { name: "From Zillow" });
-  expect(within(section).getByText("$285/mo")).toBeTruthy();
-  const grid = quickLook().querySelector(".fact-grid") as HTMLElement;
-  expect(within(grid).queryByText("HOA fee")).toBeNull();
-});
-
-test("when Zillow adds nothing, no From Zillow section shows, and the data is RentCast's alone", async () => {
+test("with no description from Zillow, no From Zillow section shows, and the data is RentCast's alone", async () => {
   await zillowPanel(null);
 
   expect(within(quickLook()).queryByRole("region", { name: "From Zillow" })).toBeNull();
