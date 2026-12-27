@@ -290,7 +290,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         homes={homes}
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
-        onSearch={host.sendMessage}
+        onSendMessage={host.sendMessage}
         draft={draft}
         onDraft={setDraft}
         refining={refining}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { statusLabels } from "../homes/criteria.ts";
 import { HANDOFF_LABEL } from "../homes/handoff.ts";
 import type { Home } from "../homes/home.ts";
@@ -122,4 +122,28 @@ export function HandoffButton({ home, onOpenLink }: { home: Home; onOpenLink: (u
       {HANDOFF_LABEL}
     </button>
   );
+}
+
+/**
+ * One chat message at a time, for the search bar and the Quick Look's questions: a press while one is sending does
+ * nothing, and `failed` says ChatGPT refused the last one. Nothing resends it by itself.
+ */
+export function useSendOnce(what: string): { failed: boolean; sendOnce: (send: () => Promise<void>) => void } {
+  const [failed, setFailed] = useState(false);
+  // A ref, since two presses can both come before a render.
+  const sending = useRef(false);
+  const sendOnce = (send: () => Promise<void>) => {
+    if (sending.current) return;
+    sending.current = true;
+    setFailed(false);
+    send()
+      .catch((error: unknown) => {
+        console.error(`Sending ${what} to the chat failed:`, error);
+        setFailed(true);
+      })
+      .finally(() => {
+        sending.current = false;
+      });
+  };
+  return { failed, sendOnce };
 }
