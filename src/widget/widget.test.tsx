@@ -1363,3 +1363,82 @@ test("with no description from Zillow, no From Zillow section shows, and the dat
   expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
   expect(within(quickLook()).getByText("Listing data from RentCast.")).toBeTruthy();
 });
+
+// The "Ask ChatGPT about it" questions (ticket #74), each sent as the person's own chat message.
+const askGroup = () => within(quickLook()).getByRole("region", { name: "Ask ChatGPT about it" });
+const question = (text: string) => within(askGroup()).getByRole("button", { name: text });
+const ask = (text: string) => act(async () => fireEvent.click(question(text)));
+const questions = ["Can you open this house on Redfin?", "What's the neighborhood like?", "Is this price fair?"];
+
+test.each(questions)(
+  "%s goes to the chat as one message with the open Home's address, and the Quick Look stays",
+  async (text) => {
+    const { messages, toolCalls } = await openedPanel();
+    await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+    const calls = toolCalls.length;
+
+    await ask(text);
+
+    expect(messages).toEqual([`${text} 1907 Cedar Ave, Austin, TX 78723`]);
+    // The person asks: no tool runs, and the Quick Look stays on the same Home.
+    expect(toolCalls.length).toBe(calls);
+    expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+test("the questions sit under the Zillow button, below a label that is not a button, in the keyboard's Tab order", async () => {
+  await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  const group = askGroup();
+  expect(within(group).getByRole("heading", { level: 4 }).textContent).toBe("Ask ChatGPT about it");
+  expect(within(group).queryByRole("button", { name: "Ask ChatGPT about it" })).toBeNull();
+  const buttons = within(group).getAllByRole("button") as HTMLButtonElement[];
+  expect(buttons.map((button) => button.textContent)).toEqual(questions);
+  // Native buttons, so Tab reaches each and Enter or Space presses it.
+  for (const button of buttons) {
+    expect(button.type).toBe("button");
+    expect(button.disabled).toBe(false);
+    expect(button.tabIndex).toBe(0);
+  }
+  const handoff = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
+  expect(handoff.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("pressing a question twice before ChatGPT takes the message sends it once", async () => {
+  const { messages } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await act(async () => {
+    fireEvent.click(question("Is this price fair?"));
+    fireEvent.click(question("Is this price fair?"));
+  });
+
+  expect(messages).toEqual(["Is this price fair? 4217 Berkman Dr, Austin, TX 78723"]);
+});
+
+test("when ChatGPT refuses a question, an alert shows beside the questions and nothing resends it", async () => {
+  const { messages } = await openedPanel({ refusedMessages: 1 });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await ask("What's the neighborhood like?");
+
+  expect(within(askGroup()).getByRole("alert").textContent).toBe("Couldn't send your question. Try again.");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(messages).toEqual([]);
+  // The person's own press sends it, and the alert goes.
+  await ask("What's the neighborhood like?");
+  expect(messages).toEqual(["What's the neighborhood like? 4217 Berkman Dr, Austin, TX 78723"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a refused question's alert stays with its Home: stepping to the next Home clears it", async () => {
+  await openedPanel({ refusedMessages: 1 });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await ask("Is this price fair?");
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  expect(screen.queryByRole("alert")).toBeNull();
+});

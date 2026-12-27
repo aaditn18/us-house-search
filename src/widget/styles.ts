@@ -270,5 +270,16 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .from-zillow .description { margin: 0; white-space: pre-line; }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }
+/* The questions as outlined pills under the Zillow button, as the owner's vision image shows them. */
+.ask { margin-top: 18px; }
+.ask h4 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.questions { display: flex; flex-wrap: wrap; gap: 8px; }
+.questions button {
+  padding: 8px 14px; border: 1px solid var(--accent); border-radius: 999px; background: none; color: var(--accent);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.questions button:hover { background: var(--tint); }
+.questions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ask .failed { margin: 8px 0 0; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }
 `;

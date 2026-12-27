@@ -334,6 +334,7 @@ export function HomeCards({
           listings={listings}
           loadListing={loadListing}
           onOpenLink={onOpenLink}
+          {...(onSearch ? { onAsk: onSearch } : {})}
         />
       </ResultsPanel>
     );
