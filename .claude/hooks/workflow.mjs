@@ -27,6 +27,7 @@ const PROVIDERS = {
   reporails: { spoken: /^reporails$/, cli: /\b(npx|uvx)\s+((-y|--yes)\s+)?@?reporails/ },
   // "serp" alone too: a permission's trailing " api" is dropped before the name is matched ("allow serp api once").
   serpapi: { spoken: /^serp( ?api)?$/, host: /(^|\.)serpapi\.com$/ },
+  openrouteservice: { spoken: /^open ?route ?service$/, host: /^api\.heigit\.org$/ },
 };
 const PROVIDER_LIST = Object.keys(PROVIDERS).join(", ");
 const ALLOW_PHRASE = `\`allow <provider> once\` or \`allow <provider> <n>\`, for one of: ${PROVIDER_LIST}`;
