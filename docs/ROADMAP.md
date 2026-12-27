@@ -32,7 +32,7 @@ is next.
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
 | 6 | Places in your life: commute, nearby and custom places (absorbs 7; FOLLOWUPS row 34) | End-state 2, 4; "What makes it different"; Filters "Lifestyle and neighborhood" | Commute chips such as "≤ 25 min by car to my office", several places at once, and "✓ 22 min" on cards; "Gym within 1 mi", laundry, groceries and schools by road distance, and "✓ Gym 0.8 mi" on cards; honest "unknown" when a time cannot be computed | Next. The user's order on 2026-12-27: straight after 2, which has shipped. Its spec (#82) and first two tickets (#83, #84) are already filed. The first differentiator from the vision, with its providers already tested (`docs/spikes/places-in-your-life.md`) | OpenRouteService for travel times, one request per new address; Geoapify for address lookup and places; each request with the user's permission |
-| 16 | A map of the results in the chat (FOLLOWUPS row 35), promoted by the user on 2026-12-27 | End-state 3 ("a short version of the card appears in the chat itself") and 5 | One map right above ChatGPT's message while the Results Panel holds the side panel, with price pins for the grid's first 10 Homes, crowded pins grouped as "6 homes", and no map when there are no Homes; a Refinement in the panel updates it | The user's order on 2026-12-27: after the "within X mi" feature, which is now 6. The spike proved the map and the panel show together | Geoapify static maps on the free plan, one picture per new set of Homes, cached |
+| 16 | A map of the results in the chat (FOLLOWUPS row 35), promoted by the user on 2026-12-27 | End-state 3 ("a short version of the card appears in the chat itself") and 5 | One map right above ChatGPT's message while the Results Panel holds the side panel, with price pins for the grid's first 10 Homes, crowded pins grouped as "6 homes", and no map when there are no Homes; a Refinement in the panel updates it | The user's order on 2026-12-27: right after 6. The spike proved the map and the panel show together | Geoapify static maps on the free plan, one picture per new set of Homes, cached |
 | 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order on 2026-12-27: after 5, 2 and 6. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
 | 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood (which needs geocoding, since RentCast Listings carry none), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10. "Within X mi of an address" came back from 6 on 2026-12-27 | The user's order on 2026-12-27: after 12. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
 | 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order on 2026-12-27: after 13 | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
@@ -50,7 +50,7 @@ These are listed here so they are not forgotten; each is settled in that feature
 
 | Feature | Decision |
 |---|---|
-| 6 | How the arguments and Chips name several places at once; the default distance for "near a gym"; whether laundry and parks are fetched ahead too, and how often every place list is refreshed; where travel times and addresses may be kept; whether transit is in scope, since OpenRouteService has none. The provider is settled: OpenRouteService |
+| 6 | Settled on 2026-12-27: see "Design decisions" in `docs/spikes/places-in-your-life.md` and spec #82. Parks and travel modes beyond driving are left for later (FOLLOWUPS rows 37, 38) |
 | 10 | School ratings source, since free ratings data is scarce |
 
 ## Brief for feature 6, places in your life (next)
@@ -59,7 +59,7 @@ Read this at `/start-feature places in your life`, together with `docs/VISION.md
 and `CLAUDE.md`.
 
 - **Goal.** A person filters Homes by the places in their life: minutes to one or more addresses they name, and miles
-  to the closest gym, grocery, laundry, park or school, each shown as a **Chip** and a **Match Reason**, and each a
+  by road to the closest gym, grocery store, laundry or school, each shown as a **Chip** and a **Match Reason**, and each a
   **Must-have** or a **Nice-to-have**.
 - **Already known (the spike's live test, 2026-12-27).** OpenRouteService timed 500 Homes to 7 places in one request
   in half a second, of 500 requests a day. Geoapify found an address with full confidence, and 129 gyms across Austin in
@@ -68,10 +68,10 @@ and `CLAUDE.md`.
   background when the server starts, and cached, so no search waits for them.
 - **Largest change.** Chips, **Changes** and chip removal pair by field name, one per kind; several places each need
   their own identity.
-- **Follow-ups this feature absorbs.** Row 34, and the "within X mi of an address" part of row 26. Row 18 (phrases such
-  as "kid-friendly") was meant for roadmap #7; the interview decides whether it comes along.
-- **To settle in the design interview.** The decisions listed for 6 above, and the order of the slices; the spike
-  suggests nearby places, then one address, then several.
+- **Follow-ups this feature absorbs.** Row 34, and row 18 (phrases such as "kid-friendly") in a small form. The "within
+  X mi of an address" part of row 26 went back to 13.
+- **Settled in the design interview (2026-12-27).** See "Design decisions" in `docs/spikes/places-in-your-life.md`.
+  Everyday Places are built first (#83), then Commute Locations (#84).
 - **External APIs.** OpenRouteService and Geoapify, each request with the user's permission. An address stays out of
   logs and files, and OpenRouteService gets coordinates only.
 - **Done when.** `npm run check` is green, and the user has filtered real Homes in ChatGPT by minutes to an address and
