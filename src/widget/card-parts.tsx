@@ -20,7 +20,7 @@ export function facts({ propertyType, beds, baths, squareFeet }: Home): string {
 }
 
 /** "$579,000", or "$1,450/mo" for a rent. */
-export function priceText({ price }: Home): string {
+export function priceText({ price }: Pick<Home, "price">): string {
   return `${dollars.format(price.dollars)}${price.per === "month" ? "/mo" : ""}`;
 }
 

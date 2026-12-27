@@ -107,3 +107,120 @@ test.each([
 
   expect(map.getByText("Homes 1–3 of 3")).toBeTruthy();
 });
+
+const streets = (container: HTMLElement) => container.querySelector<HTMLImageElement>(".map-area img");
+
+test("the pins show before the street picture arrives, and stay with a line saying so when it can't load", async () => {
+  const { map, container } = await shownMap(spread(3));
+  const picture = streets(container);
+  expect(picture?.src).toMatch(/^https:\/\/homes\.example\.dev\/results-map\?/);
+  expect(prices(container)).toHaveLength(3);
+  expect(map.queryByText("Street map unavailable")).toBeNull();
+
+  await act(async () => fireEvent.error(picture as HTMLImageElement));
+
+  expect(streets(container)).toBeNull();
+  expect(prices(container)).toHaveLength(3);
+  expect(map.getByText("Street map unavailable")).toBeTruthy();
+});
+
+test("where maps are off, the pins show with the line saying the street map is unavailable", async () => {
+  const fake = fakeHost();
+  const view = render(<MapWidget host={fake.host} channel={fakeChannel().join()} />);
+  const { structuredContent, _meta } = mapResult(spread(2), SEARCHED);
+  const { map } = _meta as { map: object };
+
+  await fake.deliver({ structuredContent, _meta: { searchedAt: SEARCHED, map: { ...map, pictureUrl: null } } });
+
+  expect(prices(view.container)).toHaveLength(2);
+  expect(within(view.container).getByText("Street map unavailable")).toBeTruthy();
+});
+
+test("a failed picture is forgotten once Show more brings another area's", async () => {
+  const { panel, map, container } = await panelAndMap([...spread(10), home("9 Far St")]);
+  await act(async () => fireEvent.error(streets(container) as HTMLImageElement));
+
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+
+  expect(streets(container)).toBeTruthy();
+  expect(map.queryByText("Street map unavailable")).toBeNull();
+});
+
+test("a Match's pin is green, a Similar Home's orange, each named to screen readers, and a key sits under the map", async () => {
+  const [match, similar] = spread(2);
+  const { map, container } = await shownMap([match as Home, { ...(similar as Home), similar: true }]);
+
+  const pins = [...container.querySelectorAll(".map-pin")].map((pin) => [pin.className, pin.textContent]);
+  expect(pins.sort()).toEqual([
+    ["map-pin match", "$101K, Good match"],
+    ["map-pin similar", "$102K, Similar"],
+  ]);
+  const key = map.getByRole("list", { name: "Key" });
+  expect(within(key).getByText("Good match").className).toBe("tag match");
+  expect(within(key).getByText("Similar").className).toBe("tag similar");
+  // A single Home's pin does nothing: only groups open.
+  expect(map.queryByRole("button")).toBeNull();
+});
+
+/** Three Homes at one spot, the last one Similar, and one alone. */
+const crowded = (): Home[] => {
+  const [a, b, c, d] = spread(4) as [Home, Home, Home, Home];
+  return [a, d, { ...b, location: a.location }, { ...c, location: a.location, similar: true }];
+};
+
+test("Homes too close to read apart share a pin that lists each one's full price, colored by kind", async () => {
+  const { map } = await shownMap(crowded());
+  const group = map.getByRole("button", { name: "3 homes, 2 good matches, 1 similar" });
+  // At least one Match makes the whole group green.
+  expect(group.closest(".map-pin")?.className).toBe("map-pin match");
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+
+  fireEvent.click(group);
+
+  expect(group.getAttribute("aria-expanded")).toBe("true");
+  const list = map.getByRole("list", { name: "3 homes" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows.map((row) => [row.className, row.textContent])).toEqual([
+    ["match", "$101,000, Good match"],
+    ["match", "$102,000, Good match"],
+    ["similar", "$103,000, Similar"],
+  ]);
+});
+
+test("a group with no Match is orange", async () => {
+  const { map } = await shownMap(crowded().map((one) => ({ ...one, similar: true })));
+
+  const group = map.getByRole("button", { name: "3 homes, 3 similar" });
+
+  expect(group.closest(".map-pin")?.className).toBe("map-pin similar");
+});
+
+test.each([
+  ["Escape", () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })],
+  ["a press elsewhere", () => fireEvent.pointerDown(document.body)],
+  ["a press outside the widget, in the chat", () => fireEvent.blur(window)],
+  ["a second press on the group", () => fireEvent.click(document.activeElement as Element)],
+])("%s closes a group's list", async (_, close) => {
+  const { map } = await shownMap(crowded());
+  const group = map.getByRole("button", { name: /^3 homes/ });
+  group.focus();
+  fireEvent.click(group);
+  // A press inside the list, such as to scroll it, keeps it open.
+  fireEvent.pointerDown(map.getByText(/\$101,000/));
+  expect(map.getByRole("list", { name: "3 homes" })).toBeTruthy();
+
+  close();
+
+  expect(map.queryByRole("list", { name: "3 homes" })).toBeNull();
+  expect(document.activeElement).toBe(group);
+});
+
+test("new pins from the panel close an open group's list", async () => {
+  const { panel, map } = await panelAndMap([...crowded(), ...spread(10, 5)]);
+  fireEvent.click(map.getAllByRole("button", { name: /^\d homes/ })[0] as HTMLElement);
+  expect(map.getByRole("list", { name: /^\d homes$/ })).toBeTruthy();
+
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+
+  expect(map.queryByRole("list", { name: /^\d homes$/ })).toBeNull();
+});
