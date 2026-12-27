@@ -311,6 +311,19 @@ test.each([
   },
 );
 
+test("the Results Panel's search bar shows the search's own words, between the title and the chips", () => {
+  const { result: searched, homes } = inPanel([forSale]);
+  const chips: Chip[] = [{ label: "Austin, TX", priority: "must" }];
+  render(<HomeCards result={{ ...searched, chips }} homes={homes} layout="panel" />);
+
+  const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
+  expect(bar.value).toBe("homes in Austin");
+  expect(screen.getByRole("heading").compareDocumentPosition(bar)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(bar.compareDocumentPosition(screen.getByRole("list", { name: "Criteria" }))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 test("the Results Panel's note under the grid says how much of the city was checked and how old the data is", () => {
   render(<HomeCards {...inPanel([forSale, forRent], { updatedDaysAgo: 3 })} />);
 
@@ -361,6 +374,19 @@ test("a Results Panel with no Homes shows only its message, with no title, count
   expect(screen.getByText(message)).toBeDefined();
   expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.queryByText(/matches/)).toBeNull();
+});
+
+test("a Results Panel with no Homes shows the search bar above its chips and message, so the person can retype", () => {
+  const message = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
+  const { result: searched } = inPanel([], { matches: 0 });
+  const chips: Chip[] = [{ label: "San Francisco, CA", priority: "must" }];
+  render(<HomeCards result={{ ...searched, summary: message, chips }} homes={[]} layout="panel" />);
+
+  const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
+  expect(bar.value).toBe("homes in Austin");
+  const criteria = screen.getByRole("list", { name: "Criteria" });
+  expect(bar.compareDocumentPosition(criteria)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(criteria.compareDocumentPosition(screen.getByText(message))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test("a result with no updatedDaysAgo shows no Updated line", () => {
