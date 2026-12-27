@@ -28,6 +28,7 @@ import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
+import { openHomePrototype } from "./open-home-prototype.ts";
 
 const count = new Intl.NumberFormat("en-US");
 
@@ -225,7 +226,14 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
-  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // Prototype (#69): Zillow's photo host beside the maps, and ChatGPT's own CSP form, whose redirect_domains is said
+  // to let openExternal skip the "Check this link is safe" dialog.
+  const csp = { resourceDomains: [...(maps ? [maps.origin] : []), "https://photos.zillowstatic.com"] };
+  const widgetCsp = {
+    resource_domains: csp.resourceDomains,
+    connect_domains: [],
+    redirect_domains: ["https://www.zillow.com"],
+  };
   // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
   // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
   const fingerprint = createHash("sha256")
@@ -242,7 +250,14 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     }),
     { mimeType: RESOURCE_MIME_TYPE },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: widgetHtml,
+          _meta: { ui: { csp }, "openai/widgetCSP": widgetCsp },
+        },
+      ],
     }),
   );
 
@@ -527,6 +542,24 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
       const newest = !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer;
       return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
+    },
+  );
+
+  // Prototype (#69): one opened Home's photos and Zillow facts, from the six recorded SerpApi answers only.
+  registerAppTool(
+    server,
+    "prototype_open_home",
+    {
+      title: "Open one Home (prototype)",
+      description: "Only for the US House Search widget: one Home's recorded photos, for spike #69.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({ address: z.string().min(1).max(200) }),
+    },
+    async ({ address }) => {
+      const opened = await openHomePrototype(address);
+      console.info("prototype_open_home", JSON.stringify({ recorded: opened.recorded, photos: opened.photos.length }));
+      return { content: [{ type: "text" as const, text: "Opened." }], structuredContent: opened };
     },
   );
 

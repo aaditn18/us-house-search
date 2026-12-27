@@ -192,6 +192,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
     return (
       <HomeCards
         key={view.arrival}
+        host={host}
         result={view.result}
         homes={view.homes}
         layout={layout}

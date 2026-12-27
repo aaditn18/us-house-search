@@ -29,7 +29,13 @@ export type Host = {
   updateModelContext: (text: string) => Promise<void>;
   /** Sends text to the chat as the person's own message; fails when ChatGPT refuses it. */
   sendMessage: (text: string) => Promise<void>;
+  /** Prototype (#69): the MCP Apps link call. */
+  openLink?: (url: string) => Promise<void>;
+  /** Prototype (#69): ChatGPT's own link call, which redirect_domains is said to spare the dialog. */
+  openExternal?: (url: string) => Promise<void>;
 };
+
+type OpenAiGlobal = { openai?: { openExternal?: (options: { href: string }) => unknown } };
 
 function listeners<T extends unknown[]>() {
   const all = new Set<(...args: T) => void>();
@@ -97,6 +103,15 @@ export function hostFrom(app: App): Host {
     sendMessage: async (text) => {
       const { isError } = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
       if (isError) throw new Error("ChatGPT refused the chat message.");
+    },
+    openLink: async (url) => {
+      const { isError } = await app.openLink({ url });
+      if (isError) throw new Error("ChatGPT refused openLink.");
+    },
+    openExternal: async (url) => {
+      const openExternal = (window as unknown as OpenAiGlobal).openai?.openExternal;
+      if (!openExternal) throw new Error("window.openai.openExternal is missing.");
+      await openExternal({ href: url });
     },
   };
 }

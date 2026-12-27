@@ -10,6 +10,8 @@ import {
 import type { Home, SearchResult } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
+import type { Host } from "./host.ts";
+import { LinkButtons, QuickLook } from "./quick-look-prototype.tsx";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
@@ -71,7 +73,10 @@ export function HomeCards({
   onDraft,
   refining = null,
   focusChips = false,
+  host,
 }: {
+  /** Prototype (#69): for the Quick Look and the link buttons. */
+  host?: Host;
   result: SearchResult;
   homes: Home[];
   layout: Layout;
@@ -90,6 +95,8 @@ export function HomeCards({
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
   const [shown, setShown] = useState(PAGE);
+  // Prototype (#69): the open Home's place in the list, or null for the grid.
+  const [openAt, setOpenAt] = useState<number | null>(null);
   // Whether ChatGPT refused the search bar's last message; nothing resends it by itself.
   const [searchFailed, setSearchFailed] = useState(false);
   // One message at a time, so a double press never sends the search twice; a ref, since both presses can come before
@@ -203,7 +210,12 @@ export function HomeCards({
     >
       {visible.map((home) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
-        <HomeCard key={home.id} home={home} />
+        <HomeCard
+          key={home.id}
+          home={home}
+          host={host}
+          onOpen={layout === "panel" && host ? () => setOpenAt(homes.indexOf(home)) : undefined}
+        />
       ))}
     </ul>
   );
@@ -283,6 +295,13 @@ export function HomeCards({
       </ResultsPanel>
     );
   }
+  if (openAt !== null && host) {
+    return (
+      <ResultsPanel>
+        <QuickLook homes={homes} at={openAt} onAt={setOpenAt} onBack={() => setOpenAt(null)} host={host} />
+      </ResultsPanel>
+    );
+  }
   // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
   return (
@@ -315,14 +334,15 @@ export function HomeCards({
   );
 }
 
-function HomeCard({ home }: { home: Home }) {
+function HomeCard({ home, host, onOpen }: { home: Home; host?: Host | undefined; onOpen?: (() => void) | undefined }) {
   const { status, price, address, mapUrl, matchReasons, similar } = home;
   // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
   const [mapFailed, setMapFailed] = useState(false);
   const showMap = mapUrl !== null && !mapFailed;
   return (
     // Focusable only from code, for "Show more": it stays out of the Tab order.
-    <li className="card" tabIndex={-1}>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: prototype (#69) only, a click opens the Quick Look.
+    <li className="card" tabIndex={-1} onClick={onOpen} style={onOpen ? { cursor: "pointer" } : undefined}>
       <div className="tile">
         {showMap ? (
           <>
@@ -358,6 +378,7 @@ function HomeCard({ home }: { home: Home }) {
             ))}
           </ul>
         )}
+        {host && <LinkButtons home={home} host={host} />}
       </div>
     </li>
   );

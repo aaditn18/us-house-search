@@ -2,6 +2,7 @@ import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type Host, hostFrom } from "./host.ts";
+import { prototypeCss } from "./quick-look-prototype.tsx";
 import { css } from "./styles.ts";
 import { type TimingMark, Widget } from "./widget.tsx";
 
@@ -23,7 +24,7 @@ function Main() {
 
   return (
     <>
-      <style>{css}</style>
+      <style>{css + prototypeCss}</style>
       {error ? (
         <p>Could not connect to ChatGPT: {error.message}</p>
       ) : host && app ? (

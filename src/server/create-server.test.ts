@@ -1164,10 +1164,15 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   const { tools } = await client.listTools();
 
   // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search"]);
+  expect(tools.map((tool) => tool.name)).toEqual([
+    "search_homes",
+    "refine_search",
+    "is_newest_search",
+    "prototype_open_home",
+  ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"]]);
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -1767,8 +1772,22 @@ test("the widget resource lets images load only from the server's public origin"
   const [withMaps] = (await on.readResource({ uri: await widgetUri(on) })).contents;
   const [withoutMaps] = (await off.readResource({ uri: await widgetUri(off) })).contents;
 
-  expect(withMaps?._meta).toEqual({ ui: { csp: { resourceDomains: ["https://homes.example.dev"] } } });
-  expect(withoutMaps?._meta).toEqual({ ui: { csp: { resourceDomains: [] } } });
+  expect(withMaps?._meta).toEqual({
+    ui: { csp: { resourceDomains: ["https://homes.example.dev", "https://photos.zillowstatic.com"] } },
+    "openai/widgetCSP": {
+      resource_domains: ["https://homes.example.dev", "https://photos.zillowstatic.com"],
+      connect_domains: [],
+      redirect_domains: ["https://www.zillow.com"],
+    },
+  });
+  expect(withoutMaps?._meta).toEqual({
+    ui: { csp: { resourceDomains: ["https://photos.zillowstatic.com"] } },
+    "openai/widgetCSP": {
+      resource_domains: ["https://photos.zillowstatic.com"],
+      connect_domains: [],
+      redirect_domains: ["https://www.zillow.com"],
+    },
+  });
 });
 
 test("a failed map cleanup still returns the search's Homes", async () => {
@@ -1833,7 +1852,14 @@ test("a chat still holding an older widget address gets the newest build there, 
     uri: oldUri,
     mimeType: "text/html;profile=mcp-app",
     text: "<!doctype html><div id=root></div><!-- v2 -->",
-    _meta: { ui: { csp: { resourceDomains: [] } } },
+    _meta: {
+      ui: { csp: { resourceDomains: ["https://photos.zillowstatic.com"] } },
+      "openai/widgetCSP": {
+        resource_domains: ["https://photos.zillowstatic.com"],
+        connect_domains: [],
+        redirect_domains: ["https://www.zillow.com"],
+      },
+    },
   });
   await expect(client.readResource({ uri: "ui://widget/other.html" })).rejects.toThrow();
 });
