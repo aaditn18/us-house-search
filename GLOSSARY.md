@@ -40,6 +40,18 @@ The **Results Panel**'s view of one open **Home** beside a compact list of the o
 Reasons**, **Handoff** button and sample questions to ask ChatGPT about it.
 _Avoid_: home view, property view, details page, modal
 
+**Listing Photo**:
+One of a **Home**'s photos from its listing, found through SerpApi's Zillow lookup only once the Home has stayed open
+in the **Quick Look**, and shown from Zillow's own image servers (ADR 0006). Once found, the Home's first one takes the place of
+its map on its **Home Cards**.
+_Avoid_: image, picture (a Home's picture is its photo, its map or its street)
+
+**From Zillow**:
+The **Quick Look**'s section holding only Zillow's description of the **Home**, headed "Description", at the bottom,
+just above the button that opens it on Zillow. It comes from the same lookup as the **Listing Photos**, and the widget-only tool
+`zillow_listing` answers both. Every other fact is RentCast's, so the two sources never overlap.
+_Avoid_: Zillow data, extra details
+
 **Results Panel**:
 The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
 and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds
@@ -54,7 +66,7 @@ _Avoid_: map card, chat map, home map (the small map of one **Home** on its **Ho
 
 **Chip**:
 One **Criterion** or **Unchecked Request** of the search as the row above the **Home Cards** shows it: a
-**Must-have** such as "Under $600k", a **Nice-to-have** such as "Bonus: Townhouse", or "Can't check: charming".
+**Must-have** such as "Under $600k", a **Nice-to-have** such as "Preferred: Townhouse", or "Can't check: charming".
 _Avoid_: tag, pill, filter button
 
 **Criteria Editor**:
@@ -81,8 +93,18 @@ _Avoid_: hard filter (and "required" outside what the person reads)
 
 **Nice-to-have**:
 A **Criterion** that ranks matching **Homes** without excluding any, from words such as "ideally" or "bonus if". The
-person sees it as "Bonus": in the **Criteria Editor**, in chat, and on its **Chip** ("Bonus: Townhouse").
-_Avoid_: optional, soft filter, preference (and "bonus" outside what the person reads)
+person sees it as "Preferred": in the **Criteria Editor**, in chat, and on its **Chip** ("Preferred: Townhouse").
+_Avoid_: optional, soft filter, bonus (and "preferred" outside what the person reads)
+
+**Commute Location**:
+One spot in the person's life, such as "office", with a short name, an address and the longest drive to it they want.
+Each is a **Criterion** of its own, told apart by its name, and a **Home** is checked against every one of them.
+_Avoid_: place, named place, destination, custom place
+
+**Everyday Place**:
+A kind of place people go often, of which only the one closest to a **Home** counts: gym, grocery store, school or
+laundry. Each kind is one **Criterion**, in miles by road.
+_Avoid_: amenity, point of interest, nearby place
 
 **Wish**:
 A **Nice-to-have** within a **Must-have** on the same fact, such as "ideally 4" in "3+ beds, ideally 4". A **Home**
@@ -119,7 +141,7 @@ _Avoid_: tip, insight, highlight
 
 **Change**:
 What a **Refinement** did to the last search's **Criteria**, in the chips' words: what was added, removed or changed,
-such as "Under $600k → Under $540k" or "2+ bd → Bonus: 2+ bd".
+such as "Under $600k → Under $540k" or "2+ bd → Preferred: 2+ bd".
 _Avoid_: diff, delta
 
 **Chat Memory**:

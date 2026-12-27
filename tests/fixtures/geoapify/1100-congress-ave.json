@@ -1,0 +1,66 @@
+{
+  "results": [
+    {
+      "datasource": {
+        "sourcename": "openstreetmap",
+        "attribution": "© OpenStreetMap contributors",
+        "license": "Open Database License",
+        "url": "https://www.openstreetmap.org/copyright"
+      },
+      "country": "United States",
+      "country_code": "us",
+      "state": "Texas",
+      "county": "Travis County",
+      "city": "Austin",
+      "postcode": "78701",
+      "street": "Congress Avenue",
+      "housenumber": "1100",
+      "iso3166_2": "US-TX",
+      "lon": -97.739758,
+      "lat": 30.276513,
+      "state_code": "TX",
+      "result_type": "building",
+      "formatted": "1100 Congress Avenue, Austin, TX 78701, United States of America",
+      "address_line1": "1100 Congress Avenue",
+      "address_line2": "Austin, TX 78701, United States of America",
+      "timezone": {
+        "name": "America/Chicago",
+        "offset_STD": "-06:00",
+        "offset_DST": "-05:00",
+        "offset_STD_seconds": -21600,
+        "offset_DST_seconds": -18000,
+        "abbreviation_STD": "CST",
+        "abbreviation_DST": "CDT"
+      },
+      "plus_code": "862477G6+J3",
+      "plus_code_short": "G6+J3, 78701 Austin, United States",
+      "rank": {
+        "importance": 0.00000999999999995449,
+        "popularity": 6.62031268846166,
+        "confidence": 1,
+        "confidence_city_level": 1,
+        "confidence_street_level": 1,
+        "confidence_building_level": 1,
+        "match_type": "full_match"
+      },
+      "place_id": "51143df031586f58c0593aeb538ec9463e40f00102f9011ae5500e00000000c00203",
+      "bbox": {
+        "lon1": -97.739808,
+        "lat1": 30.276463,
+        "lon2": -97.739708,
+        "lat2": 30.276563
+      }
+    }
+  ],
+  "query": {
+    "text": "1100 Congress Ave, Austin, TX 78701",
+    "parsed": {
+      "housenumber": "1100",
+      "street": "congress ave",
+      "postcode": "78701",
+      "city": "austin",
+      "state": "tx",
+      "expected_type": "building"
+    }
+  }
+}

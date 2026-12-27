@@ -17,6 +17,10 @@ export const propertyTypes = [
 ] as const;
 export type PropertyType = (typeof propertyTypes)[number];
 
+/** The kinds of Everyday Place (GLOSSARY.md) a search can ask to be near. */
+export const placeKinds = ["gym", "grocery", "school", "laundry"] as const;
+export type PlaceKind = (typeof placeKinds)[number];
+
 // A brand keeps two values of one primitive type apart, so a price can never be passed where square feet belong.
 declare const brand: unique symbol;
 type Branded<T, Name extends string> = T & { readonly [brand]: Name };
@@ -27,8 +31,15 @@ export type HomeId = Branded<string, "HomeId">;
 export type Dollars = Branded<number, "Dollars">;
 /** An area in square feet. */
 export type SquareFeet = Branded<number, "SquareFeet">;
+/** A distance by road in miles. */
+export type Miles = Branded<number, "Miles">;
+/** A drive in whole minutes. */
+export type Minutes = Branded<number, "Minutes">;
 /** A date and time in ISO 8601 form, such as "2026-11-02T00:00:00.000Z". */
 export type IsoDateTime = Branded<string, "IsoDateTime">;
+
+/** The one place of a kind closest to a Home by road; its name is null when the data has none. */
+export type ClosestPlace = { miles: Miles; name: string | null };
 
 /** One property the app shows in results (GLOSSARY.md: Home). A null fact is unknown, never guessed. */
 export type Home = {
@@ -44,13 +55,61 @@ export type Home = {
   squareFeet: SquareFeet | null;
   address: { line: string; city: string; state: string; zip: string };
   location: { lat: number; lng: number };
-  photoUrl: null;
+  /** The closest Everyday Place of each kind worked out for this search; null when no road leads to any. */
+  nearby?: Partial<Record<PlaceKind, ClosestPlace | null>>;
+  /**
+   * The drive to each Commute Location worked out for this search, by the name commuteKey gives it; null when no road
+   * leads there.
+   */
+  commutes?: Record<string, Minutes | null>;
+  /** The Home's first listing photo, once the widget has opened it and found one (ADR 0006); the server sends null. */
+  photoUrl: string | null;
   /** Where the card loads a map of the Home's location, or null when maps are off. */
   mapUrl: string | null;
+  /** The link its Handoff opens: the Home's own page on its Handoff Target (GLOSSARY.md), never a list. */
+  detailsUrl: string;
   matchReasons: string[];
   /** Whether it's shown as a Similar Home rather than a Match (GLOSSARY.md). */
   similar: boolean;
 };
+
+/** One event in a Listing's history on RentCast, such as a sale listing and when it came off the market. */
+export type ListingEvent = {
+  /** The day it was listed, such as "2025-08-31". */
+  date: string;
+  /** RentCast's name for it, such as "Sale Listing" or "Rental Listing". */
+  event: string;
+  price: Dollars | null;
+  removedDate: IsoDateTime | null;
+};
+
+/**
+ * The RentCast facts of one Home that its card doesn't carry, which the Quick Look's fact grid shows. A null fact is
+ * unknown, never guessed.
+ */
+export type HomeFacts = {
+  yearBuilt: number | null;
+  lotSize: SquareFeet | null;
+  /** The HOA's fee per month. */
+  hoaFee: Dollars | null;
+  /** The price over the square feet, to the cent: a sale's in total, a rent's per month. */
+  pricePerSquareFoot: Dollars | null;
+  daysOnMarket: number | null;
+  mlsName: string | null;
+  mlsNumber: string | null;
+  county: string | null;
+  /** Newest first; null when RentCast has none. */
+  history: ListingEvent[] | null;
+};
+
+/** What open_home answers for one Home: its facts, and its map at the Quick Look's size, or null when maps are off. */
+export type OpenHome = { facts: HomeFacts; mapUrl: string | null };
+
+/**
+ * What zillow_listing answers for one Home, from one SerpApi lookup (ADR 0006): its listing photos on Zillow's image
+ * servers, and Zillow's description of it; empty and null when photos are off or Zillow found nothing.
+ */
+export type ZillowListing = { photos: string[]; description: string | null };
 
 /**
  * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without
@@ -72,8 +131,11 @@ export type HomeRef = {
   similar: boolean;
 };
 
-/** What search_homes gives only the widget, in the result's _meta: the full Homes it shows. */
-export type WidgetHomes = { homes: Home[] };
+/**
+ * What search_homes gives only the widget, in the result's _meta: the full Homes it shows, and the full address each
+ * Commute Location matched, by the name commuteKey gives it, which the editor shows.
+ */
+export type WidgetHomes = { homes: Home[]; addresses?: Record<string, string> };
 
 /**
  * The time search_homes answered, in milliseconds since the epoch, in every answer's _meta: a widget asks for the side
@@ -95,8 +157,8 @@ export type SearchResult = {
   /** The Criteria and Unchecked Requests as the card's chips show them. */
   chips: Chip[];
   /**
-   * The Results Panel's title, written by code from the must-haves in the chips' words, such as "3+ bed homes for sale
-   * in Austin, TX under $600k"; null when no covered city was named.
+   * The Results Panel's title, written by code from the must-have Property Types, the Status and the city, such as
+   * "Townhouses for sale in Austin, TX"; null when no covered city was named.
    */
   title: string | null;
   summary: string;

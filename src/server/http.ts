@@ -29,7 +29,7 @@ export function createHttpServer(inputs: ServerInputs): Server {
         await send(
           res,
           inputs.maps
-            ? await inputs.maps.serve(homeId, url.searchParams.get("v"))
+            ? await inputs.maps.serve(homeId, url.searchParams.get("v"), url.searchParams.get("size"))
             : new Response("Maps are off.", { status: 404 }),
         );
         return;

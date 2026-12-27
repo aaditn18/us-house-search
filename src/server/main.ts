@@ -1,14 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { cachedHomes } from "../homes/cached-homes.ts";
+import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
+import { cityNames } from "../homes/covered-cities.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
+import { createSerpApiPhotos } from "../photos/serpapi-photos.ts";
+import { createCommuteTimes } from "../places/commutes.ts";
+import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
 import { featuresOff, readSettings } from "./settings.ts";
 
 const settings = readSettings();
-const { port, rentCast, maps } = settings;
+const { port, rentCast, maps, photos, places } = settings;
 const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 
 // Read on every request, so a rebuild by `npm run dev`'s watcher is served without a restart.
@@ -34,13 +38,30 @@ const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cach
 // A refill by fill-snapshots while the server was down may have dropped Homes: their saved maps go now.
 await mapImages?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
 
+const everydayPlaces = createEverydayPlaces({ ...places, cacheDir: rentCast.cacheDir, log });
+
 createHttpServer({
   provider: createRentCastProvider(rentCast),
   maps: mapImages,
   memory: createChatMemory(),
+  cached: cachedListings(rentCast),
+  places: everydayPlaces,
+  commutes: createCommuteTimes({ ...places, log }),
+  photos: createSerpApiPhotos({ ...photos, cacheDir: rentCast.cacheDir }),
   readWidgetHtml,
   log,
 }).listen(port, () => {
   console.log(`US House Search MCP server on http://localhost:${port}/mcp`);
   for (const off of featuresOff(settings)) console.log(JSON.stringify({ event: "startup", off }));
 });
+
+// Each cached Home's closest Everyday Places are worked out while the server already answers. A city with no cached
+// Homes waits for its first Snapshot, so its lists cost nothing until then.
+const homes = await cachedHomes(rentCast)().catch((error: unknown) => {
+  console.error("Everyday Places couldn't be prepared:", error);
+  return [];
+});
+for (const city of cityNames) {
+  const inCity = homes.filter(({ address }) => `${address.city}, ${address.state}` === city);
+  if (inCity.length > 0) void everydayPlaces.prepare(city, inCity);
+}

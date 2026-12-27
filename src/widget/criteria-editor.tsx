@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { type CoveredCity, cityNames } from "../homes/covered-cities.ts";
 import {
   type Change,
-  type Criteria,
+  type CriterionId,
   changeBetween,
+  commuteId,
+  commuteKey,
+  type Nearby,
   type Priority,
+  placeNames,
   type Range,
   type RefinedSearch,
   statusLabels,
@@ -13,29 +17,49 @@ import {
 } from "../homes/criteria.ts";
 import {
   type Bound,
+  COMMUTE_MINUTES,
+  COMMUTE_TEXT,
+  COMMUTES_MOST,
   criteriaInput,
   insideList,
   insideRange,
+  PLACE_MILES,
   PRICE_MOST,
   ROOMS_MOST,
   SQUARE_FEET_MOST,
   toCriteria,
   ZIPS_MOST,
 } from "../homes/criteria-input.ts";
-import { type PropertyType, propertyTypes, type Status } from "../homes/home.ts";
+import { type PlaceKind, type PropertyType, placeKinds, propertyTypes, type Status } from "../homes/home.ts";
 
-/** Where the editor opens: at one row, from that row's chip, or at the top, from "All filters". */
-export type EditorRow = keyof Criteria | "unchecked" | null;
+/**
+ * Where the editor opens: at one row, from that row's chip; at a new, empty Commute Location; or at the top, from
+ * "All filters".
+ */
+export type EditorRow = CriterionId | "unchecked" | "newCommute" | null;
 
 type RangeField = "price" | "beds" | "baths" | "squareFeet";
 type RangeForm = { min: string; max: string; priority: Priority };
 type ListForm = { text: string; priority: Priority };
+type PlaceForm = { miles: string; priority: Priority };
+type NewRow = `new:${number}`;
+// Its row keeps one id while its name is typed over. `matched` is the full address the last search found for `address`.
+type CommuteForm = {
+  row: CriterionId | NewRow;
+  name: string;
+  address: string;
+  minutes: string;
+  priority: Priority;
+  matched?: { address: string; full: string };
+};
 type TypesForm = { types: PropertyType[]; priority: Priority };
 type Form = Record<RangeField, RangeForm> & {
   city: CoveredCity;
   status: Status;
   zips: ListForm;
   propertyTypes: TypesForm;
+  nearby: Record<PlaceKind, PlaceForm>;
+  commutes: CommuteForm[];
   uncheckedRequests: string[];
 };
 
@@ -46,8 +70,21 @@ const rangeForm = (range: Range | undefined): RangeForm => ({
   priority: range?.priority ?? "must",
 });
 
-function formOf({ criteria, uncheckedRequests }: RefinedSearch): Form {
-  const { city, status, price, beds, baths, squareFeet, zips, propertyTypes: types } = criteria;
+const placeForm = (place: Nearby | undefined): PlaceForm => ({
+  miles: text(place?.maxMiles),
+  priority: place?.priority ?? "must",
+});
+
+const newCommute = (index: number): CommuteForm => ({
+  row: `new:${index}`,
+  name: "",
+  address: "",
+  minutes: String(COMMUTE_MINUTES.usual),
+  priority: "must",
+});
+
+function formOf({ criteria, uncheckedRequests }: RefinedSearch, addresses: Record<string, string>): Form {
+  const { city, status, price, beds, baths, squareFeet, zips, propertyTypes: types, nearby, commutes } = criteria;
   return {
     city,
     status,
@@ -57,6 +94,20 @@ function formOf({ criteria, uncheckedRequests }: RefinedSearch): Form {
     squareFeet: rangeForm(squareFeet),
     zips: { text: zips?.codes.join(", ") ?? "", priority: zips?.priority ?? "must" },
     propertyTypes: { types: types?.types ?? [], priority: types?.priority ?? "must" },
+    nearby: Object.fromEntries(
+      placeKinds.map((kind) => [kind, placeForm(nearby?.find((place) => place.kind === kind))]),
+    ) as Form["nearby"],
+    commutes: (commutes ?? []).map(({ name, address, maxMinutes, priority }) => {
+      const full = addresses[commuteKey(name)];
+      return {
+        row: commuteId(name),
+        name,
+        address,
+        minutes: text(maxMinutes),
+        priority,
+        ...(full ? { matched: { address, full } } : {}),
+      };
+    }),
     uncheckedRequests,
   };
 }
@@ -88,6 +139,15 @@ function listArgument<K extends string, V extends string>(
   };
 }
 
+const placesIn = ({ nearby }: Form) =>
+  placeKinds.flatMap((kind) => {
+    const maxMiles = bound(nearby[kind].miles);
+    return maxMiles === undefined ? [] : [{ kind, maxMiles, priority: nearby[kind].priority }];
+  });
+
+// A row with no name and no address is no Criterion, as an empty range is.
+const commutesIn = ({ commutes }: Form) => commutes.filter(({ name, address }) => name.trim() || address.trim());
+
 /** The editor's form as search_homes's criteria argument, which the shared schema then checks. */
 function inputOf(form: Form, { criteria }: RefinedSearch) {
   const codes = form.zips.text.split(/[\s,]+/).filter((code) => code !== "");
@@ -107,6 +167,15 @@ function inputOf(form: Form, { criteria }: RefinedSearch) {
       form.propertyTypes.priority,
       criteria.propertyTypes?.ideally?.types,
     ),
+    // An empty distance is no Criterion, as an empty range is.
+    nearby: placesIn(form),
+    commutes: commutesIn(form).map(({ name, address, minutes, priority }) => ({
+      name,
+      address,
+      // An emptied box counts as 0, which the schema refuses, so its 30 for chat never replaces a limit set by hand.
+      maxMinutes: Number(minutes),
+      priority,
+    })),
   };
 }
 
@@ -129,13 +198,41 @@ const valueRules: Record<RangeField, string> = {
 
 // An issue on a bound or a ZIP carries its path below the field; one on the whole range is its min and max disagreeing,
 // since the editor never sends a Wish the schema could refuse.
-function problemOf({ code, path }: { code: string; path: PropertyKey[] }): [keyof Criteria, string] | null {
+function problemOf(
+  { code, path }: { code: string; path: PropertyKey[] },
+  form: Form,
+): [CriterionId | NewRow, string] | null {
   const field = path[0];
+  if (field === "commutes") {
+    const commutes = commutesIn(form);
+    // An issue on the whole list is two rows with one name, since the editor never adds a sixth: the later one is told.
+    const keys = commutes.map(({ name }) => commuteKey(name));
+    const at = path.length > 1 ? Number(path[1]) : keys.findIndex((key, index) => keys.indexOf(key) < index);
+    const commute = commutes[at];
+    if (!commute) return null;
+    if (path.length === 1) return [commute.row, "Another commute location has this name."];
+    const { least, most } = COMMUTE_MINUTES;
+    return [
+      commute.row,
+      path[2] === "maxMinutes"
+        ? `The drive must be whole minutes, from ${least} to ${most}.`
+        : "Enter a name and an address.",
+    ];
+  }
   if (field === "zips") {
     const tooMany = code === "too_big" && path.length === 2;
     return [
       "zips",
       tooMany ? `Enter at most ${ZIPS_MOST} ZIP codes.` : "Each ZIP code must be 5 digits, such as 78704.",
+    ];
+  }
+  if (field === "nearby") {
+    const place = placesIn(form)[Number(path[1])];
+    if (!place) return null;
+    const { least, most } = PLACE_MILES;
+    return [
+      `nearby:${place.kind}`,
+      `The distance to a ${placeNames[place.kind]} must be from ${least} to ${most} miles.`,
     ];
   }
   if (field !== "price" && field !== "beds" && field !== "baths" && field !== "squareFeet") return null;
@@ -157,26 +254,37 @@ const rows: { field: RangeField; legend: string; step: number }[] = [
  */
 export function CriteriaEditor({
   search,
+  addresses,
   at,
   onApply,
   onClose,
 }: {
   search: RefinedSearch;
+  /** The full address each Commute Location matched, by the name commuteKey gives it. */
+  addresses: Record<string, string>;
   at: EditorRow;
   onApply: (search: RefinedSearch, change: Change) => void;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState(() => formOf(search));
-  const [problems, setProblems] = useState<Partial<Record<keyof Criteria, string>>>({});
+  const [form, setForm] = useState(() => {
+    const opened = formOf(search, addresses);
+    return at === "newCommute" ? { ...opened, commutes: [...opened.commutes, newCommute(0)] } : opened;
+  });
+  const [problems, setProblems] = useState<Partial<Record<CriterionId | NewRow, string>>>({});
   const dialog = useRef<HTMLDialogElement>(null);
 
   // A native modal dialog, so the platform holds keyboard focus inside it and makes the panel behind it inert. It opens
-  // with focus in the row its chip shows, or on the first field from "All filters".
+  // with focus in the row its chip shows, or on the first field from "All filters". Adding or removing a Commute
+  // Location moves focus the same way, so it is never lost with a button that goes.
+  const [focus, setFocus] = useState<{ row: string }>({ row: at === "newCommute" ? "new:0" : (at ?? "city") });
+  const added = useRef(at === "newCommute" ? 1 : 0);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
-    const place = dialog.current?.querySelector(`[data-row="${at ?? "city"}"]`);
+    // Compared, not put in a selector: a Commute Location's name can hold a quote.
+    const places = [...(dialog.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const place = places.find(({ dataset }) => dataset.row === focus.row);
     place?.querySelector<HTMLElement>("input, select, button")?.focus();
-  }, [at]);
+  }, [focus]);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((last) => ({ ...last, [key]: value }));
   const setRange = (field: RangeField, part: Partial<RangeForm>) => set(field, { ...form[field], ...part });
@@ -185,7 +293,7 @@ export function CriteriaEditor({
     const parsed = criteriaInput.safeParse(inputOf(form, search));
     if (!parsed.success) {
       // One message a row, the first the schema found: it checks a min against its max only once both values pass.
-      const found = parsed.error.issues.map(problemOf).filter((problem) => problem !== null);
+      const found = parsed.error.issues.map((issue) => problemOf(issue, form)).filter((problem) => problem !== null);
       setProblems(Object.fromEntries([...found].reverse()));
       return;
     }
@@ -198,16 +306,16 @@ export function CriteriaEditor({
     onApply({ criteria, uncheckedRequests: form.uncheckedRequests }, changed);
   };
 
-  const priority = (value: Priority, onChange: (value: Priority) => void) => (
+  const priority = (value: Priority, onChange: (value: Priority) => void, name = "Priority") => (
     <label>
       Priority
-      <select value={value} onChange={(event) => onChange(event.target.value as Priority)}>
+      <select aria-label={name} value={value} onChange={(event) => onChange(event.target.value as Priority)}>
         <option value="must">Required</option>
-        <option value="nice">Bonus</option>
+        <option value="nice">Preferred</option>
       </select>
     </label>
   );
-  const problem = (field: keyof Criteria) =>
+  const problem = (field: CriterionId | NewRow) =>
     problems[field] && (
       <p className="problem" role="alert">
         {problems[field]}
@@ -239,12 +347,14 @@ export function CriteriaEditor({
           <select
             aria-label="City"
             value={form.city}
-            // A ZIP belongs to one city, so a new City starts with no ZIPs (the owner's decision in #54).
+            // A ZIP and a Commute Location belong to one city, so a new City starts with none (the owner's decisions in
+            // #54 and #82).
             onChange={(event) =>
               setForm((last) => ({
                 ...last,
                 city: event.target.value as CoveredCity,
                 zips: { text: "", priority: last.zips.priority },
+                commutes: [],
               }))
             }
           >
@@ -338,6 +448,117 @@ export function CriteriaEditor({
           </label>
           {priority(form.zips.priority, (value) => set("zips", { ...form.zips, priority: value }))}
           {problem("zips")}
+        </fieldset>
+        <fieldset data-row="nearby">
+          <legend>Nearby</legend>
+          {placeKinds.map((kind) => {
+            const place = form.nearby[kind];
+            const setPlace = (part: Partial<PlaceForm>) =>
+              set("nearby", { ...form.nearby, [kind]: { ...place, ...part } });
+            const wrong = problems[`nearby:${kind}`] !== undefined;
+            return (
+              <div key={kind} className="place" data-row={`nearby:${kind}`}>
+                <label>
+                  Closest {placeNames[kind]} within
+                  <span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step={0.1}
+                      aria-label={`Closest ${placeNames[kind]} within, in miles`}
+                      aria-invalid={wrong}
+                      value={place.miles}
+                      onChange={(event) => setPlace({ miles: event.target.value })}
+                    />{" "}
+                    mi
+                  </span>
+                </label>
+                {priority(place.priority, (value) => setPlace({ priority: value }), `Priority for ${placeNames[kind]}`)}
+                {problem(`nearby:${kind}`)}
+              </div>
+            );
+          })}
+        </fieldset>
+        <fieldset data-row="commutes">
+          <legend>Commute locations</legend>
+          {form.commutes.map((commute) => {
+            const { row, name, address, matched } = commute;
+            const setCommute = (part: Partial<CommuteForm>) =>
+              set(
+                "commutes",
+                form.commutes.map((each) => (each.row === row ? { ...each, ...part } : each)),
+              );
+            const called = name.trim() || "New commute location";
+            return (
+              <fieldset key={row} className="commute" data-row={row} aria-label={called} aria-invalid={!!problems[row]}>
+                <label>
+                  Name
+                  <input
+                    type="text"
+                    placeholder="Office"
+                    maxLength={COMMUTE_TEXT.name}
+                    value={name}
+                    onChange={(event) => setCommute({ name: event.target.value })}
+                  />
+                </label>
+                <label className="address">
+                  Address
+                  <input
+                    type="text"
+                    placeholder="Street address or landmark"
+                    maxLength={COMMUTE_TEXT.address}
+                    value={address}
+                    onChange={(event) => setCommute({ address: event.target.value })}
+                  />
+                </label>
+                <label>
+                  Within
+                  <span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      aria-label="Within, in minutes"
+                      value={commute.minutes}
+                      onChange={(event) => setCommute({ minutes: event.target.value })}
+                    />{" "}
+                    min
+                  </span>
+                </label>
+                {priority(commute.priority, (value) => setCommute({ priority: value }), `Priority for ${called}`)}
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label={`Remove ${called}`}
+                  onClick={() => {
+                    set(
+                      "commutes",
+                      form.commutes.filter((each) => each.row !== row),
+                    );
+                    setFocus({ row: "addCommute" });
+                  }}
+                >
+                  ×
+                </button>
+                {matched?.address === address && <p className="hint">Matched: {matched.full}</p>}
+                {problem(row)}
+              </fieldset>
+            );
+          })}
+          {form.commutes.length < COMMUTES_MOST && (
+            <div data-row="addCommute">
+              <button
+                type="button"
+                className="add"
+                onClick={() => {
+                  const next = newCommute(added.current++);
+                  set("commutes", [...form.commutes, next]);
+                  setFocus({ row: next.row });
+                }}
+              >
+                {form.commutes.length === 0 ? "Add a commute location" : "Add another"}
+              </button>
+            </div>
+          )}
         </fieldset>
         {search.uncheckedRequests.length > 0 && (
           <fieldset data-row="unchecked">

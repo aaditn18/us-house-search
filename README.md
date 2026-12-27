@@ -36,8 +36,9 @@ The server reads its settings from the environment, or from a `.env` file in the
 |---|---|---|
 | `RENTCAST_API_KEY` | Your RentCast key, from the API dashboard at [app.rentcast.io](https://app.rentcast.io) after signing up for the free plan (50 requests a month, billed past that). | unset: no live requests |
 | `RENTCAST_LIVE` | `on` lets a search fetch a city that isn't cached yet, at one request per listing kind. `off` serves cached cities only. | `off` |
-| `CACHE_DIR` | Where API responses are cached: RentCast Snapshots in a `rentcast` folder, map images in a `geoapify` folder. | `.cache/api` |
+| `CACHE_DIR` | Where API responses are cached: RentCast Snapshots in a `rentcast` folder, map images and lists of places in a `geoapify` folder, road distances in an `openrouteservice` folder. | `.cache/api` |
 | `GEOAPIFY_API_KEY` | Your Geoapify key, from a project at [myprojects.geoapify.com](https://myprojects.geoapify.com) on the free plan (3,000 map credits a day). The server keeps it: the widget never sees it. | unset: no maps |
+| `OPENROUTESERVICE_API_KEY` | Your OpenRouteService key, from the dashboard at [openrouteservice.org](https://openrouteservice.org) on the free plan (500 matrix requests a day). With `GEOAPIFY_API_KEY`, it works out each Home's closest gym, grocery store, school and laundry by road, and the drive to each Commute Location a person names. | unset: only distances already saved, and no commutes |
 | `PUBLIC_URL` | The server's public HTTPS address, your ngrok static domain such as `https://<your-static-domain>`, so the cards can load their maps from it. | unset: no maps |
 | `PORT` | The server's port. | `8000` |
 
@@ -83,6 +84,9 @@ request). The covered cities are Austin, TX and San Francisco, CA.
 4. Ask ChatGPT for homes, for example "homes for sale in Austin under $600k". The answer shows the app's cards.
 5. After changing the tool's name, description or inputs, refresh the server in ChatGPT's settings so it re-reads them.
 
+With both keys, starting the server sends requests in the background: four lists of places per cached city to
+Geoapify, kept for 90 days, then the road distances of Homes not measured yet to OpenRouteService, as coordinates only.
+
 With both map settings, each card shows a map of the Home's location, fetched once from Geoapify and kept in
 `CACHE_DIR/geoapify`; without them, or when a map fails to load, the card shows the street address.
 
@@ -91,7 +95,7 @@ The Homes are real RentCast listings from the cache that meet everything you nee
 like ("ideally a townhouse") never hides a Home: it ranks those meeting more of it first, then the newest listed. A wish
 within a need ("3+ beds, ideally 4", "in 78758 or 78759, ideally 78758") works the same for every filter, and shows in
 the need's chip. A Home without a fact you need is never called a match, and bare lots appear only when you ask for land. Chips
-above the cards show the filters applied, outlined and marked "Nice: …" for what you'd like, and dashed "Can't check: …" for what no filter can
+above the cards show the filters applied, outlined and marked "Preferred: …" for what you'd like, and dashed "Can't check: …" for what no filter can
 check yet ("charming"). When fewer than 10 Homes match, Similar Homes fill the rest: they keep your city, ZIPs and
 for-sale-or-rent choice, meet at least half your other needs and cost at most 25% over your budget. Each card is tagged
 "Good match" or "Similar", and lists every filter: ✓ for those met, needs first, ✗ for those missed with the Home's own

@@ -1,0 +1,53 @@
+{
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "North Park Wash-N-Dry",
+        "lon": -97.6964317,
+        "lat": 30.3660653,
+        "categories": ["commercial", "service", "service.cleaning", "service.cleaning.laundry"],
+        "place_id": "5174d94356926c58c0594fb39b74b65d3e40f00103f9014ad85e7e010000009203154e6f727468205061726b20576173682d4e2d447279"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.6964317, 30.3660653]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Super Spin Laundromat",
+        "lon": -97.7141302,
+        "lat": 30.3440134,
+        "categories": ["commercial", "service", "service.cleaning", "service.cleaning.laundry"],
+        "place_id": "518085274fb46d58c059c2621e4311583e40f00103f9010ead9094020000009203155375706572205370696e204c61756e64726f6d6174"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.7141302, 30.3440134]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Anthony's Laundry and Dry Cleaning",
+        "lon": -97.7591332,
+        "lat": 30.2799202,
+        "categories": [
+          "commercial",
+          "service",
+          "service.cleaning",
+          "service.cleaning.laundry",
+          "wheelchair",
+          "wheelchair.yes"
+        ],
+        "place_id": "51b3d36aa3957058c059627da8d9a8473e40f00103f901a8ccd8eb00000000920322416e74686f6e792773204c61756e64727920616e642044727920436c65616e696e67"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.7591332, 30.2799202]
+      }
+    }
+  ]
+}

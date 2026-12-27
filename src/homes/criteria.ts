@@ -1,5 +1,5 @@
 import type { CoveredCity } from "./covered-cities.ts";
-import type { Dollars, Home, PropertyType, SquareFeet, Status } from "./home.ts";
+import type { Dollars, Home, Miles, Minutes, PlaceKind, PropertyType, SquareFeet, Status } from "./home.ts";
 
 /** Both bounds included. "3+ beds" is { min: 3 }; "3 beds" is { min: 3, max: 3 }. */
 export type Bounds<T extends number = number> = { min?: T; max?: T };
@@ -16,6 +16,18 @@ export type Range<T extends number = number> = Wishful<Bounds<T>>;
 /** A range of prices: a total for sale, or a rent per month. */
 export type PriceRange = Range<Dollars>;
 
+/** Being near one kind of Everyday Place (GLOSSARY.md): at most this many miles by road to the closest one. */
+export type Nearby = { kind: PlaceKind; maxMiles: Miles; priority: Priority };
+
+/**
+ * One Commute Location (GLOSSARY.md): at most this many minutes' drive to an address or landmark the person gave. No
+ * two in a search share a name, ignoring case.
+ */
+export type Commute = { name: string; address: string; maxMinutes: Minutes; priority: Priority };
+
+/** A Commute Location's name as it is told apart from the others, ignoring case and extra spaces. */
+export const commuteKey = (name: string) => name.replaceAll(/\s+/g, " ").trim().toLowerCase();
+
 /**
  * A search's Criteria (GLOSSARY.md: Criterion), after the tool's arguments are parsed. Every search has one Status
  * (ADR 0005), so its price is a sale total or a monthly rent.
@@ -31,22 +43,36 @@ export type Criteria = {
   propertyTypes?: Wishful<{ types: PropertyType[] }>;
   status: Status;
   price?: PriceRange;
+  /** One per kind of Everyday Place, each a Criterion of its own. */
+  nearby?: Nearby[];
+  /** The Commute Locations, each a Criterion of its own. */
+  commutes?: Commute[];
 };
+
+/** What tells one Criterion of a search from every other: its part of the Criteria, and for one of several, which. */
+export type CriterionId = Exclude<keyof Criteria, "nearby" | "commutes"> | `nearby:${PlaceKind}` | CommuteId;
+
+/** A Commute Location's id, from its name. */
+export type CommuteId = `commute:${string}`;
+export const commuteId = (name: string): CommuteId => `commute:${commuteKey(name)}`;
 
 /** Whether a Criterion must be met (GLOSSARY.md: Must-have) or only ranks Homes (Nice-to-have). */
 export type Priority = "must" | "nice";
 
 /**
- * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Bonus: Townhouse", or an
+ * One chip above the cards, as the model is told it too: a Criterion, such as "Under $600k" or "Preferred: Townhouse", or an
  * Unchecked Request, such as "Can't check: charming".
  */
 export type Chip = { label: string; priority: Priority | "unchecked" };
 
 /** One Criterion of a search: its words and priority, the check matching runs, and how a Match Reason names it. */
 export type Criterion = {
-  /** The part of the Criteria it comes from. */
-  field: keyof Criteria;
+  id: CriterionId;
   label: string;
+  /** What it means beyond its label, so a change to that alone is still a Change: a Commute Location's address. */
+  detail?: string;
+  /** What a card and a "Can't check" chip call it, when not by its label: "Commute to office" and "office". */
+  names?: { unknown: string; unchecked: string };
   priority: Priority;
   /** Whether a Home meets it. A fact the Home doesn't have on record never meets it. */
   meets: (home: Home) => boolean;
@@ -82,6 +108,8 @@ export const similarLimits = {
   countGap: 1,
   /** Step 1: square feet within 10%. */
   sizeShare: 0.1,
+  /** Step 1: the distance to an Everyday Place, or the drive to a Commute Location, up to 20% over. */
+  placeShare: 0.2,
   /** Never more than 25% over a must-have maximum price. */
   priceCap: 0.25,
   /** At least floor(X × 0.5) of the X must-haves other than city, ZIP and Status are met. */
@@ -103,20 +131,20 @@ export const statusLabels: Record<Status, string> = { forSale: "For sale", forRe
 
 /** A search's Criteria in the order the card's chips show them and Match Reasons name them. */
 export function criteriaOf(criteria: Criteria): Criterion[] {
-  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
+  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes, nearby, commutes } = criteria;
   const inZips = ({ codes }: { codes: string[] }, priority: Priority): Criterion => ({
-    field: "zips",
+    id: "zips",
     label: orList(codes),
     priority,
     reason: null,
     meets: (home) => codes.includes(home.address.zip),
   });
-  const inCity: Criterion = { field: "city", label: city, priority: "must", reason: null, meets: () => true };
+  const inCity: Criterion = { id: "city", label: city, priority: "must", reason: null, meets: () => true };
   // ZIPs wished for with no ZIPs needed lie within the city, so they are the city's wish ("ideally the Domain").
   const list: Criterion[] = [zips?.priority === "nice" ? { ...inCity, wish: inZips(zips, "nice") } : inCity];
   if (zips?.priority === "must") list.push(wishful(zips, inZips));
   list.push({
-    field: "status",
+    id: "status",
     label: statusLabels[status],
     priority: "must",
     reason: null,
@@ -158,7 +186,7 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
   if (propertyTypes) {
     list.push(
       wishful(propertyTypes, ({ types }, priority) => ({
-        field: "propertyTypes",
+        id: "propertyTypes",
         label: capitalized(orList(types.map((type) => typeNames[type]))),
         priority,
         // Only a Home of a known type meets it, so the fallback never shows.
@@ -174,13 +202,81 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
       })),
     );
   }
+  for (const { kind, maxMiles, priority } of nearby ?? []) {
+    const name = capitalized(placeNames[kind]);
+    const place = (home: Home) => home.nearby?.[kind] ?? null;
+    const measure: Measure<Miles> = {
+      labelOf: ({ max }) => `${name} within ${count.format(max ?? maxMiles)} mi`,
+      fact: (home) => place(home)?.miles ?? null,
+      withinLimit: withinPlaceShare,
+      met: (home, miles) => {
+        const at = place(home)?.name;
+        return `${name} ${milesWords(miles, maxMiles)}${at ? ` · ${at}` : ""}`;
+      },
+      missed: (miles) => `${name} ${milesWords(miles, maxMiles)}, up to ${count.format(maxMiles)} wanted`,
+    };
+    list.push(rangeCriterion(`nearby:${kind}`, { max: maxMiles, priority }, measure));
+  }
+  for (const { name, address, maxMinutes, priority } of commutes ?? []) {
+    const measure: Measure<Minutes> = {
+      labelOf: ({ max }) => `≤ ${max} min to ${name}`,
+      fact: (home) => home.commutes?.[commuteKey(name)] ?? null,
+      withinLimit: withinPlaceShare,
+      met: (_, minutes) => `${minutes} min to ${name}`,
+      missed: (minutes) => `${minutes} min to ${name}, up to ${maxMinutes} wanted`,
+    };
+    list.push({
+      ...rangeCriterion(commuteId(name), { max: maxMinutes, priority }, measure),
+      detail: address,
+      names: { unknown: `Commute to ${name}`, unchecked: name },
+    });
+  }
   return list;
 }
 
-/** The chips for a search's Criteria, in the order the card shows them. A wish reads inside its need's chip. */
-export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
+// Rounded, so a Home exactly 20% over isn't lost to floating point (3.6 mi against 3).
+const withinPlaceShare = ({ share }: Gap) => Number(share.toFixed(4)) <= similarLimits.placeShare;
+
+/**
+ * Why no Home could be checked against a Criterion in one search: its data is still loading or can't be had now, or a
+ * Commute Location's address matched nothing sure enough near the city.
+ */
+export type WhyNot = "loading" | "unavailable" | "addressNotFound";
+
+/** The Criteria one search couldn't check, by id. They stay in the search, so the next one tries again. */
+export type NotChecked = Partial<Record<CriterionId, WhyNot>>;
+
+const whyNotWords: Record<WhyNot, string> = {
+  loading: "still loading",
+  unavailable: "not available right now",
+  addressNotFound: "address not found",
+};
+
+/** A Criterion that couldn't be checked, in words: "gym within 1 mi, still loading" or "office, address not found". */
+const notCheckedWords = ({ label, names }: Pick<Criterion, "label" | "names">, why: WhyNot) =>
+  `${why === "addressNotFound" && names ? names.unchecked : lowercased(label)}, ${whyNotWords[why]}`;
+
+/** Each Criterion a search couldn't check, in words, in the chips' order. */
+export function notCheckedIn(criteria: Criteria, notChecked: NotChecked): string[] {
+  return criteriaOf(criteria).flatMap((criterion) => {
+    const why = notChecked[criterion.id];
+    return why ? [notCheckedWords(criterion, why)] : [];
+  });
+}
+
+/**
+ * The chips for a search's Criteria, in the order the card shows them. A wish reads inside its need's chip, and a
+ * Criterion the search couldn't check reads "Can't check".
+ */
+export function chipsFor(criteria: Criteria, uncheckedRequests: string[], notChecked: NotChecked = {}): Chip[] {
   return [
-    ...criteriaOf(criteria).map(({ label, priority, wish }) => ({ label: chipLabel(label, priority, wish), priority })),
+    ...criteriaOf(criteria).map((criterion): Chip => {
+      const { id, label, priority, wish } = criterion;
+      const why = notChecked[id];
+      return why
+        ? { label: uncheckedLabel(notCheckedWords(criterion, why)), priority: "unchecked" }
+        : { label: chipLabel(label, priority, wish), priority };
+    }),
     ...uncheckedRequests.map((request) => ({ label: uncheckedLabel(request), priority: "unchecked" as const })),
   ];
 }
@@ -194,15 +290,20 @@ export const typeLabel = (type: PropertyType) => capitalized(typeNames[type]);
 /** A search as the Results Panel refines it and refine_search runs it: its Criteria and Unchecked Requests. */
 export type RefinedSearch = { criteria: Criteria; uncheckedRequests: string[] };
 
-/** What a chip shows: one part of the Criteria, or an Unchecked Request. */
-export type ChipSource = { field: keyof Criteria } | { request: string };
+/** What a chip shows: one Criterion, or an Unchecked Request. */
+export type ChipSource = { id: CriterionId } | { request: string };
 
 /** The part of the search the chip with this label shows, or null for a label no chip has. */
 export function chipSource({ criteria, uncheckedRequests }: RefinedSearch, label: string): ChipSource | null {
   const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
   if (request !== undefined) return { request };
-  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
-  return chip ? { field: chip.field } : null;
+  const whys = Object.keys(whyNotWords) as WhyNot[];
+  const chip = criteriaOf(criteria).find(
+    (criterion) =>
+      chipLabel(criterion.label, criterion.priority, criterion.wish) === label ||
+      whys.some((why) => uncheckedLabel(notCheckedWords(criterion, why)) === label),
+  );
+  return chip ? { id: chip.id } : null;
 }
 
 /**
@@ -216,15 +317,33 @@ export function withoutChip(search: RefinedSearch, label: string): RefinedSearch
   if ("request" in source) {
     return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== source.request) };
   }
-  if (source.field === "city" || source.field === "status") return null;
-  const rest = { ...criteria };
-  delete rest[source.field];
-  return { criteria: rest, uncheckedRequests };
+  if (source.id === "city" || source.id === "status") return null;
+  return { criteria: withoutCriterion(criteria, source.id), uncheckedRequests };
 }
+
+/** The Criteria without this one Criterion; the others of its kind stay. */
+export function withoutCriterion(criteria: Criteria, id: Exclude<CriterionId, "city" | "status">): Criteria {
+  if (isNearby(id)) {
+    const { nearby = [], ...others } = criteria;
+    const kept = nearby.filter(({ kind }) => id !== `nearby:${kind}`);
+    return kept.length > 0 ? { ...others, nearby: kept } : others;
+  }
+  if (isCommute(id)) {
+    const { commutes = [], ...others } = criteria;
+    const kept = commutes.filter(({ name }) => id !== commuteId(name));
+    return kept.length > 0 ? { ...others, commutes: kept } : others;
+  }
+  const rest = { ...criteria };
+  delete rest[id];
+  return rest;
+}
+
+const isNearby = (id: CriterionId): id is `nearby:${PlaceKind}` => id.startsWith("nearby:");
+export const isCommute = (id: CriterionId): id is CommuteId => id.startsWith("commute:");
 
 /**
  * What changed from one search's Criteria to the next, in the chips' words: "Under $600k" to "Under $540k", a
- * priority change such as "2+ bd" to "Bonus: 2+ bd", an added "2+ ba" or a removed "Condo".
+ * priority change such as "2+ bd" to "Preferred: 2+ bd", an added "2+ ba" or a removed "Condo".
  */
 export type Change = { added: string[]; removed: string[]; changed: { from: string; to: string }[] };
 
@@ -237,33 +356,35 @@ export function changeParts({ added, removed, changed }: Change): string[] {
   ];
 }
 
-/** The change from the previous Criteria to these, each fact paired with its own. */
+/** The change from the previous Criteria to these, each Criterion paired with its own. */
 export function changeBetween(previous: Criteria, criteria: Criteria): Change {
-  const [before, after] = [wordsByField(previous), wordsByField(criteria)];
+  const [before, after] = [wordsById(previous), wordsById(criteria)];
   const change: Change = { added: [], removed: [], changed: [] };
-  for (const [field, to] of after) {
-    const from = before.get(field);
-    if (from === undefined) change.added.push(to);
-    else if (from !== to) change.changed.push({ from, to });
+  for (const [id, to] of after) {
+    const from = before.get(id);
+    if (from === undefined) change.added.push(to.words);
+    else if (from.detail !== to.detail) {
+      change.changed.push({ from: `${from.words} (${from.detail})`, to: `${to.words} (${to.detail})` });
+    } else if (from.words !== to.words) change.changed.push({ from: from.words, to: to.words });
   }
-  for (const [field, from] of before) if (!after.has(field)) change.removed.push(from);
+  for (const [id, { words }] of before) if (!after.has(id)) change.removed.push(words);
   return change;
 }
 
-// Each fact's chip words. A ZIP wished for with no ZIP needed shares the city's chip, so it is split back out here.
-function wordsByField(criteria: Criteria): Map<Criterion["field"], string> {
-  const words = new Map<Criterion["field"], string>();
-  for (const { field, label, priority, wish } of criteriaOf(criteria)) {
-    const own = wish?.field === field ? wish : undefined;
-    words.set(field, chipLabel(label, priority, own));
-    if (wish && !own) words.set(wish.field, chipLabel(wish.label, wish.priority));
+// Each Criterion's chip words. A ZIP wished for with no ZIP needed shares the city's chip, so it is split back out here.
+function wordsById(criteria: Criteria): Map<CriterionId, { words: string; detail?: string | undefined }> {
+  const words = new Map<CriterionId, { words: string; detail?: string | undefined }>();
+  for (const { id, label, detail, priority, wish } of criteriaOf(criteria)) {
+    const own = wish?.id === id ? wish : undefined;
+    words.set(id, { words: chipLabel(label, priority, own), detail });
+    if (wish && !own) words.set(wish.id, { words: chipLabel(wish.label, wish.priority) });
   }
   return words;
 }
 
 function chipLabel(label: string, priority: Priority, wish?: Criterion): string {
   const words = wish ? `${label}, ideally ${lowercased(wish.label)}` : label;
-  return priority === "nice" ? `Bonus: ${words}` : words;
+  return priority === "nice" ? `Preferred: ${words}` : words;
 }
 
 // The one rule for every kind of Criterion: the wish is built the same way as its need, from ideally, as a
@@ -282,6 +403,8 @@ type Measure<T extends number> = {
   fact: (home: Home) => T | null;
   withinLimit: (gap: Gap) => boolean;
   missed: (value: T, gap: Gap, bounds: Bounds<T>) => string;
+  /** How a card names meeting it, when not by its label. */
+  met?: (home: Home, value: T) => string;
 };
 
 // A count: off by at most countGap is within the limit, and a miss reads "2 bd, 3+ wanted".
@@ -296,27 +419,30 @@ function counted<T extends number>(unit: string, fact: (home: Home) => T | null)
 
 // A range Criterion over one of a Home's facts, with its wish; a Home without the fact on record never meets it.
 function rangeCriterion<T extends number>(
-  field: Criterion["field"],
+  id: CriterionId,
   range: Range<T>,
-  { labelOf, fact, withinLimit, missed }: Measure<T>,
+  { labelOf, fact, withinLimit, missed, met }: Measure<T>,
 ): Criterion {
   return wishful(range, ({ min, max }, priority) => {
     const bounds = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
     const label = labelOf(bounds);
     const gapOf = (value: number): Gap | null => {
       if (min !== undefined && value < min) {
-        return { gap: min - value, share: (min - value) / Math.max(min, 1), side: "under", bound: min };
+        return { gap: min - value, share: (min - value) / (min || 1), side: "under", bound: min };
       }
       if (max !== undefined && value > max) {
-        return { gap: value - max, share: (value - max) / Math.max(max, 1), side: "over", bound: max };
+        return { gap: value - max, share: (value - max) / (max || 1), side: "over", bound: max };
       }
       return null;
     };
     return {
-      field,
+      id,
       label,
       priority,
-      reason: () => label,
+      reason: (home) => {
+        const value = fact(home);
+        return met && value !== null ? met(home, value) : label;
+      },
       meets: (home) => {
         const value = fact(home);
         return value !== null && gapOf(value) === null;
@@ -332,7 +458,7 @@ function rangeCriterion<T extends number>(
 }
 
 /** How a property type reads inside a sentence; a chip or a Match Reason capitalizes its first word. */
-const typeNames: Record<PropertyType, string> = {
+export const typeNames: Record<PropertyType, string> = {
   singleFamily: "single-family",
   condo: "condo",
   townhouse: "townhouse",
@@ -340,6 +466,14 @@ const typeNames: Record<PropertyType, string> = {
   apartment: "apartment",
   manufactured: "manufactured",
   land: "land",
+};
+
+/** How a kind of Everyday Place reads inside a sentence. */
+export const placeNames: Record<PlaceKind, string> = {
+  gym: "gym",
+  grocery: "grocery store",
+  school: "school",
+  laundry: "laundry",
 };
 
 /** How a property type reads as the title's noun. */
@@ -354,32 +488,13 @@ const typePlurals: Record<PropertyType, string> = {
 };
 
 /**
- * The Results Panel's title, such as "3+ bed homes for sale in Austin, TX under $600k": the must-haves only, since they
- * are what a Match meets; a nice-to-have or a wish only ranks the Homes, and its chip says so.
+ * The Results Panel's title, such as "Townhouses for sale in Austin, TX": only the must-have Property Types (or Homes),
+ * the Status and the city, the owner's decision in #71; the chips show every other Criterion.
  */
-export function titleFor(criteria: Criteria): string {
-  const { city, zips, status, price, beds, baths, squareFeet, propertyTypes } = criteria;
-  const must = <V extends { priority: Priority }>(value: V | undefined) => (value?.priority === "must" ? value : null);
-  const sized = (range: Range | undefined, unit: string) => {
-    const need = must(range);
-    // Lower case inside the sentence; the title's first word is capitalized at the end.
-    return need ? [lowercased(rangeLabel(need, unit))] : [];
-  };
-  const sizes = [...sized(beds, "bed"), ...sized(baths, "bath"), ...sized(squareFeet, "sq ft")];
-  const lead = sizes.length > 0 ? `${sizes.join(", ")} ` : "";
-  const types = must(propertyTypes);
-  const noun = types ? orList(types.types.map((type) => typePlurals[type])) : "homes";
-  const inZips = must(zips);
-  const place = inZips ? `${city} ${orList(inZips.codes)}` : city;
-  const priced = must(price);
-  const cost = priced ? ` ${pricePhrase(status, priced)}` : "";
-  return capitalized(`${lead}${noun} ${lowercased(statusLabels[status])} in ${place}${cost}`);
-}
-
-// "under $600k", "over $2,000/mo", "at $400k–$650k": the price chip's words, set inside the title's sentence.
-function pricePhrase(status: Status, bounds: Bounds): string {
-  const label = priceLabel(status, bounds);
-  return bounds.min !== undefined && bounds.max !== undefined ? `at ${label}` : lowercased(label);
+export function titleFor({ city, status, propertyTypes }: Criteria): string {
+  const types = propertyTypes?.priority === "must" ? propertyTypes.types : null;
+  const noun = types ? orList(types.map((type) => typePlurals[type])) : "homes";
+  return capitalized(`${noun} ${lowercased(statusLabels[status])} in ${city}`);
 }
 
 /** "78704", "78704 or 78745", "single-family, townhouse or condo". */
@@ -387,7 +502,7 @@ export function orList(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
 }
 
-function capitalized(text: string): string {
+export function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -422,6 +537,13 @@ export function priceAmount(status: Status, dollars: number): string {
 
 export function perMonth(status: Status): string {
   return status === "forRent" ? "/mo" : "";
+}
+
+// To a tenth of a mile, unless that lands on the limit's other side: 1.04 mi against 1 never reads as "1 mi, up to 1".
+function milesWords(miles: Miles, most: Miles): string {
+  if (miles < 0.05) return "under 0.1 mi";
+  const tenth = Number(miles.toFixed(1));
+  return `${count.format(tenth > most === miles > most ? tenth : miles)} mi`;
 }
 
 function priceLabel(status: Status, { min, max }: Bounds): string {

@@ -1,0 +1,102 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "24 Hour Fitness",
+        "lon": -97.7478431,
+        "lat": 30.3973502,
+        "categories": ["building", "building.sport", "sport", "sport.fitness", "sport.fitness.fitness_centre"],
+        "place_id": "510a6f68a9dc6f58c059a4cb20beb8653e40f00102f901c1b551040000000092030f323420486f7572204669746e657373"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.74784312437637, 30.397350199705798]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "House of Gainz",
+        "lon": -97.6705584,
+        "lat": 30.4011948,
+        "categories": ["building", "building.sport", "sport", "sport.fitness", "sport.fitness.fitness_centre"],
+        "place_id": "51842ccc6dea6a58c059de4ff9b2b4663e40f00102f9019e4f82120000000092030e486f757365206f66204761696e7a"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.67055840433937, 30.40119474970549]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Life Time",
+        "lon": -97.8393656,
+        "lat": 30.2152623,
+        "categories": ["building", "building.sport", "sport", "sport.fitness", "sport.fitness.fitness_centre"],
+        "place_id": "51b217a72ab87558c059689d426d1b373e40f00102f901ee56f212000000009203094c6966652054696d65"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.8393656379474, 30.21526224972095]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gold's Gym",
+        "lon": -97.8401009,
+        "lat": 30.223802,
+        "categories": ["building", "building.sport", "sport", "sport.fitness", "sport.fitness.fitness_centre"],
+        "place_id": "51d6c7ad36c47558c059e8937d164b393e40f00102f9018fd8e1160000000092030a476f6c6427732047796d"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.84010092707408, 30.223801999720223]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Crunch Fitness",
+        "lon": -97.7942917,
+        "lat": 30.1576429,
+        "categories": [
+          "building",
+          "building.sport",
+          "sport",
+          "sport.fitness",
+          "sport.fitness.fitness_centre",
+          "wheelchair",
+          "wheelchair.yes"
+        ],
+        "place_id": "515d75deacd57258c0595c0524485b283e40f00102f901efa3a42b0000000092030e4372756e6368204669746e657373"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.79429170345743, 30.15764284972589]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "lon": -97.7650811,
+        "lat": 30.275433,
+        "categories": [
+          "access_limited",
+          "access_limited.private",
+          "sport",
+          "sport.fitness",
+          "sport.fitness.fitness_centre"
+        ],
+        "place_id": "516ad2b716f77058c059cf04eec682463e40f00103f901dfc3debf02000000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.7650811, 30.275432999715857]
+      }
+    }
+  ]
+}

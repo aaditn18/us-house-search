@@ -2,20 +2,37 @@ import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { CachedListings } from "../homes/cached-homes.ts";
 import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
   type Change,
+  type Criteria,
+  type CriterionId,
+  capitalized,
   changeBetween,
   changeParts,
   chipsFor,
+  type NotChecked,
+  notCheckedIn,
   orList,
   type RefinedSearch,
   titleFor,
+  withoutCriterion,
 } from "../homes/criteria.ts";
 import { criteriaInput, statusOrder, toCriteria, uncheckedInput } from "../homes/criteria-input.ts";
+import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
-import type { Home, HomeRef, Searched, SearchResult, Status, WidgetHomes } from "../homes/home.ts";
+import type {
+  Home,
+  HomeRef,
+  OpenHome,
+  Searched,
+  SearchResult,
+  Status,
+  WidgetHomes,
+  ZillowListing,
+} from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
 import {
   checkQuery,
@@ -27,6 +44,9 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
+import type { CommuteTimes } from "../places/commutes.ts";
+import type { EverydayPlaces } from "../places/everyday-places.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
@@ -91,6 +111,14 @@ function coverageNote(city: CoveredCity, coverage: Coverage, staleDays: number |
   return `${from.charAt(0).toUpperCase()}${from.slice(1)}.${staleNotice(staleDays)}`;
 }
 
+// Both providers' data is free to use with a credit (OpenRouteService's terms, and OpenStreetMap's licence).
+function placeCredits({ nearby, commutes }: Criteria): string {
+  const used = [nearby ? "road distances" : "", commutes ? "travel times" : ""].filter(Boolean).join(" and ");
+  return used === ""
+    ? ""
+    : ` ${capitalized(used)}: openrouteservice.org by HeiGIT. Places and roads: © OpenStreetMap contributors.`;
+}
+
 // "from all 18 of the city's listings", or "from 1,000 of Austin's 9,612 listings" for a Sample: one wording for the
 // model's count line and the panel's note, so the two never describe a search differently.
 function coveredFrom({ checked, listings, complete }: Coverage, owner: string): string {
@@ -128,12 +156,47 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes or refine_search call. */
-  log: (entry: SearchLog) => void;
+  /** Receives one entry per search_homes, refine_search, open_home or zillow_listing call. */
+  log: (entry: SearchLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
   /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
   memory: ChatMemory;
+  /** Every cached Home and its facts, read with live fetching off, which open_home looks a Home up in. */
+  cached: () => Promise<CachedListings>;
+  /** Listing photos for the Quick Look, or null when they are off (ADR 0006). */
+  photos: ListingPhotos | null;
+  /** How far each Home is from the closest Everyday Places, worked out in the background. */
+  places: EverydayPlaces;
+  /** The drive from each Home to the Commute Locations a person named, kept in memory only (ADR 0007). */
+  commutes: CommuteTimes;
+};
+
+/**
+ * What each open_home call logs: how it ended and how long it took. Never the Home's id or address, the chat's ids or
+ * the search, so no Home is ever tied to a person.
+ */
+export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHome" | "failed"; durationMs: number };
+
+/**
+ * What each zillow_listing call logs: how the lookup ended, and why when no photos came, how many came, and the SerpApi
+ * requests used. Never the Home's id or address, the photos' addresses, the chat's ids or the search.
+ */
+export type ZillowListingLog = {
+  event: "zillow_listing";
+  /**
+   * How the lookup ended for the photos alone; whether a description came is the description field. off: photos are
+   * off, so nothing was looked up; noPhotos: they are on and none came, for the reason given.
+   */
+  outcome: "photosFromCache" | "photosFetched" | "noPhotos" | "off" | "unknownHome" | "failed";
+  noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
+  /** How many listing photos the answer holds. */
+  photos: number;
+  /** Whether the answer holds Zillow's description, which the Quick Look then shows. */
+  description: boolean;
+  /** SerpApi requests the app sent in the cap's 31-day window, or null when photos are off. */
+  requestsUsed: number | null;
+  durationMs: number;
 };
 
 /** How a search_homes call ended. */
@@ -201,6 +264,8 @@ const nothing = {
   updatedDaysAgo: null,
 } satisfies Partial<ResultParts>;
 
+const noHomes: WidgetHomes = { homes: [] };
+
 /** How a search's answer is sent, with the log entry filled to match. */
 function replyFor(
   entry: Entry,
@@ -208,9 +273,14 @@ function replyFor(
   searched: Searched,
 ) {
   // Full Homes go only to the widget (_meta); the model gets the short references (structuredContent).
-  return (outcome: Outcome, result: ResultParts, text = result.summary, homes: Home[] = []) => {
+  return (
+    outcome: Outcome,
+    result: ResultParts,
+    text = result.summary,
+    { homes, addresses }: WidgetHomes = noHomes,
+  ) => {
     Object.assign(entry, { outcome, homes: homes.length, matches: result.matches, similar: result.similar });
-    const widget: WidgetHomes & Searched = { homes, ...searched };
+    const widget: WidgetHomes & Searched = { homes, ...(addresses ? { addresses } : {}), ...searched };
     return {
       content: [{ type: "text" as const, text }],
       // The model sees the first PLACES, as it did before the panel held more for "Show more".
@@ -221,15 +291,36 @@ function replyFor(
 }
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
+export async function createServer({
+  provider,
+  readWidgetHtml,
+  log,
+  maps,
+  memory,
+  cached,
+  photos,
+  places,
+  commutes,
+}: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
-  // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
-  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // The widget's script is inlined, so it loads images only from our origin, for the maps, and from Zillow's image
+  // servers when listing photos are on, which are shown from there and never copied (ADR 0006).
+  const csp = { resourceDomains: [maps?.origin, photos?.origin].filter((origin) => origin !== undefined) };
+  // ChatGPT reads redirect_domains only from its own CSP form, so it repeats the standard one: a Handoff to the
+  // Handoff Target then opens with no "Check this link is safe" dialog (spike #69).
+  const meta = {
+    ui: { csp },
+    "openai/widgetCSP": {
+      resource_domains: csp.resourceDomains,
+      connect_domains: [],
+      redirect_domains: [HANDOFF_ORIGIN],
+    },
+  };
   // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
-  // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
+  // a new build or a new CSP gets a new address, and ChatGPT fetches it instead of showing the old one.
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([widgetHtml, csp]))
+    .update(JSON.stringify([widgetHtml, meta]))
     .digest("hex")
     .slice(0, 12);
   const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
@@ -242,7 +333,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     }),
     { mimeType: RESOURCE_MIME_TYPE },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
+      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: meta }],
     }),
   );
 
@@ -310,8 +401,22 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     // never fails the search.
     if (source === "live") {
       await maps?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
+      // Its new Homes are measured now, so a later search near a place needn't wait for them.
+      void places.prepare(city, parsed.homes);
     }
-    const { matches, similar } = matchHomes(parsed.homes, criteria);
+    // The step before matching: the Homes gain their miles, and a Criterion no Home can be checked against sits this
+    // search out, though it stays in the search's Criteria.
+    const kinds = criteria.nearby?.map(({ kind }) => kind) ?? [];
+    const near: { homes: Home[]; cantCheck: NotChecked } =
+      kinds.length > 0 ? await places.closest(city, parsed.homes, kinds) : { homes: parsed.homes, cantCheck: {} };
+    const timed = criteria.commutes ? await commutes.drives(city, near.homes, criteria.commutes) : null;
+    const homes = timed?.homes ?? near.homes;
+    const cantCheck: NotChecked = { ...near.cantCheck, ...timed?.cantCheck };
+    const applied = (Object.keys(cantCheck) as Exclude<CriterionId, "city" | "status">[]).reduce(
+      withoutCriterion,
+      criteria,
+    );
+    const { matches, similar } = matchHomes(homes, applied);
     // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
     const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
       ...home,
@@ -326,10 +431,10 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     const result = {
       city,
       criteria,
-      chips: chipsFor(criteria, uncheckedRequests),
+      chips: chipsFor(criteria, uncheckedRequests, cantCheck),
       title: titleFor(criteria),
       summary,
-      note: coverageNote(city, coverage, staleDays),
+      note: `${coverageNote(city, coverage, staleDays)}${placeCredits(applied)}`,
       ...counts,
       checked: coverage.checked,
       sample: !coverage.complete,
@@ -337,19 +442,26 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       change,
       // From the Homes the model sees, so "cheaper" reads the same price as before.
       cheaperMax: cheaperMax(sent.slice(0, PLACES)),
-      headline: headlineFor(parsed.homes, criteria, matches),
+      headline: headlineFor(homes, applied, matches),
       // Data a day old or more says so below the cards, unless the stale notice already gives its age.
       updatedDaysAgo: staleDays === null && ageDays >= 1 ? ageDays : null,
     };
     const chips = result.chips.filter(({ priority }) => priority !== "unchecked").map(({ label }) => label);
     const unchecked = uncheckedRequests.length > 0 ? ` Can't check: ${uncheckedRequests.join(", ")}.` : "";
+    const notChecked = notCheckedIn(criteria, cantCheck);
+    const whys = Object.values(cantCheck);
+    const later = [
+      notChecked.length > 0 ? ` Couldn't check this time: ${notChecked.join("; ")}.` : "",
+      whys.some((why) => why !== "addressNotFound") ? " Keep it in the criteria: the next search tries again." : "",
+      whys.includes("addressNotFound") ? " Ask the person for the full street address of any not found." : "",
+    ].join("");
     const headline = ` Headline: ${result.headline.fact}`;
     const text = [
       // The line's closing colon introduces the cards; here the Criteria follow as a new sentence.
-      `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${changeWords(change)}${headline}`,
+      `${summary.replace(/:$/, ".")} Criteria: ${chips.join("; ")}.${unchecked}${later}${changeWords(change)}${headline}`,
       replyRule(result.headline),
     ].join(" ");
-    return reply("results", result, text, sent);
+    return reply("results", result, text, { homes: sent, ...(timed ? { addresses: timed.addresses } : {}) });
   };
 
   registerAppTool(
@@ -372,12 +484,21 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         "or area becomes the ZIP codes that cover it ('the Domain' in Austin is 78758 and 78759), and size words",
         "become ranges ('a big house' might be beds.min 3, baths.min 2 and squareFeet.min 2000). The cards' chips show",
         "what you chose, so say in your reply how you read such words.",
-        "Zips, price, beds, baths, squareFeet and propertyTypes each take priority must when the person needs it or",
+        "nearby is for a gym, grocery store, school or laundry close to home, in miles by road to the closest one: 'near'",
+        "is maxMiles 1 and 'walking distance' is maxMiles 0.5, unless the person gives a distance. Parks and any other",
+        "kind of place are uncheckedRequests, and so is how good a school is.",
+        "commutes is for the drive to places in the person's life, at most 5, each with its own name, address and",
+        "maxMinutes: '25 min to my office at 1100 Congress Ave' is { name: 'office', address: '1100 Congress Ave',",
+        "maxMinutes: 25 }. Fill it only with an address or landmark the person gave ('UT Austin' is its own address):",
+        "when they gave none, pass their words ('25 min to my office') as an uncheckedRequest, and then ask for the address.",
+        "With no time given ('close to my office at …') it is 30 minutes. Only driving is covered. Walking, cycling, transit",
+        "and 'within 2 miles of' an address are uncheckedRequests.",
+        "Zips, price, beds, baths, squareFeet, propertyTypes and each nearby or commutes entry take priority must when the person needs it or",
         "says it plainly, and priority nice when they would like it, however they phrase it ('ideally', 'I'd love',",
         "'bonus if', 'if possible'): a nice-to-have only ranks the matches. City and status are always must-haves.",
-        "When you talk to the person, call a must-have required and a nice-to-have a bonus, as the panel does.",
+        "When you talk to the person, call a must-have required and a nice-to-have preferred, as the panel does.",
         "When one fact has both a need and a wish, pass the need with priority must and the wish as its ideally, in",
-        "the same shape and within the need, for any of those criteria: '3+ beds, ideally 4' is beds { min: 3,",
+        "the same shape and within the need, for any of those criteria but nearby and commutes: '3+ beds, ideally 4' is beds { min: 3,",
         "priority: must, ideally: { min: 4, max: 4 } }; 'in 78758 or 78759, I'd love 78758' is zips { codes: ['78758',",
         "'78759'], priority: must, ideally: { codes: ['78758'] } }. A wish with no need, such as 'bonus if it's in the",
         "Domain', is that criterion with priority nice. Pass what no criterion can express as uncheckedRequests in the",
@@ -389,7 +510,8 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
         "A mismatchReason explains a price; it never replaces one: with income, monthlyPayment, otherCost or",
         "approximate, pass the price you worked out, and with limitRemoved leave the price out.",
         "The person's own household needs ('a family with young kids', 'I work from home') may become nice-to-haves",
-        "about the home itself, such as beds, baths or property type, and never must-haves. Never turn words about who",
+        "about the home itself, such as beds, baths or property type, or about being near a school, and never must-haves:",
+        "'kid-friendly' might be a school within 1 mile and 3+ beds, both nice. Never turn words about who",
         "lives nearby (other families, ages, religion, race, disability and the like) into criteria or",
         "uncheckedRequests: leave them out.",
         "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes the",
@@ -530,5 +652,95 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     },
   );
 
+  // The Quick Look's facts and map for one Home (spec #68): from the cached Snapshots only, so it never sends a RentCast
+  // request, and only for a cached Home, so nobody can look up other addresses through it.
+  const homeId = z.object({
+    id: z.string().min(1).max(300).describe("The id of a Home in a search_homes answer's _meta.homes."),
+  });
+  const unknownHome = {
+    content: [{ type: "text" as const, text: "No cached Home has this id: open only a Home from a search result." }],
+    isError: true,
+  };
+  registerAppTool(
+    server,
+    "open_home",
+    {
+      title: "Open one home",
+      description: "Only for the US House Search widget: one cached Home's facts and map for the Quick Look.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: homeId,
+    },
+    async ({ id }) => {
+      const started = performance.now();
+      let outcome: OpenHomeLog["outcome"] = "failed";
+      try {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
+          outcome = "unknownHome";
+          return unknownHome;
+        }
+        outcome = "details";
+        const answer: OpenHome = { facts: found.facts, mapUrl: maps?.urlFor(found.home, "quickLook") ?? null };
+        return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
+      } finally {
+        log({ event: "open_home", outcome, durationMs: Math.round(performance.now() - started) });
+      }
+    },
+  );
+
+  // One cached Home's listing photos and Zillow description, from one SerpApi lookup (ADR 0006): a call of its own so
+  // open_home's facts never wait for SerpApi. The widget asks only once a Home has stayed open, so stepping past one
+  // spends no request (spec #68, Plan Changes).
+  registerAppTool(
+    server,
+    "zillow_listing",
+    {
+      title: "One home's Zillow listing",
+      description:
+        "Only for the US House Search widget: one cached Home's listing photos and Zillow description for the Quick Look.",
+      // It reaches SerpApi only when listing photos are on.
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: photos !== null },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: homeId,
+    },
+    async ({ id }) => {
+      const started = performance.now();
+      const entry: Omit<ZillowListingLog, "durationMs"> = {
+        event: "zillow_listing",
+        outcome: "failed",
+        photos: 0,
+        description: false,
+        requestsUsed: null,
+      };
+      try {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
+          entry.outcome = "unknownHome";
+          return unknownHome;
+        }
+        // Only a cached Home is looked up, so nobody can spend the photo quota on other addresses.
+        const looked = photos ? await photos.lookUp(found.home.address) : null;
+        const listing = looked && "photos" in looked ? looked : null;
+        const shown = listing?.photos ?? [];
+        Object.assign(entry, photoOutcome(looked), { photos: shown.length });
+        const answer: ZillowListing = { photos: shown, description: listing?.description ?? null };
+        entry.description = answer.description !== null;
+        return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
+      } finally {
+        if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);
+        log({ ...entry, durationMs: Math.round(performance.now() - started) });
+      }
+    },
+  );
+
   return server;
+}
+
+// How a lookup ended, in zillow_listing's log words: no lookup when photos are off.
+function photoOutcome(looked: PhotoLookup | null): Pick<ZillowListingLog, "outcome" | "noPhotos"> {
+  if (!looked) return { outcome: "off" };
+  if ("noPhotos" in looked) return { outcome: "noPhotos", noPhotos: looked.noPhotos };
+  if (looked.photos.length === 0) return { outcome: "noPhotos", noPhotos: "none" };
+  return { outcome: looked.source === "cache" ? "photosFromCache" : "photosFetched" };
 }
