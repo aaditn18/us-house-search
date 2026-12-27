@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
+import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
@@ -12,16 +13,22 @@ afterEach(cleanup);
  * latest result or cancel. Like ChatGPT, it starts every widget inline, offers inline and fullscreen (the spike's
  * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check). Our
  * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
- * earlier one, null for a chat it can't name; `serverDown` is a call that fails.
+ * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
+ * as its server tests pin down, and the host records each model context update and chat message, refusing the update
+ * when `contextFails`, as the bridge does by throwing.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
   newest = true,
   serverDown = false,
+  refined = async () => ({ isError: true }),
+  contextFails = false,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
   serverDown?: boolean;
+  refined?: (args: Record<string, unknown>) => Promise<ToolResult>;
+  contextFails?: boolean;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -31,6 +38,9 @@ function fakeHost({
   const modeChanges = new Set<() => void>();
   const requested: DisplayMode[] = [];
   const toolCalls: string[] = [];
+  const refines: Record<string, unknown>[] = [];
+  const contexts: string[] = [];
+  const messages: string[] = [];
   const subscribe = <T,>(all: Set<T>, listener: T) => {
     all.add(listener);
     return () => {
@@ -56,11 +66,22 @@ function fakeHost({
       requested.push("fullscreen");
       if (offered.includes("fullscreen")) setMode("fullscreen");
     },
-    callServerTool: async (name) => {
+    callServerTool: async (name, args) => {
       toolCalls.push(name);
       if (serverDown) throw new Error("The server can't be reached.");
+      if (name === "refine_search") {
+        refines.push(args);
+        return refined(args);
+      }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       return { structuredContent: { newest } };
+    },
+    updateModelContext: async (text) => {
+      if (contextFails) throw new Error("The host refused the context update.");
+      contexts.push(text);
+    },
+    sendMessage: async (text) => {
+      messages.push(text);
     },
   };
   const deliver = (result: ToolResult) =>
@@ -77,6 +98,9 @@ function fakeHost({
     host,
     requested,
     toolCalls,
+    refines,
+    contexts,
+    messages,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
@@ -278,4 +302,129 @@ test("a new result starts the panel again at its first 10 Homes", async () => {
 
   expect(cardsShown()).toBe(10);
   expect(screen.getByText("1 Other St")).toBeTruthy();
+});
+
+// A result the Results Panel can edit: real Criteria, with chips as the server builds them (ticket #52).
+const panelCriteria: Criteria = {
+  city: "Austin, TX",
+  status: "forSale",
+  price: { max: 600000 as Dollars, priority: "must" },
+  beds: { min: 3, priority: "must" },
+};
+const withoutBeds: Criteria = {
+  city: "Austin, TX",
+  status: "forSale",
+  price: { max: 600000 as Dollars, priority: "must" },
+};
+function editableResult(homes: Home[], criteria = panelCriteria): ToolResult {
+  const delivered = searchResult(homes);
+  const parts = { criteria, uncheckedRequests: [], chips: chipsFor(criteria, []) };
+  return { ...delivered, structuredContent: { ...(delivered.structuredContent as object), ...parts } };
+}
+
+test("pressing a chip's × runs refine_search without it and shows its answer in place, from its first 10 Homes", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, refines, deliver } = fakeHost({
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult(manyHomes(30, "Copy St")));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
+  expect(screen.getByRole("status").textContent).toBe("Updating…");
+  await act(async () => answer(editableResult(manyHomes(30, "New St"), withoutBeds)));
+
+  expect(refines).toEqual([{ criteria: withoutBeds, uncheckedRequests: [] }]);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("1 New St")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove 3+ bd" })).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("after a panel refinement, the widget tells the model the new criteria and the change, and adds no chat message", async () => {
+  const { host, contexts, messages, deliver } = fakeHost({
+    refined: async () => editableResult([home("9 New St")], withoutBeds),
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(contexts).toHaveLength(1);
+  expect(contexts[0]).toContain("The person changed the search in the panel: removed 3+ bd.");
+  expect(contexts[0]).toContain(JSON.stringify({ criteria: withoutBeds, uncheckedRequests: [] }));
+  expect(messages).toEqual([]);
+});
+
+test("when the model's context can't be updated, the widget sends the refinement as the person's chat message instead", async () => {
+  const { host, contexts, messages, deliver } = fakeHost({
+    refined: async () => editableResult([home("9 New St")], withoutBeds),
+    contextFails: true,
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(contexts).toEqual([]);
+  expect(messages).toEqual(["I changed the search in the panel: removed 3+ bd."]);
+});
+
+test.each([
+  ["answers with an error", async (): Promise<ToolResult> => ({ isError: true })],
+  [
+    "can't be reached",
+    async (): Promise<ToolResult> => {
+      throw new Error("The server can't be reached.");
+    },
+  ],
+])("when refine_search %s, the panel keeps its search, says to try again, and doesn't retry", async (_, refined) => {
+  const { host, refines, contexts, messages, deliver } = fakeHost({ refined });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  expect(screen.getByRole("alert").textContent).toBe("Couldn't update the search. Try again.");
+  expect(screen.getByText("4217 Berkman Dr")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove 3+ bd" })).toBeTruthy();
+  expect(refines).toHaveLength(1);
+  expect([contexts, messages]).toEqual([[], []]);
+});
+
+test("keyboard focus stays on the × while a Refinement runs, then moves to the new search's chips", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, deliver } = fakeHost({
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+  const remove = screen.getByRole("button", { name: "Remove 3+ bd" });
+  remove.focus();
+
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(remove);
+  await act(async () => answer(editableResult([home("9 New St")], withoutBeds)));
+
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Criteria" }));
+});
+
+test("when a Refinement fails, keyboard focus stays on the × that started it", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+  const remove = screen.getByRole("button", { name: "Remove 3+ bd" });
+  remove.focus();
+
+  await act(async () => fireEvent.click(remove));
+
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(document.activeElement).toBe(remove);
 });

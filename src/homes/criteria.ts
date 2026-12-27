@@ -181,8 +181,28 @@ export function criteriaOf(criteria: Criteria): Criterion[] {
 export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[] {
   return [
     ...criteriaOf(criteria).map(({ label, priority, wish }) => ({ label: chipLabel(label, priority, wish), priority })),
-    ...uncheckedRequests.map((request) => ({ label: `Can't check: ${request}`, priority: "unchecked" as const })),
+    ...uncheckedRequests.map((request) => ({ label: uncheckedLabel(request), priority: "unchecked" as const })),
   ];
+}
+
+const uncheckedLabel = (request: string) => `Can't check: ${request}`;
+
+/** A search as the Results Panel refines it and refine_search runs it: its Criteria and Unchecked Requests. */
+export type RefinedSearch = { criteria: Criteria; uncheckedRequests: string[] };
+
+/**
+ * The search without the chip with this label, as the chip's × removes it: null for City and Status, which every
+ * search needs, and for a label no chip has.
+ */
+export function withoutChip({ criteria, uncheckedRequests }: RefinedSearch, label: string): RefinedSearch | null {
+  const request = uncheckedRequests.find((each) => uncheckedLabel(each) === label);
+  if (request !== undefined)
+    return { criteria, uncheckedRequests: uncheckedRequests.filter((each) => each !== request) };
+  const chip = criteriaOf(criteria).find(({ label: own, priority, wish }) => chipLabel(own, priority, wish) === label);
+  if (!chip || chip.field === "city" || chip.field === "status") return null;
+  const rest = { ...criteria };
+  delete rest[chip.field];
+  return { criteria: rest, uncheckedRequests };
 }
 
 /**
@@ -190,6 +210,15 @@ export function chipsFor(criteria: Criteria, uncheckedRequests: string[]): Chip[
  * priority change such as "2+ bd" to "Nice: 2+ bd", an added "2+ ba" or a removed "Condo".
  */
 export type Change = { added: string[]; removed: string[]; changed: { from: string; to: string }[] };
+
+/** A Change as the model reads it, one part each: "Under $600k → Under $540k", "added 2+ ba", "removed Condo". */
+export function changeParts({ added, removed, changed }: Change): string[] {
+  return [
+    ...changed.map(({ from, to }) => `${from} → ${to}`),
+    ...added.map((words) => `added ${words}`),
+    ...removed.map((words) => `removed ${words}`),
+  ];
+}
 
 /** The change from the previous Criteria to these, each fact paired with its own. */
 export function changeBetween(previous: Criteria, criteria: Criteria): Change {

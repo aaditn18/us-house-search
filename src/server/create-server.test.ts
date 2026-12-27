@@ -1163,9 +1163,11 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
 
   const { tools } = await client.listTools();
 
-  // The second tool is the widget's own, which the model never sees (ADR 0004).
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "is_newest_search"]);
-  expect((tools[1]?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
+  // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
+  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search"]);
+  const visibility = ({ _meta }: { _meta?: unknown }) =>
+    (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -2543,4 +2545,77 @@ test("only a chat's newest answer is told it is the newest, so an earlier search
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Ticket #52: the Results Panel's chip edits run through refine_search, a tool only the widget calls.
+const refine = (client: Client, args: Record<string, unknown>, meta?: Record<string, unknown>) =>
+  client.callTool({ name: "refine_search", arguments: args, ...(meta ? { _meta: meta } : {}) });
+
+test("refine_search is listed for the widget only, takes no typed words, and checks its Criteria as search_homes does", async () => {
+  const client = await connect();
+
+  const { tools } = await client.listTools();
+  const tool = tools.find(({ name }) => name === "refine_search");
+  const invalid = await refine(client, {
+    criteria: austinWith({ status: "forSale", beds: { min: 4, max: 2, priority: "must" } }),
+  });
+
+  expect((tool?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
+  expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual(["criteria", "uncheckedRequests"]);
+  expect(invalid.isError).toBe(true);
+  expect(JSON.stringify(invalid.content)).toContain("criteria.beds.min must be at most criteria.beds.max");
+});
+
+test("refine_search answers the panel's Criteria with the same result search_homes gives for them", async () => {
+  const client = await connect();
+  const criteria = austinWith({ status: "forSale", beds: { min: 3, priority: "must" } });
+
+  const searched = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "3+ bed homes for sale in Austin", criteria, uncheckedRequests: ["charming"] },
+  });
+  const refined = await refine(client, { criteria, uncheckedRequests: ["charming"] });
+
+  const { query, ...rest } = searched.structuredContent as Record<string, unknown>;
+  expect(refined.isError ?? false).toBe(false);
+  expect(refined.structuredContent).toEqual({ query: "", ...rest });
+  expect((refined._meta as { homes: unknown[] }).homes).toEqual((searched._meta as { homes: unknown[] }).homes);
+});
+
+test("refine_search runs no query check: a sale price under $25,000 search_homes rejects still gets its answer", async () => {
+  const client = await connect();
+  const criteria = austinWith({ status: "forSale", price: { max: 20000, priority: "must" } });
+
+  const searched = await client.callTool({ name: "search_homes", arguments: { query: "homes in Austin", criteria } });
+  const refined = await refine(client, { criteria });
+
+  expect(searched.isError).toBe(true);
+  expect(refined.isError ?? false).toBe(false);
+  expect((refined.structuredContent as { chips: { label: string }[] }).chips.map(({ label }) => label)).toContain(
+    "Under $20k",
+  );
+});
+
+test("a panel edit becomes the chat's last search, so the next chat refinement's change starts from the panel", async () => {
+  const alex = chat("user-7f3a", "chat-91c2");
+  const shared = await connect();
+  const asked = (query: string, criteria: Record<string, unknown>) =>
+    shared.callTool({ name: "search_homes", arguments: { query, criteria: austinWith(criteria) }, _meta: alex });
+  const change = (result: { structuredContent?: unknown }) => (result.structuredContent as { change: unknown }).change;
+
+  await asked("3+ bed homes for sale in Austin under $600k", {
+    status: "forSale",
+    price: { max: 600000, priority: "must" },
+    beds: { min: 3, priority: "must" },
+  });
+  // The person removes the 3+ bd chip in the panel.
+  const edited = await refine(
+    shared,
+    { criteria: austinWith({ status: "forSale", price: { max: 600000, priority: "must" } }) },
+    alex,
+  );
+  const cheaper = await asked("show cheaper ones", { status: "forSale", price: { max: 540000, priority: "must" } });
+
+  expect(change(edited)).toEqual({ added: [], removed: ["3+ bd"], changed: [] });
+  expect(change(cheaper)).toEqual({ added: [], removed: [], changed: [{ from: "Under $600k", to: "Under $540k" }] });
 });

@@ -25,6 +25,10 @@ export type Host = {
   requestFullscreen: () => Promise<void>;
   /** Calls one of our server's tools through ChatGPT, which sends the chat's ids with it, as with the model's calls. */
   callServerTool: (name: string, args: Record<string, unknown>) => Promise<ToolResult>;
+  /** Replaces what the model is told about the widget, for its next turn; fails when ChatGPT refuses it. */
+  updateModelContext: (text: string) => Promise<void>;
+  /** Sends text to the chat as the person's own message; fails when ChatGPT refuses it. */
+  sendMessage: (text: string) => Promise<void>;
 };
 
 function listeners<T extends unknown[]>() {
@@ -87,5 +91,12 @@ export function hostFrom(app: App): Host {
     onDisplayModeChange: modeChanges.add,
     requestFullscreen: async () => report((await app.requestDisplayMode({ mode: "fullscreen" })).mode),
     callServerTool: (name, args) => app.callServerTool({ name, arguments: args }),
+    updateModelContext: async (text) => {
+      await app.updateModelContext({ content: [{ type: "text", text }] });
+    },
+    sendMessage: async (text) => {
+      const { isError } = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+      if (isError) throw new Error("ChatGPT refused the chat message.");
+    },
   };
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { changeParts } from "../homes/criteria.ts";
 import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts";
-import { HomeCards, ResultsPanel } from "./home-cards.tsx";
-import type { Host } from "./host.ts";
+import { HomeCards, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
+import type { Host, ToolResult } from "./host.ts";
 
 // How old an answer may be and still take the side panel, only when our server can't name the chat (ChatGPT sent no
 // ids, or the call failed): ChatGPT shows an answer within seconds of the server making it, while a restarted
@@ -26,11 +27,50 @@ async function isNewest(host: Host, searchedAt: number): Promise<boolean | null>
   }
 }
 
-// Each arriving result is numbered, so the Results Panel starts its paging again for a new one (ticket #53).
+// Each arriving result is numbered, so the Results Panel starts its paging again for a new one (ticket #53), a panel
+// Refinement's answer included.
 type View =
   | { kind: "searching" }
   | { kind: "failed" }
-  | { kind: "results"; result: SearchResult; homes: Home[]; arrival: number };
+  | { kind: "results"; result: SearchResult; homes: Home[]; arrival: number; refined?: boolean };
+
+/** A search tool's answer as the widget renders it, or null for an error or an answer without its Homes. */
+function answerOf({ isError, structuredContent, _meta }: ToolResult): { result: SearchResult; homes: Home[] } | null {
+  // Our own server built both parts from parsed values, so they need no second parse here. The full Homes come in
+  // _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
+  const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
+  if (!isError && structuredContent && !homes) console.error("A search result arrived without _meta.homes");
+  return isError || !structuredContent || !homes ? null : { result: structuredContent as SearchResult, homes };
+}
+
+// What the model is told after a Refinement in the panel, for its next turn: its Change, and the search the panel now
+// shows, since the model never sees refine_search's answer (spec #49). ChatGPT keeps only a widget's last update, so it
+// says it holds until a later search_homes call replaces it, never as a standing instruction.
+function refinementContext(
+  { criteria, uncheckedRequests, change }: PanelRefinement,
+  { summary, cheaperMax }: SearchResult,
+) {
+  return [
+    `The person changed the search in the panel: ${changeParts(change).join("; ")}.`,
+    `Until a later search_homes call replaces it, refine from this search: ${JSON.stringify({ criteria, uncheckedRequests })}.`,
+    `The panel now shows: ${summary} cheaperMax: ${JSON.stringify(cheaperMax)}.`,
+  ].join(" ");
+}
+
+/**
+ * Tells the model about a panel refinement, or, when ChatGPT refuses that, sends it as the person's chat message, so the
+ * chat and the panel never disagree.
+ */
+async function tellModel(host: Host, refinement: PanelRefinement, result: SearchResult) {
+  try {
+    await host.updateModelContext(refinementContext(refinement, result));
+  } catch (error) {
+    console.error("Updating the model's context failed, so the refinement goes to the chat:", error);
+    await host
+      .sendMessage(`I changed the search in the panel: ${changeParts(refinement.change).join("; ")}.`)
+      .catch((failed: unknown) => console.error("Sending the refinement to the chat failed:", failed));
+  }
+}
 
 /**
  * Renders each search_homes result: as the Results Panel in ChatGPT's side panel, which it asks for when its result
@@ -39,23 +79,18 @@ type View =
 export function Widget({ host }: { host: Host }) {
   const [view, setView] = useState<View>({ kind: "searching" });
   const [mode, setMode] = useState(() => host.displayMode().mode);
+  const [refining, setRefining] = useState<"updating" | "failed" | null>(null);
 
   useEffect(() => {
     const unsubscribe = [
       host.onDisplayModeChange(() => setMode(host.displayMode().mode)),
-      host.onToolResult(({ isError, structuredContent, _meta }) => {
-        // Our own server built both parts from parsed values, so they need no second parse here. The full Homes
-        // come in _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
-        const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
-        if (!isError && structuredContent && !homes) console.error("search_homes result arrived without _meta.homes");
-        if (isError || !structuredContent || !homes) setView({ kind: "failed" });
+      host.onToolResult((delivered) => {
+        const { _meta } = delivered;
+        const answer = answerOf(delivered);
+        setRefining(null);
+        if (!answer) setView({ kind: "failed" });
         else
-          setView((last) => ({
-            kind: "results",
-            result: structuredContent as SearchResult,
-            homes,
-            arrival: last.kind === "results" ? last.arrival + 1 : 0,
-          }));
+          setView((last) => ({ kind: "results", ...answer, arrival: last.kind === "results" ? last.arrival + 1 : 0 }));
         // Only for the chat's newest answer: ChatGPT restarts a widget on a reload or a scroll back with its old
         // answer, and asking then would take the panel from a newer search. A mode ChatGPT doesn't offer can't be
         // granted, so the widget stays the carousel there.
@@ -77,9 +112,42 @@ export function Widget({ host }: { host: Host }) {
     };
   }, [host]);
 
+  // A panel refinement runs refine_search, whose answer comes back only to this call, never as a tool result (spec #49).
+  const refine = async (refinement: PanelRefinement) => {
+    setRefining("updating");
+    const { criteria, uncheckedRequests } = refinement;
+    const answer = await host
+      .callServerTool("refine_search", { criteria, uncheckedRequests })
+      .then(answerOf)
+      .catch((error: unknown) => {
+        console.error("The panel refinement failed:", error);
+        return null;
+      });
+    // Nothing retries by itself: the previous search stays until the person refines again.
+    if (!answer) return setRefining("failed");
+    setRefining(null);
+    setView((last) => {
+      // The search bar keeps the person's own words, since a panel refinement has none (spec #49).
+      const query = last.kind === "results" ? last.result.query : answer.result.query;
+      const arrival = last.kind === "results" ? last.arrival + 1 : 0;
+      return { kind: "results", result: { ...answer.result, query }, homes: answer.homes, arrival, refined: true };
+    });
+    await tellModel(host, refinement, answer.result);
+  };
+
   const layout = mode === "fullscreen" ? "panel" : "carousel";
   if (view.kind === "results") {
-    return <HomeCards key={view.arrival} result={view.result} homes={view.homes} layout={layout} />;
+    return (
+      <HomeCards
+        key={view.arrival}
+        result={view.result}
+        homes={view.homes}
+        layout={layout}
+        onRefine={(refinement) => void refine(refinement)}
+        refining={refining}
+        focusChips={view.refined ?? false}
+      />
+    );
   }
   const message = <p>{view.kind === "failed" ? "No homes to show for this request." : "Searching homes…"}</p>;
   return layout === "panel" ? <ResultsPanel>{message}</ResultsPanel> : message;
