@@ -225,6 +225,30 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .quick-look article p { margin: 0; }
 /* The Quick Look's larger map loads under the shown one, out of sight, until HomePicture swaps it in. */
 .tile img.sharper { opacity: 0; pointer-events: none; }
+.picture-switch { display: flex; gap: 4px; min-width: 0; margin: 0 0 8px; padding: 0; border: 0; }
+.picture-switch button {
+  min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.picture-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); }
+.picture-switch button:focus-visible, .gallery:focus-visible, .photo-step:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+/* A horizontal drag is the gallery's swipe, so only vertical scrolling stays with the page. */
+.gallery { position: relative; touch-action: pan-y; user-select: none; border-radius: var(--border-radius-lg, 12px); }
+/* A listing photo is shown whole, as Zillow frames it, rather than cropped to the map's shape. */
+.gallery .tile { background: #000000; }
+.gallery .tile img { object-fit: contain; }
+.photo-step {
+  position: absolute; top: 50%; width: 36px; height: 36px; transform: translateY(-50%);
+  border: none; border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #ffffff; font-size: 20px; cursor: pointer;
+}
+.photo-step.previous { left: 8px; }
+.photo-step.next { right: 8px; }
+.counter {
+  position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: var(--border-radius-sm, 6px);
+  background: rgb(0 0 0 / 0.6); color: #ffffff; font-size: 12px; font-weight: 600;
+}
 .quick-look .listed { margin-top: 12px; font-size: 13px; color: var(--muted); }
 .quick-look article .price { margin-top: 4px; font-size: 28px; font-weight: 700; }
 .quick-look h3 { margin: 2px 0 0; font-size: 16px; font-weight: 500; }
@@ -239,8 +263,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .fact-grid dt { font-size: 12px; color: var(--muted); }
 .fact-grid dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
-.history li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
+.history .status-line { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; color: var(--text); }
 .history p, .quick-look .loading { font-size: 14px; color: var(--muted); }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }

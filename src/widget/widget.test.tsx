@@ -6,7 +6,10 @@ import type { Dollars, Home, HomeFacts, HomeId, IsoDateTime, SearchResult, Squar
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 /**
  * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
@@ -19,7 +22,8 @@ afterEach(cleanup);
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
  * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
  * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
- * answers with `details`, as its server tests pin down, and records each Home id it is asked for.
+ * answers with `details`, as its server tests pin down, and records each Home id it is asked for; home_photos answers
+ * with `photosFor`, no photos by default, and records each id too.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -33,6 +37,7 @@ function fakeHost({
   panelFails = false,
   linkFails = false,
   details = async () => ({ isError: true }),
+  photosFor = async () => ({ structuredContent: { photos: [] } }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -45,6 +50,7 @@ function fakeHost({
   panelFails?: boolean;
   linkFails?: boolean;
   details?: (args: Record<string, unknown>) => Promise<ToolResult>;
+  photosFor?: (args: Record<string, unknown>) => Promise<ToolResult>;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -59,6 +65,7 @@ function fakeHost({
   const messages: string[] = [];
   const opened: string[] = [];
   const homeRequests: unknown[] = [];
+  const photoRequests: unknown[] = [];
   let refusals = 0;
   // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
   let releaseNewest = () => {};
@@ -100,6 +107,10 @@ function fakeHost({
         homeRequests.push(args.id);
         return details(args);
       }
+      if (name === "home_photos") {
+        photoRequests.push(args.id);
+        return photosFor(args);
+      }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       await newestHeld;
       return { structuredContent: { newest } };
@@ -139,6 +150,7 @@ function fakeHost({
     messages,
     opened,
     homeRequests,
+    photoRequests,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
@@ -796,14 +808,23 @@ test("clicking a card in the Results Panel opens the Quick Look on that Home, wi
   expect(factOf("Days on market")).toBe("481");
   expect(factOf("MLS")).toBe("UnlockMLS #8822045");
   expect(factOf("County")).toBe("Travis");
-  const history = within(within(look).getByRole("region", { name: "Listing history" })).getAllByRole("listitem");
-  expect(history.map((event) => event.textContent)).toEqual([
-    "Aug 31, 2025Listed for sale$250,000",
-    "Mar 2, 2024Listed for sale$265,000 · off market May 1, 2024",
-  ]);
+  // Only the newest listing event shows, as the Home's listing status; the older one stays out.
+  const status = within(look).getByRole("region", { name: "Listing status" });
+  expect(status.querySelector("p")?.textContent).toBe("Aug 31, 2025Listed for sale$250,000");
+  expect(within(look).queryByText(/Mar 2, 2024/)).toBeNull();
 });
 
-test("each fact RentCast lacks says unknown, the listing history too", async () => {
+test("a Listing that came off the market says so in its listing status", async () => {
+  const removed = { date: "2024-03-02", event: "Sale Listing", price: 265000, removedDate: "2024-05-01T00:00:00.000Z" };
+  await openedPanel({ details: answered({ ...facts, history: [removed] } as unknown as HomeFacts) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  const status = within(quickLook()).getByRole("region", { name: "Listing status" });
+  expect(status.querySelector("p")?.textContent).toBe("Mar 2, 2024Listed for sale$265,000 · off market May 1, 2024");
+});
+
+test("each fact RentCast lacks says unknown, the listing status too", async () => {
   await openedPanel({ details: answered(unknownFacts) });
 
   await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
@@ -811,7 +832,7 @@ test("each fact RentCast lacks says unknown, the listing history too", async () 
   for (const label of ["Year built", "Lot size", "HOA fee", "Price per sq ft", "Days on market", "MLS", "County"]) {
     expect(factOf(label)).toBe("unknown");
   }
-  expect(within(screen.getByRole("region", { name: "Listing history" })).getByText("unknown")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Listing status" })).getByText("unknown")).toBeTruthy();
 });
 
 test("a rent's price per square foot is per month, to the cent", async () => {
@@ -1118,5 +1139,190 @@ test("when ChatGPT refuses the open Home's context update, nothing is sent to th
 
   expect(messages).toEqual([]);
   expect(quickLook()).toBeTruthy();
+  errors.mockRestore();
+});
+
+// Listing photos (ticket #72): home_photos's photos, on Zillow's image servers, as its server test pins them down.
+const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_scaled_within_1536_1152.jpg`;
+const threePhotos = [photo(1), photo(2), photo(3)];
+const cardMap = "https://homes.example.dev/map/4217?v=1";
+const withPhotos = async ({ id }: Record<string, unknown>): Promise<ToolResult> => ({
+  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [] },
+});
+// How long a Home stays open before its photos are asked for (spec #68, Plan Changes).
+const DWELL_MS = 500;
+// The clock is a boundary, so these tests run it by hand: a Home's photos come only after it has stayed open.
+async function photoPanel() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  return openedPanel({ photosFor: withPhotos }, mappedHomes());
+}
+const stay = () => act(async () => vi.advanceTimersByTimeAsync(DWELL_MS));
+async function openAndStay(address: string) {
+  await act(async () => fireEvent.click(openButton(address)));
+  await stay();
+}
+const mapOf = (id: string) => `${cardMap}&home=${encodeURIComponent(id)}`;
+const mappedHomes = () => threeHomes().map((listed) => ({ ...listed, mapUrl: mapOf(listed.id) }));
+const shownPhoto = () => within(quickLook()).getByRole("img", { name: /^Photo \d+ of 3/ }) as HTMLImageElement;
+const counter = () => within(quickLook()).getByText(/^\d+ \/ 3$/).textContent;
+
+test("a Home with listing photos opens on a gallery that steps by button and by arrow key, with an n / N counter", async () => {
+  await photoPanel();
+
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(shownPhoto().src).toBe(photo(1));
+  expect(shownPhoto().alt).toBe("Photo 1 of 3 of 4217 Berkman Dr");
+  expect(counter()).toBe("1 / 3");
+  // A screen reader hears the counter change as the photo steps.
+  expect(within(quickLook()).getByText("1 / 3").getAttribute("aria-live")).toBe("polite");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect([shownPhoto().src, counter()]).toEqual([photo(2), "2 / 3"]);
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("3 / 3");
+  // Past the last photo comes the first again.
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowLeft" }));
+  expect(counter()).toBe("3 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous photo" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("the gallery swipes: a drag to the left shows the next photo, to the right the one before, and a tap neither", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  const swipe = (from: number, to: number) =>
+    act(async () => {
+      fireEvent.pointerDown(gallery, { clientX: from, pointerType: "touch" });
+      fireEvent.pointerUp(gallery, { clientX: to, pointerType: "touch" });
+    });
+
+  await swipe(300, 100);
+  expect(counter()).toBe("2 / 3");
+  await swipe(100, 300);
+  expect(counter()).toBe("1 / 3");
+  await swipe(200, 195);
+  expect(counter()).toBe("1 / 3");
+});
+
+test("the gallery's Map button shows the Home's map, and its Photos button the photo it was on", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+
+  const picture = within(quickLook()).getByRole("group", { name: "Picture" });
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Map" })));
+
+  const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(within(picture).getByRole("button", { name: "Map" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(picture).getByRole("button", { name: "Photos" }).getAttribute("aria-pressed")).toBe("false");
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Photos" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("a gallery photo that fails to load shows the Home's map in its place", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  await act(async () => fireEvent.error(shownPhoto()));
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" })).toBeTruthy();
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect(shownPhoto().src).toBe(photo(2));
+});
+
+test("with no photos, the Quick Look shows the map, with no gallery and no error", async () => {
+  await photoPanel();
+
+  await openAndStay("1907 Cedar Ave, Austin, TX 78723");
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  expect(within(quickLook()).queryByRole("group", { name: "Picture" })).toBeNull();
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("once a Home's photos are found, its grid, compact and carousel cards show its first photo, and others keep their map", async () => {
+  const { setMode } = await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  const compact = screen.getByRole("list", { name: "Homes in this search" });
+  // A compact card's picture is decorative, since its street sits beside it.
+  expect([...compact.querySelectorAll("img")].map((img) => img.src)).toEqual([
+    photo(1),
+    mapOf("1907 Cedar Ave"),
+    mapOf("6604 Shadywood Dr"),
+  ]);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const cards = within(screen.getByRole("list", { name: "Homes" }));
+  expect((cards.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+  expect(cards.getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  // The same widget drops back into the chat as an earlier search's carousel, and keeps what it found.
+  await setMode("inline");
+  const carousel = within(screen.getByRole("list", { name: "Homes" }));
+  expect((carousel.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+});
+
+test("a card photo that fails to load falls back to the map, and the map to the street", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const card = () => within(screen.getByRole("list", { name: "Homes" }).children[0] as HTMLElement);
+
+  await act(async () => fireEvent.error(card().getByRole("img", { name: "Photo of 4217 Berkman Dr" })));
+  const map = card().getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  await act(async () => fireEvent.error(map));
+
+  expect(card().queryByRole("img")).toBeNull();
+  expect(card().getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
+});
+
+test("a Home's facts come at once, and its photos only once it has stayed open half a second", async () => {
+  const { homeRequests, photoRequests } = await photoPanel();
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(homeRequests).toEqual(["4217 Berkman Dr"]);
+  expect(photoRequests).toEqual([]);
+  // Stepping on before half a second spends no photo request on the Home passed.
+  await act(async () => vi.advanceTimersByTimeAsync(DWELL_MS - 100));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await stay();
+
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "1907 Cedar Ave", "6604 Shadywood Dr"]);
+  expect(photoRequests).toEqual(["6604 Shadywood Dr"]);
+});
+
+test("a Home whose photos were asked for is never asked again while the widget lives", async () => {
+  const { photoRequests } = await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(photoRequests).toEqual(["4217 Berkman Dr"]);
+  expect(shownPhoto().src).toBe(photo(1));
+});
+
+test("stepping to the next Home shows only its own picture, never the one before beside it", async () => {
+  const errors = vi.spyOn(console, "error");
+  const sharper = (id: string) => `${mapOf(id)}&size=quickLook`;
+  const details = async ({ id }: Record<string, unknown>) => answered(facts, sharper(String(id)))();
+  await openedPanel({ details }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await act(async () => fireEvent.load(quickLook().querySelector("img.sharper") as HTMLImageElement));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  const maps = [...quickLook().querySelectorAll(".tile")].map((tile) => tile.querySelector("img")?.alt);
+  expect(maps).toEqual(["Map of 1907 Cedar Ave"]);
+  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
   errors.mockRestore();
 });

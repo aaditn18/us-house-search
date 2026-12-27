@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { cacheFile, readJson, writeWhole } from "../cache/api-cache.ts";
+import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
 import { type CoveredCity, coveredCities } from "./covered-cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
@@ -44,12 +44,11 @@ export type RentCastSettings = {
 
 // RentCast's most per request; a city with more Listings than this is cached as a Sample (ADR 0002).
 const LIMIT = 500;
-const DAY_MS = 24 * 60 * 60 * 1000;
 // A Snapshot is refreshed once it is this old (spec #11).
 const EXPIRES_AFTER_DAYS = 14;
 // RentCast bills past 50 requests a month and has no hard cap, so the app stops itself at 45 in any 31 days: that
 // covers every billing month, whatever day it starts, and leaves room for a few manual requests.
-export const CAP = { requests: 45, days: 31 };
+export const CAP: RequestCap = { requests: 45, days: 31 };
 const endpoints: Record<ListingKind, string> = { sale: "listings/sale", rental: "listings/rental/long-term" };
 
 // One saved response, in the repo's API cache format (CLAUDE.md, External APIs).
@@ -67,9 +66,6 @@ const rentCastAnswer = z.object({
   body: z.array(z.unknown()),
 });
 
-// When each RentCast request was sent, newest last, so the cap counts the app's own requests.
-const ledgerEntries = z.array(z.iso.datetime());
-
 /** RentCast behind the Listings provider port: cache first, refreshed after 14 days, capped (ADR 0002). */
 export function createRentCastProvider({
   cacheDir,
@@ -78,7 +74,7 @@ export function createRentCastProvider({
   fetch = globalThis.fetch,
   now = () => new Date(),
 }: RentCastSettings): ListingsProvider {
-  const ledger = requestLedger(join(cacheDir, "ledger", "rentcast.json"), now);
+  const ledger = requestLedger(join(cacheDir, "ledger", "rentcast.json"), CAP, now);
   const ageInDays = (saved: SavedResponse) => Math.floor((now().getTime() - Date.parse(saved.fetchedAt)) / DAY_MS);
 
   // The first failed request, after which none is sent until a restart: an outage or a bad key would otherwise make
@@ -148,36 +144,6 @@ export function createRentCastProvider({
       return toSnapshot(fetched, "live", 0);
     },
     requestsUsed: () => ledger.used(),
-  };
-}
-
-/**
- * The app's own count of RentCast requests, kept on disk so a restart doesn't reset it. Calls run one at a time, so
- * a city's sale and rental Snapshots, fetched together, can't both take the last request left.
- */
-// shortcut: one process only, since two (the fill script beside a live server) could each write back their own list
-// and drop a request; add a lock file if both ever run live together.
-function requestLedger(file: string, now: () => Date) {
-  let queue: Promise<unknown> = Promise.resolve();
-  const inWindow = async () => {
-    const since = now().getTime() - CAP.days * DAY_MS;
-    return ledgerEntries.parse((await readJson(file)) ?? []).filter((sent) => Date.parse(sent) > since);
-  };
-  const serially = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = queue.then(work);
-    queue = result.catch(() => {});
-    return result;
-  };
-  return {
-    used: () => serially(async () => (await inWindow()).length),
-    /** Records one request about to be sent, or answers false at the cap. Counted before sending, since a sent request is billed. */
-    take: () =>
-      serially(async () => {
-        const sent = await inWindow();
-        if (sent.length >= CAP.requests) return false;
-        await writeWhole(file, [...sent, now().toISOString()]);
-        return true;
-      }),
   };
 }
 

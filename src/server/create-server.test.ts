@@ -4,9 +4,11 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test, vi } from "vitest";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
+import { fakeSerpApi } from "../../tests/serpapi-fixtures.ts";
 import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
+import { createSerpApiPhotos, type ListingPhotos } from "../photos/serpapi-photos.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
 import { createServer } from "./create-server.ts";
 
@@ -22,6 +24,7 @@ async function connect(
     readWidgetHtml?: () => Promise<string>;
     memory?: ChatMemory;
     cached?: () => Promise<CachedListings>;
+    photos?: ListingPhotos | null;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
@@ -32,6 +35,7 @@ async function connect(
     maps: inputs.maps ?? null,
     memory: inputs.memory ?? createChatMemory(),
     cached: inputs.cached ?? (async () => new Map()),
+    photos: inputs.photos ?? null,
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -1188,10 +1192,16 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   const { tools } = await client.listTools();
 
   // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
-  expect(tools.map((tool) => tool.name)).toEqual(["search_homes", "refine_search", "is_newest_search", "open_home"]);
+  expect(tools.map((tool) => tool.name)).toEqual([
+    "search_homes",
+    "refine_search",
+    "is_newest_search",
+    "open_home",
+    "home_photos",
+  ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"]]);
+  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -1804,6 +1814,28 @@ test("the widget resource lets images load only from the server's public origin,
     ui: { csp: { resourceDomains: [] } },
     "openai/widgetCSP": { resource_domains: [], connect_domains: [], redirect_domains: ["https://www.zillow.com"] },
   });
+});
+
+test("the widget resource lets images load from Zillow's image servers only when listing photos are on", async () => {
+  const maps = await mapsWith({ publicUrl: "https://homes.example.dev", geoapifyKey: "map-key" });
+  const photos = createSerpApiPhotos({ source: "serpapi", apiKey: "serp-key", cacheDir: await emptyCacheDir() });
+  const on = await connect({ maps, photos });
+  const off = await connect({ maps, photos: null });
+
+  const [withPhotos] = (await on.readResource({ uri: await widgetUri(on) })).contents;
+  const [withoutPhotos] = (await off.readResource({ uri: await widgetUri(off) })).contents;
+
+  const both = ["https://homes.example.dev", "https://photos.zillowstatic.com"];
+  expect(withPhotos?._meta).toMatchObject({
+    ui: { csp: { resourceDomains: both } },
+    "openai/widgetCSP": { resource_domains: both },
+  });
+  expect(withoutPhotos?._meta).toMatchObject({
+    ui: { csp: { resourceDomains: ["https://homes.example.dev"] } },
+    "openai/widgetCSP": { resource_domains: ["https://homes.example.dev"] },
+  });
+  // A new CSP is a new widget address, so ChatGPT fetches the widget that may load the photos.
+  expect(await widgetUri(on)).not.toBe(await widgetUri(off));
 });
 
 test("a failed map cleanup still returns the search's Homes", async () => {
@@ -2810,4 +2842,131 @@ test("with maps on, open_home answers the Quick Look's own map, larger than the 
   );
   expect(mapUrl.searchParams.get("size")).toBe("quickLook");
   expect(mapUrl.searchParams.get("v")).toMatch(/^[0-9a-f]{12}$/);
+});
+
+// Listing photos (ticket #72): SerpApi's Zillow lookup, replayed from the spike's recorded answers. open_home answers
+// the facts at once, and home_photos the photos, which the widget asks for once a Home has stayed open (spec #68,
+// Plan Changes).
+async function photosFor(serpApi = fakeSerpApi()) {
+  const photos = createSerpApiPhotos({
+    source: "serpapi",
+    apiKey: "serp-key",
+    cacheDir: await emptyCacheDir(),
+    fetch: serpApi.fetch,
+  });
+  return { photos, serpApi };
+}
+const norwegianWood = "11716-Norwegian-Wood-Dr,-Austin,-TX-78758";
+const homePhotos = (client: Client, id: string, meta?: Record<string, unknown>) =>
+  client.callTool({ name: "home_photos", arguments: { id }, ...(meta ? { _meta: meta } : {}) });
+
+test("with photos on, open_home still answers only RentCast's facts and map, and sends no SerpApi request", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const client = await connect({ provider, cached, photos });
+
+  const result = await openHome(client, norwegianWood);
+
+  expect(Object.keys(result.structuredContent ?? {})).toEqual(["facts", "mapUrl"]);
+  expect(serpApi.requests).toEqual([]);
+});
+
+test("home_photos answers a cached Home's listing photos, looked up once by its full address", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos, logged });
+  const meta = chat("user-7f3a", "chat-91c2");
+
+  const first = await homePhotos(client, norwegianWood, meta);
+  const again = await homePhotos(client, norwegianWood, meta);
+
+  const answer = first.structuredContent as { photos: string[] };
+  expect(answer.photos).toHaveLength(35);
+  expect(answer.photos[0]).toMatch(
+    /^https:\/\/photos\.zillowstatic\.com\/fp\/[0-9a-f]+-uncropped_scaled_within_1536_1152\.jpg$/,
+  );
+  expect(again.structuredContent).toEqual(first.structuredContent);
+  expect(serpApi.requests.map((url) => url.searchParams.get("address"))).toEqual([
+    "11716 Norwegian Wood Dr, Austin, TX 78758",
+  ]);
+  expect(logged).toEqual([
+    { event: "home_photos", outcome: "photosFetched", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+    { event: "home_photos", outcome: "photosFromCache", photos: 35, requestsUsed: 1, durationMs: expect.any(Number) },
+  ]);
+  expect(JSON.stringify(logged)).not.toMatch(/Norwegian|11716|zillowstatic|user-7f3a|chat-91c2|Austin/);
+});
+
+// An answer with a property and none of its photos, as SerpApi shapes one, with the lists the spike saw left empty.
+const noImages = { property_results: { images: [] }, schools: [], tax_history: [], price_history: [] };
+
+test.each([
+  [
+    "Zillow doesn't know the address",
+    { status: 200, body: { error: "Zillow hasn't returned any results for this query." } },
+    "notFound",
+  ],
+  ["the request fails", { status: 500, body: {} }, "failed"],
+  ["the answer has no photos", { status: 200, body: noImages }, "none"],
+])("when %s, home_photos answers no photos, not an error, and logs why", async (_, served, why) => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos } = await photosFor(fakeSerpApi(served));
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos, logged });
+
+  const result = await homePhotos(client, norwegianWood);
+
+  expect(result.isError ?? false).toBe(false);
+  expect(result.structuredContent).toEqual({ photos: [] });
+  expect(logged).toEqual([
+    {
+      event: "home_photos",
+      outcome: "noPhotos",
+      noPhotos: why,
+      photos: 0,
+      requestsUsed: 1,
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+test("with photos off, home_photos answers no photos and logs that they are off", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos: null, logged });
+
+  const result = await homePhotos(client, norwegianWood);
+
+  expect(result.structuredContent).toEqual({ photos: [] });
+  expect(logged).toEqual([
+    { event: "home_photos", outcome: "off", photos: 0, requestsUsed: null, durationMs: expect.any(Number) },
+  ]);
+});
+
+test("home_photos answers a Home in no cached Snapshot with an error, and spends no SerpApi request", async () => {
+  const { provider, cached } = await cachedRealAustin();
+  const { photos, serpApi } = await photosFor();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider, cached, photos, logged });
+
+  const result = await homePhotos(client, "1-Nowhere-St,-Austin,-TX-78701");
+
+  expect(result.isError).toBe(true);
+  expect((result.content as { text: string }[])[0]?.text).toBe(
+    "No cached Home has this id: open only a Home from a search result.",
+  );
+  expect(serpApi.requests).toEqual([]);
+  expect(logged).toEqual([expect.objectContaining({ event: "home_photos", outcome: "unknownHome", requestsUsed: 0 })]);
+});
+
+test("home_photos is the widget's own, and says it reaches the outside world only when listing photos are on", async () => {
+  const { photos } = await photosFor();
+  const tool = async (client: Client) => (await client.listTools()).tools.find(({ name }) => name === "home_photos");
+
+  const on = await tool(await connect({ photos }));
+  const off = await tool(await connect({ photos: null }));
+
+  expect(on?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: true });
+  expect(off?.annotations?.openWorldHint).toBe(false);
+  expect((on?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
 });

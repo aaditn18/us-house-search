@@ -13,6 +13,9 @@ import {
 } from "./card-parts.tsx";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// How long a Home stays open before its listing photos are asked for: longer than a press of the arrows, short enough
+// that the photos still come about as the person looks.
+const PHOTO_DWELL_MS = 500;
 // Below about 720 px the side panel is too narrow for the list beside the open Home (spec #68).
 const NARROW = "(max-width: 719px)";
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -40,6 +43,8 @@ export function QuickLook({
   onOpen,
   onBack,
   load,
+  photos,
+  loadPhotos,
   onOpenLink,
 }: {
   /** The search's Homes in the grid's order: the Matches, then the Similar Homes. */
@@ -50,6 +55,10 @@ export function QuickLook({
   onBack: () => void;
   /** open_home's answer for one Home, or null when it failed. */
   load: (home: Home) => Promise<OpenHome | null>;
+  /** Each opened Home's listing photos, by its id, once home_photos has answered. */
+  photos: Record<string, string[]>;
+  /** Asks for one Home's photos; the widget asks each Home at most once. */
+  loadPhotos: (home: Home) => void;
   onOpenLink: (url: string) => Promise<void>;
 }) {
   const narrow = useNarrow();
@@ -69,6 +78,14 @@ export function QuickLook({
     });
   }, [home, load]);
   const answer = answers[home.id];
+  // Photos cost a SerpApi request, so they are asked for only once a Home has stayed open, never for one an arrow
+  // steps past (spec #68, Plan Changes); the facts above come at once.
+  const homePhotos = photos[home.id];
+  useEffect(() => {
+    if (homePhotos !== undefined) return;
+    const asking = setTimeout(() => loadPhotos(home), PHOTO_DWELL_MS);
+    return () => clearTimeout(asking);
+  }, [home, homePhotos, loadPhotos]);
 
   // Focus lands on the heading when a Home opens from a card, never when an arrow steps, which keeps its own focus.
   // The heading is keyed by its Home, so this runs as each new one mounts.
@@ -140,16 +157,16 @@ export function QuickLook({
             ›
           </button>
         </div>
-        {/* Keyed by Home, so a map that failed for one never hides another's. */}
-        <HomePicture
-          key={home.id}
+        {/* Keyed by Home, so a picture that failed for one never hides another's, and each opens on its first photo. */}
+        <Picture
+          key={`picture ${home.id}`}
           home={home}
-          mapUrl={home.mapUrl}
           sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
+          photos={homePhotos ?? []}
         />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
-        <h3 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
+        <h3 key={`heading ${home.id}`} id="open-home-heading" ref={headingRef} tabIndex={-1}>
           {fullAddress(home)}
         </h3>
         <p className="facts">{facts(home)}</p>
@@ -175,13 +192,91 @@ export function QuickLook({
   );
 }
 
-// A compact card's picture: the card's map, or the tint alone when there is none, since the street sits beside it.
+// A drag at least this far across the gallery is a swipe to the next or previous photo; less is a tap.
+const SWIPE_PX = 40;
+
+/**
+ * The open Home's picture: its map, or once home_photos has found its listing photos, a gallery of them with a Map
+ * switch (ADR 0006). The gallery remembers its photo while the map shows.
+ */
+function Picture({ home, sharperUrl, photos }: { home: Home; sharperUrl: string | null; photos: string[] }) {
+  const [tab, setTab] = useState<"photos" | "map">("photos");
+  const [at, setAt] = useState(0);
+  const start = useRef<number | null>(null);
+  const map = <HomePicture home={home} mapUrl={home.mapUrl} sharperUrl={sharperUrl} photoUrl={null} />;
+  if (photos.length === 0) return map;
+  const { line } = home.address;
+  // Past either end comes the other.
+  const step = (by: number) => setAt((index) => (index + by + photos.length) % photos.length);
+  return (
+    <div className="picture">
+      {/* Two toggle buttons rather than tabs, so each is one Tab stop that Enter or Space presses. */}
+      <fieldset className="picture-switch" aria-label="Picture">
+        {(["photos", "map"] as const).map((name) => (
+          <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
+            {name === "photos" ? "Photos" : "Map"}
+          </button>
+        ))}
+      </fieldset>
+      {tab === "map" ? (
+        map
+      ) : (
+        // A swipe is read from pointer events, so a touch, a pen or a mouse drag all step.
+        <section
+          className="gallery"
+          aria-roledescription="carousel"
+          aria-label={`Photos of ${line}`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the group takes focus so its arrow keys step the photos.
+          tabIndex={0}
+          onKeyDown={(event) => {
+            const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+            if (by === 0) return;
+            event.preventDefault();
+            step(by);
+          }}
+          onPointerDown={(event) => {
+            start.current = event.clientX;
+          }}
+          onPointerUp={(event) => {
+            const moved = start.current === null ? 0 : event.clientX - start.current;
+            start.current = null;
+            if (Math.abs(moved) >= SWIPE_PX) step(moved < 0 ? 1 : -1);
+          }}
+          onPointerCancel={() => {
+            start.current = null;
+          }}
+        >
+          {/* Keyed by photo, so one that failed gives way to the map for itself alone. */}
+          <HomePicture
+            key={photos[at]}
+            home={home}
+            mapUrl={home.mapUrl}
+            photoUrl={photos[at] ?? null}
+            photoAlt={`Photo ${count.format(at + 1)} of ${count.format(photos.length)} of ${line}`}
+          />
+          <button type="button" className="photo-step previous" aria-label="Previous photo" onClick={() => step(-1)}>
+            ‹
+          </button>
+          <button type="button" className="photo-step next" aria-label="Next photo" onClick={() => step(1)}>
+            ›
+          </button>
+          <span className="counter" aria-live="polite">
+            {count.format(at + 1)} / {count.format(photos.length)}
+          </span>
+        </section>
+      )}
+    </div>
+  );
+}
+
+// A compact card's picture: its first photo, else its map, else the tint alone, since the street sits beside it.
 function Thumb({ home }: { home: Home }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const shown = [home.photoUrl, home.mapUrl].find((url) => url !== null && !failed.includes(url));
   return (
     <span className="thumb">
-      {home.mapUrl !== null && !failed && (
-        <img src={home.mapUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
+      {shown && (
+        <img key={shown} src={shown} alt="" loading="lazy" onError={() => setFailed((known) => [...known, shown])} />
       )}
     </span>
   );
@@ -203,6 +298,8 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
   const perFoot = known.pricePerSquareFoot;
   const mls = [known.mlsName, known.mlsNumber && `#${known.mlsNumber}`].filter(Boolean).join(" ");
   const type = home.propertyType && typeNames[home.propertyType];
+  // RentCast's history is newest first, so its first event is where the Listing stands.
+  const latest = known.history?.[0];
   const grid: [string, string][] = [
     ["Property type", type ? capitalized(type) : unknown],
     ["Year built", known.yearBuilt === null ? unknown : String(known.yearBuilt)],
@@ -227,20 +324,18 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
           </div>
         ))}
       </dl>
-      <section className="history" aria-labelledby="listing-history">
-        <h4 id="listing-history">Listing history</h4>
-        {known.history === null ? (
-          <p>{unknown}</p>
+      {/* Only the newest listing event, the Listing's status now (the owner's decision during #72); the whole history
+          stays in open_home's answer for the "From Zillow" price history (#73). */}
+      <section className="history" aria-labelledby="listing-status">
+        <h4 id="listing-status">Listing status</h4>
+        {latest ? (
+          <p className="status-line">
+            <span>{day.format(Date.parse(`${latest.date}T00:00:00Z`))}</span>
+            <span>{eventWords(latest)}</span>
+            <span>{historyPrice(latest)}</span>
+          </p>
         ) : (
-          <ul>
-            {known.history.map((event) => (
-              <li key={`${event.date} ${event.event}`}>
-                <span>{day.format(Date.parse(`${event.date}T00:00:00Z`))}</span>
-                <span>{eventWords(event)}</span>
-                <span>{historyPrice(event)}</span>
-              </li>
-            ))}
-          </ul>
+          <p>{unknown}</p>
         )}
       </section>
     </>

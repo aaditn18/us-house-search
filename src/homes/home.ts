@@ -44,7 +44,8 @@ export type Home = {
   squareFeet: SquareFeet | null;
   address: { line: string; city: string; state: string; zip: string };
   location: { lat: number; lng: number };
-  photoUrl: null;
+  /** The Home's first listing photo, once the widget has opened it and found one (ADR 0006); the server sends null. */
+  photoUrl: string | null;
   /** Where the card loads a map of the Home's location, or null when maps are off. */
   mapUrl: string | null;
   /** The link its Handoff opens: the Home's own page on its Handoff Target (GLOSSARY.md), never a list. */
@@ -85,6 +86,12 @@ export type HomeFacts = {
 
 /** What open_home answers for one Home: its facts, and its map at the Quick Look's size, or null when maps are off. */
 export type OpenHome = { facts: HomeFacts; mapUrl: string | null };
+
+/**
+ * What home_photos answers for one Home: its listing photos on Zillow's image servers, empty when photos are off or
+ * none were found (ADR 0006).
+ */
+export type HomePhotos = { photos: string[] };
 
 /**
  * The short reference to one shown Home that the model gets, so it can answer "tell me about the second one" without

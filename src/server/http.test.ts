@@ -34,6 +34,7 @@ async function start() {
       maps: null,
       memory: createChatMemory(),
       cached: async () => new Map(),
+      photos: null,
     }),
   );
 }
@@ -89,6 +90,7 @@ async function startWithMaps(
       maps,
       memory: createChatMemory(),
       cached: cachedListings({ cacheDir, now }),
+      photos: null,
     }),
   );
   return { base, cacheDir, geoapify, logged };

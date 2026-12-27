@@ -30,56 +30,55 @@ export function fullAddress({ address }: Home): string {
 }
 
 /**
- * The Home's map with a pin at its center, its Status and match tags over it, or its street when there is no map. A
- * sharper map, such as the Quick Look's, loads out of sight and takes over once it has loaded, so the picture never sits
- * empty while it is drawn; if it fails, the first map stays.
+ * The Home's picture, its Status and match tags over it: its photo when it has one, otherwise its map with a pin at its
+ * center, otherwise its street; each one that fails to load gives way to the next. A sharper map, such as the Quick
+ * Look's, loads out of sight and takes over once it has loaded, so the picture never sits empty while it is drawn; if
+ * it fails, the first map stays.
  */
 export function HomePicture({
   home,
   mapUrl,
   sharperUrl = null,
+  photoUrl = home.photoUrl,
+  photoAlt = `Photo of ${home.address.line}`,
 }: {
   home: Home;
   mapUrl: string | null;
   sharperUrl?: string | null;
+  /** The photo to show first; null shows the map. The Home's first photo, once one was found, by default. */
+  photoUrl?: string | null;
+  photoAlt?: string;
 }) {
-  const { status, address, similar } = home;
-  // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
-  const [mapFailed, setMapFailed] = useState(false);
-  // The sharper map that has loaded, or failed, by its address, so a new one starts out of sight again.
+  const { line } = home.address;
+  // Every picture that failed to load (maps off, Geoapify down, a blocked or removed photo), by its address.
+  const [failed, setFailed] = useState<string[]>([]);
+  // The sharper map that has loaded, by its address, so a new one starts out of sight again.
   const [loaded, setLoaded] = useState<string | null>(null);
-  const [sharperFailed, setSharperFailed] = useState<string | null>(null);
-  const sharp = sharperUrl !== null && loaded === sharperUrl;
-  const shown = sharp ? sharperUrl : mapFailed ? null : mapUrl;
-  const pending = sharperUrl !== null && !sharp && sharperFailed !== sharperUrl ? sharperUrl : null;
+  const fail = (url: string) => setFailed((known) => [...known, url]);
+  const usable = (url: string | null): url is string => url !== null && !failed.includes(url);
+  const photo = usable(photoUrl) ? photoUrl : null;
+  const sharp = photo === null && usable(sharperUrl) && loaded === sharperUrl;
+  const map = sharp ? sharperUrl : usable(mapUrl) ? mapUrl : null;
+  const pending = photo === null && !sharp && usable(sharperUrl) ? sharperUrl : null;
   return (
     <div className="tile">
-      {shown !== null ? (
+      {photo !== null ? (
+        <img key={photo} src={photo} alt={photoAlt} draggable={false} onError={() => fail(photo)} />
+      ) : map !== null ? (
         <>
-          <img
-            key={shown}
-            src={shown}
-            alt={`Map of ${address.line}`}
-            onError={sharp ? undefined : () => setMapFailed(true)}
-          />
+          <img key={map} src={map} alt={`Map of ${line}`} onError={() => fail(map)} />
           {/* The map is centered on the Home, so the pin sits at its center. */}
           <span className="pin" aria-hidden="true" />
         </>
       ) : (
-        <span className="street">{address.line}</span>
+        <span className="street">{line}</span>
       )}
       {pending !== null && (
-        <img
-          className="sharper"
-          src={pending}
-          alt=""
-          onLoad={() => setLoaded(pending)}
-          onError={() => setSharperFailed(pending)}
-        />
+        <img className="sharper" src={pending} alt="" onLoad={() => setLoaded(pending)} onError={() => fail(pending)} />
       )}
       <span className="tags">
-        <span className={`tag ${status}`}>{statusLabels[status]}</span>
-        {similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
+        <span className={`tag ${home.status}`}>{statusLabels[home.status]}</span>
+        {home.similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
       </span>
     </div>
   );
