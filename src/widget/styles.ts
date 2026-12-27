@@ -265,6 +265,14 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .history .status-line { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; color: var(--text); }
 .history p, .quick-look .loading { font-size: 14px; color: var(--muted); }
+.from-zillow { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.from-zillow h4 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.from-zillow h5 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.from-zillow .description { margin: 0; white-space: pre-line; }
+.from-zillow .fact-grid { margin-top: 8px; }
+.zillow-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.zillow-rows li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
+.zillow-rows li:has(> span:nth-child(2):last-child) { grid-template-columns: minmax(0, 1fr) auto; }
 .quick-look .loading { margin-top: 16px; }
 .quick-look .handoff { margin-top: 18px; padding: 10px 14px; font-size: 15px; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }

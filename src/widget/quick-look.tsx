@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { capitalized, typeNames } from "../homes/criteria.ts";
-import type { Home, HomeFacts, ListingEvent, OpenHome } from "../homes/home.ts";
+import type { Home, HomeFacts, ListingEvent, OpenHome, ZillowListing } from "../homes/home.ts";
+import type { FromZillow } from "../photos/from-zillow.ts";
 import {
   count,
   dollars,
@@ -43,8 +44,8 @@ export function QuickLook({
   onOpen,
   onBack,
   load,
-  photos,
-  loadPhotos,
+  listings,
+  loadListing,
   onOpenLink,
 }: {
   /** The search's Homes in the grid's order: the Matches, then the Similar Homes. */
@@ -55,10 +56,10 @@ export function QuickLook({
   onBack: () => void;
   /** open_home's answer for one Home, or null when it failed. */
   load: (home: Home) => Promise<OpenHome | null>;
-  /** Each opened Home's listing photos, by its id, once home_photos has answered. */
-  photos: Record<string, string[]>;
-  /** Asks for one Home's photos; the widget asks each Home at most once. */
-  loadPhotos: (home: Home) => void;
+  /** Each opened Home's photos and From Zillow facts, by its id, once zillow_listing has answered. */
+  listings: Record<string, ZillowListing>;
+  /** Asks zillow_listing about one Home; the widget asks each Home at most once. */
+  loadListing: (home: Home) => void;
   onOpenLink: (url: string) => Promise<void>;
 }) {
   const narrow = useNarrow();
@@ -80,12 +81,13 @@ export function QuickLook({
   const answer = answers[home.id];
   // Photos cost a SerpApi request, so they are asked for only once a Home has stayed open, never for one an arrow
   // steps past (spec #68, Plan Changes); the facts above come at once.
-  const homePhotos = photos[home.id];
+  const listing = listings[home.id];
   useEffect(() => {
-    if (homePhotos !== undefined) return;
-    const asking = setTimeout(() => loadPhotos(home), PHOTO_DWELL_MS);
+    if (listing !== undefined) return;
+    const asking = setTimeout(() => loadListing(home), PHOTO_DWELL_MS);
     return () => clearTimeout(asking);
-  }, [home, homePhotos, loadPhotos]);
+  }, [home, listing, loadListing]);
+  const zillow = listing?.fromZillow ?? null;
 
   // Focus lands on the heading when a Home opens from a card, never when an arrow steps, which keeps its own focus.
   // The heading is keyed by its Home, so this runs as each new one mounts.
@@ -162,7 +164,7 @@ export function QuickLook({
           key={`picture ${home.id}`}
           home={home}
           sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
-          photos={homePhotos ?? []}
+          photos={listing?.photos ?? []}
         />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
@@ -183,10 +185,11 @@ export function QuickLook({
         ) : answer === "failed" ? (
           <p className="loading">Couldn't load this home's facts.</p>
         ) : (
-          <Facts home={home} facts={answer.facts} />
+          <Facts home={home} facts={answer.facts} hoaFromZillow={zillow?.hoaFee != null} />
         )}
+        {zillow && <ZillowFacts facts={zillow} />}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
-        <p className="source">Listing data from RentCast.</p>
+        <p className="source">{zillow ? "Listing data from RentCast and Zillow." : "Listing data from RentCast."}</p>
       </article>
     </div>
   );
@@ -196,7 +199,7 @@ export function QuickLook({
 const SWIPE_PX = 40;
 
 /**
- * The open Home's picture: its map, or once home_photos has found its listing photos, a gallery of them with a Map
+ * The open Home's picture: its map, or once zillow_listing has found its listing photos, a gallery of them with a Map
  * switch (ADR 0006). The gallery remembers its photo while the map shows.
  */
 function Picture({ home, sharperUrl, photos }: { home: Home; sharperUrl: string | null; photos: string[] }) {
@@ -293,7 +296,7 @@ function listedWords({ listedDate }: Home): string {
 const unknown = "unknown";
 
 // The fact grid and the listing history, each gap shown as unknown (VISION.md, Principles: "Honest about gaps").
-function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
+function Facts({ home, facts: known, hoaFromZillow }: { home: Home; facts: HomeFacts; hoaFromZillow: boolean }) {
   const perMonth = home.price.per === "month";
   const perFoot = known.pricePerSquareFoot;
   const mls = [known.mlsName, known.mlsNumber && `#${known.mlsNumber}`].filter(Boolean).join(" ");
@@ -304,7 +307,10 @@ function Facts({ home, facts: known }: { home: Home; facts: HomeFacts }) {
     ["Property type", type ? capitalized(type) : unknown],
     ["Year built", known.yearBuilt === null ? unknown : String(known.yearBuilt)],
     ["Lot size", known.lotSize === null ? unknown : `${count.format(known.lotSize)} sq ft`],
-    ["HOA fee", known.hoaFee === null ? unknown : `${dollars.format(known.hoaFee)}/mo`],
+    // An HOA fee only Zillow has shows From Zillow, so the grid doesn't call it unknown beside it.
+    ...(hoaFromZillow
+      ? []
+      : [["HOA fee", known.hoaFee === null ? unknown : `${dollars.format(known.hoaFee)}/mo`] as [string, string]]),
     // A rent per square foot is a few dollars a month, so it keeps its cents.
     [
       "Price per sq ft",
@@ -353,4 +359,73 @@ function historyPrice({ event, price, removedDate }: ListingEvent): string {
   const amount =
     price === null ? "price unknown" : `${dollars.format(price)}${event === "Rental Listing" ? "/mo" : ""}`;
   return removedDate === null ? amount : `${amount} · off market ${day.format(Date.parse(removedDate))}`;
+}
+
+/**
+ * What Zillow adds to RentCast's facts, through SerpApi (ADR 0006): only what RentCast lacks, as the server's one rule
+ * works it out, so nothing here repeats the fact grid or the listing status. It shows only when it holds something.
+ */
+function ZillowFacts({ facts: zillow }: { facts: FromZillow }) {
+  return (
+    <section className="from-zillow" aria-labelledby="from-zillow">
+      <h4 id="from-zillow">From Zillow</h4>
+      {zillow.description && <p className="description">{zillow.description}</p>}
+      {zillow.hoaFee !== null && (
+        <dl className="fact-grid">
+          <div>
+            <dt>HOA fee</dt>
+            <dd>{`${dollars.format(zillow.hoaFee)}/mo`}</dd>
+          </div>
+        </dl>
+      )}
+      <Rows
+        name="Schools"
+        rows={zillow.schools.map(({ name, rating, distanceMiles }) => [
+          name,
+          [rating === null ? "rating unknown" : `${rating}/10`, distanceMiles !== null && `${distanceMiles} mi`]
+            .filter(Boolean)
+            .join(" · "),
+        ])}
+      />
+      <Rows
+        name="Tax history"
+        rows={zillow.taxHistory.map(({ year, taxPaid, value }) => [
+          String(year),
+          `${taxPaid === null ? "tax unknown" : `${dollars.format(taxPaid)} tax`} · ${
+            value === null ? "value unknown" : `${dollars.format(value)} assessed`
+          }`,
+        ])}
+      />
+      <Rows
+        name="Price history"
+        rows={zillow.priceHistory.map(({ date, event, price }) => [
+          day.format(Date.parse(`${date}T00:00:00Z`)),
+          event,
+          price === null ? "" : dollars.format(price),
+        ])}
+      />
+    </section>
+  );
+}
+
+// One titled list of the From Zillow section, left out when it is empty.
+function Rows({ name, rows }: { name: string; rows: string[][] }) {
+  if (rows.length === 0) return null;
+  const id = `zillow-${name.toLowerCase().replace(/ /g, "-")}`;
+  return (
+    <>
+      <h5 id={id}>{name}</h5>
+      <ul className="zillow-rows" aria-labelledby={id}>
+        {rows.map((cells) => (
+          <li key={cells.join(" ")}>
+            {cells.map((cell, index) => (
+              // The cells of one row never reorder, so their place is their identity.
+              // biome-ignore lint/suspicious/noArrayIndexKey: fixed columns
+              <span key={index}>{cell}</span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }

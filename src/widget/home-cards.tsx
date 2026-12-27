@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
-import type { Home, OpenHome, SearchResult } from "../homes/home.ts";
+import type { Home, OpenHome, SearchResult, ZillowListing } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
 import { count, facts, fullAddress, HandoffButton, HomePicture, MatchReasons, priceText } from "./card-parts.tsx";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
@@ -57,8 +57,8 @@ export function HomeCards({
   focusChips = false,
   onOpenLink,
   loadHome,
-  photos = {},
-  loadPhotos = () => {},
+  listings = {},
+  loadListing = () => {},
   onOpenHome,
 }: {
   result: SearchResult;
@@ -79,10 +79,10 @@ export function HomeCards({
   onOpenLink: (url: string) => Promise<void>;
   /** open_home's answer for one Home; without it, or in the carousel, a card opens no Quick Look (ADR 0004). */
   loadHome?: (home: Home) => Promise<OpenHome | null>;
-  /** Each opened Home's listing photos, by its id, once home_photos has answered. */
-  photos?: Record<string, string[]>;
-  /** Asks home_photos for one Home's photos, at most once per Home. */
-  loadPhotos?: (home: Home) => void;
+  /** Each opened Home's photos and From Zillow facts, by its id, once zillow_listing has answered. */
+  listings?: Record<string, ZillowListing>;
+  /** Asks zillow_listing about one Home, at most once per Home. */
+  loadListing?: (home: Home) => void;
   /** Hears which Home the Quick Look opens, or null when the person goes back to the results. */
   onOpenHome?: (opened: OpenedHome | null) => void;
 }) {
@@ -331,8 +331,8 @@ export function HomeCards({
           onOpen={showHome}
           onBack={back}
           load={loadHome}
-          photos={photos}
-          loadPhotos={loadPhotos}
+          listings={listings}
+          loadListing={loadListing}
           onOpenLink={onOpenLink}
         />
       </ResultsPanel>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
-import type { Home, HomePhotos, OpenHome, Searched, SearchResult } from "../homes/home.ts";
+import type { Home, OpenHome, Searched, SearchResult, ZillowListing } from "../homes/home.ts";
 import { fullAddress } from "./card-parts.tsx";
 import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
@@ -136,17 +136,17 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   // Each opened Home's listing photos, by its id, kept for as long as the widget lives, so its cards show its first
   // photo in every result and in the carousel (spec #68); photos are asked for only when a Home opens, never to fill
   // cards, and each Home at most once.
-  const [photos, setPhotos] = useState<Record<string, string[]>>({});
-  const photosAsked = useRef(new Set<string>());
+  const [listings, setListings] = useState<Record<string, ZillowListing>>({});
+  const listingsAsked = useRef(new Set<string>());
   const homes = useMemo(
     () =>
       view.kind === "results"
         ? view.homes.map((home) => {
-            const photoUrl = photos[home.id]?.[0];
+            const photoUrl = listings[home.id]?.photos[0];
             return photoUrl ? { ...home, photoUrl } : home;
           })
         : [],
-    [view, photos],
+    [view, listings],
   );
 
   useEffect(() => {
@@ -249,22 +249,24 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
     },
     [host],
   );
-  // home_photos's listing photos for one Home, asked once: a failed call means no photos, since the map stands in and
-  // the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait for a Home to stay open holds.
-  const loadPhotos = useCallback(
+  // zillow_listing's photos and From Zillow facts for one Home, asked once: a failed call means neither, since the map
+  // and RentCast's facts stand in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait
+  // for a Home to stay open holds.
+  const loadListing = useCallback(
     (home: Home) => {
-      if (photosAsked.current.has(home.id)) return;
-      photosAsked.current.add(home.id);
-      const found = (list: string[]) => setPhotos((known) => ({ ...known, [home.id]: list }));
+      if (listingsAsked.current.has(home.id)) return;
+      listingsAsked.current.add(home.id);
+      const found = (listing: ZillowListing) => setListings((known) => ({ ...known, [home.id]: listing }));
+      const nothing: ZillowListing = { photos: [], fromZillow: null };
       host
-        .callServerTool("home_photos", { id: home.id })
+        .callServerTool("zillow_listing", { id: home.id })
         // Our own server built the answer from parsed values, so it needs no second parse here.
         .then(({ isError, structuredContent }) =>
-          found(isError ? [] : ((structuredContent as HomePhotos | undefined)?.photos ?? [])),
+          found(isError || !structuredContent ? nothing : (structuredContent as ZillowListing)),
         )
         .catch((error: unknown) => {
-          console.error("Loading the Home's photos failed:", error);
-          found([]);
+          console.error("Loading the Home's Zillow listing failed:", error);
+          found(nothing);
         });
     },
     [host],
@@ -295,8 +297,8 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
         focusChips={view.refined ?? false}
         onOpenLink={host.openLink}
         loadHome={loadHome}
-        photos={photos}
-        loadPhotos={loadPhotos}
+        listings={listings}
+        loadListing={loadListing}
         onOpenHome={tellOpenHome}
       />
     );

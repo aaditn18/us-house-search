@@ -22,7 +22,7 @@ afterEach(() => {
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
  * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
  * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
- * answers with `details`, as its server tests pin down, and records each Home id it is asked for; home_photos answers
+ * answers with `details`, as its server tests pin down, and records each Home id it is asked for; zillow_listing answers
  * with `photosFor`, no photos by default, and records each id too.
  */
 function fakeHost({
@@ -37,7 +37,7 @@ function fakeHost({
   panelFails = false,
   linkFails = false,
   details = async () => ({ isError: true }),
-  photosFor = async () => ({ structuredContent: { photos: [] } }),
+  photosFor = async () => ({ structuredContent: { photos: [], fromZillow: null } }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -107,7 +107,7 @@ function fakeHost({
         homeRequests.push(args.id);
         return details(args);
       }
-      if (name === "home_photos") {
+      if (name === "zillow_listing") {
         photoRequests.push(args.id);
         return photosFor(args);
       }
@@ -1142,12 +1142,12 @@ test("when ChatGPT refuses the open Home's context update, nothing is sent to th
   errors.mockRestore();
 });
 
-// Listing photos (ticket #72): home_photos's photos, on Zillow's image servers, as its server test pins them down.
+// Listing photos (ticket #72): zillow_listing's photos, on Zillow's image servers, as its server test pins them down.
 const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_scaled_within_1536_1152.jpg`;
 const threePhotos = [photo(1), photo(2), photo(3)];
 const cardMap = "https://homes.example.dev/map/4217?v=1";
 const withPhotos = async ({ id }: Record<string, unknown>): Promise<ToolResult> => ({
-  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [] },
+  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [], fromZillow: null },
 });
 // How long a Home stays open before its photos are asked for (spec #68, Plan Changes).
 const DWELL_MS = 500;
@@ -1325,4 +1325,52 @@ test("stepping to the next Home shows only its own picture, never the one before
   expect(maps).toEqual(["Map of 1907 Cedar Ave"]);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
   errors.mockRestore();
+});
+
+// The "From Zillow" facts (ticket #73): what zillow_listing adds to RentCast's, as its server test pins them down.
+const fromZillow = {
+  description: "Corner lot with a new roof.",
+  hoaFee: null,
+  schools: [
+    { name: "Harris Elementary School", rating: 4, distanceMiles: 2.3 },
+    { name: "Webb Middle School", rating: null, distanceMiles: null },
+  ],
+  taxHistory: [{ year: 2025, taxPaid: 9876, value: 512000 }],
+  priceHistory: [{ date: "2013-04-23", event: "Listed for sale", price: 196800, source: "Unlock MLS" }],
+};
+async function zillowPanel(answer: unknown, details = answered()) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ details, photosFor: async () => ({ structuredContent: { photos: [], fromZillow: answer } }) });
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+}
+
+test("once a Home has stayed open, the facts Zillow adds show From Zillow, below RentCast's", async () => {
+  await zillowPanel(fromZillow);
+
+  const section = within(quickLook()).getByRole("region", { name: "From Zillow" });
+  expect(within(section).getByText("Corner lot with a new roof.")).toBeTruthy();
+  const rows = (name: string) =>
+    within(within(section).getByRole("list", { name }))
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
+  expect(rows("Schools")).toEqual(["Harris Elementary School4/10 · 2.3 mi", "Webb Middle Schoolrating unknown"]);
+  expect(rows("Tax history")).toEqual(["2025$9,876 tax · $512,000 assessed"]);
+  expect(rows("Price history")).toEqual(["Apr 23, 2013Listed for sale$196,800"]);
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
+test("an HOA fee only Zillow has shows From Zillow, and the fact grid no longer says it is unknown", async () => {
+  await zillowPanel({ ...fromZillow, hoaFee: 285 }, answered({ ...facts, hoaFee: null } as unknown as HomeFacts));
+
+  const section = within(quickLook()).getByRole("region", { name: "From Zillow" });
+  expect(within(section).getByText("$285/mo")).toBeTruthy();
+  const grid = quickLook().querySelector(".fact-grid") as HTMLElement;
+  expect(within(grid).queryByText("HOA fee")).toBeNull();
+});
+
+test("when Zillow adds nothing, no From Zillow section shows, and the data is RentCast's alone", async () => {
+  await zillowPanel(null);
+
+  expect(within(quickLook()).queryByRole("region", { name: "From Zillow" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast.")).toBeTruthy();
 });

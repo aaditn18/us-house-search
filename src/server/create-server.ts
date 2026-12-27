@@ -19,13 +19,13 @@ import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
 import type {
   Home,
-  HomePhotos,
   HomeRef,
   OpenHome,
   Searched,
   SearchResult,
   Status,
   WidgetHomes,
+  ZillowListing,
 } from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
 import {
@@ -38,6 +38,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import { fromZillow } from "../photos/from-zillow.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
@@ -141,7 +142,7 @@ export type ServerInputs = {
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
   /** Receives one entry per search_homes, refine_search or open_home call. */
-  log: (entry: SearchLog | OpenHomeLog | HomePhotosLog) => void;
+  log: (entry: SearchLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
   /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
@@ -159,11 +160,11 @@ export type ServerInputs = {
 export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHome" | "failed"; durationMs: number };
 
 /**
- * What each home_photos call logs: how the lookup ended, and why when no photos came, how many came, and the SerpApi
+ * What each zillow_listing call logs: how the lookup ended, and why when no photos came, how many came, and the SerpApi
  * requests used. Never the Home's id or address, the photos' addresses, the chat's ids or the search.
  */
-export type HomePhotosLog = {
-  event: "home_photos";
+export type ZillowListingLog = {
+  event: "zillow_listing";
   /** off: photos are off, so nothing was looked up; noPhotos: they are on and none came, for the reason given. */
   outcome: "photosFromCache" | "photosFetched" | "noPhotos" | "off" | "unknownHome" | "failed";
   noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
@@ -628,7 +629,7 @@ export async function createServer({
   // widget asks only once a Home has stayed open, so stepping past one spends no request (spec #68, Plan Changes).
   registerAppTool(
     server,
-    "home_photos",
+    "zillow_listing",
     {
       title: "One home's listing photos",
       description: "Only for the US House Search widget: one cached Home's listing photos for the Quick Look.",
@@ -639,8 +640,8 @@ export async function createServer({
     },
     async ({ id }) => {
       const started = performance.now();
-      const entry: Omit<HomePhotosLog, "durationMs"> = {
-        event: "home_photos",
+      const entry: Omit<ZillowListingLog, "durationMs"> = {
+        event: "zillow_listing",
         outcome: "failed",
         photos: 0,
         requestsUsed: null,
@@ -653,9 +654,14 @@ export async function createServer({
         }
         // Only a cached Home is looked up, so nobody can spend the photo quota on other addresses.
         const looked = photos ? await photos.lookUp(found.home.address) : null;
-        const shown = looked && "photos" in looked ? looked.photos : [];
+        const listing = looked && "photos" in looked ? looked : null;
+        const shown = listing?.photos ?? [];
         Object.assign(entry, photoOutcome(looked), { photos: shown.length });
-        const answer: HomePhotos = { photos: shown };
+        // RentCast first, Zillow only for what RentCast lacks, so no fact shows twice in the Quick Look.
+        const answer: ZillowListing = {
+          photos: shown,
+          fromZillow: listing ? fromZillow(found.facts, listing.facts) : null,
+        };
         return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
       } finally {
         if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);
@@ -667,8 +673,8 @@ export async function createServer({
   return server;
 }
 
-// How a lookup ended, in home_photos's log words: no lookup when photos are off.
-function photoOutcome(looked: PhotoLookup | null): Pick<HomePhotosLog, "outcome" | "noPhotos"> {
+// How a lookup ended, in zillow_listing's log words: no lookup when photos are off.
+function photoOutcome(looked: PhotoLookup | null): Pick<ZillowListingLog, "outcome" | "noPhotos"> {
   if (!looked) return { outcome: "off" };
   if ("noPhotos" in looked) return { outcome: "noPhotos", noPhotos: looked.noPhotos };
   if (looked.photos.length === 0) return { outcome: "noPhotos", noPhotos: "none" };
