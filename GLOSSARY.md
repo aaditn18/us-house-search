@@ -26,6 +26,20 @@ The compact view of one **Home** in the results: photo or map, **Status** tag, p
 address, its **Match Reasons** and one button to open the home's full details.
 _Avoid_: tile, result row
 
+**Handoff**:
+What a **Home Card**'s one button does: open exactly that **Home**, never a list, in its **Handoff Target**.
+_Avoid_: redirect, deep link, open details
+
+**Handoff Target**:
+The app or site a **Handoff** opens, such as zillow.com, chosen in one place so it can change without touching the
+rest of the app.
+_Avoid_: destination, provider, partner
+
+**Quick Look**:
+The **Results Panel**'s view of one open **Home** beside a compact list of the others: its pictures, facts, **Match
+Reasons**, **Handoff** button and sample questions to ask ChatGPT about it.
+_Avoid_: home view, property view, details page, modal
+
 **Results Panel**:
 The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
 and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds
