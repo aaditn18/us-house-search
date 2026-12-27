@@ -2,6 +2,7 @@
   "name": "us-house-search",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "ChatGPT app for finding US homes that match any criteria",
   "type": "module",
   "engines": {

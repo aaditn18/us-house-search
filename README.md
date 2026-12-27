@@ -286,4 +286,5 @@ Planned work is in [`docs/ROADMAP.md`](docs/ROADMAP.md), and parked ideas in [`d
 
 ## License
 
-No license has been chosen yet, so all rights are reserved by the repository's owner.
+[MIT](LICENSE) © 2026 Aadit Nilay. The vendored agent skills under `.claude/` keep their own MIT licenses, listed in
+`.claude/vendor/licenses/`.
