@@ -118,13 +118,18 @@ export function shortPrice({ dollars, per }: Home["price"]): string {
 }
 
 /** One map per page of the grid, so "Show more" needs no server call; none for no Homes. */
-export function resultsMaps(homes: PinnedHome[], pictureUrl: (view: MapView) => string | null): ResultsMap[] {
+export function resultsMaps(
+  homes: PinnedHome[],
+  pictureUrl: (view: MapView) => string | null,
+  // The Homes before these in the search's order, when the panel loads more, and how many the search found in all.
+  { before = 0, total = homes.length }: { before?: number; total?: number } = {},
+): ResultsMap[] {
   return Array.from({ length: Math.ceil(homes.length / PLACES) }, (_, page) => {
     const first = page * PLACES;
     const pinned = homes
       .slice(first, first + PLACES)
       .map(({ id, price, similar, location }) => ({ id, price, similar, location }));
     const view = fitView(pinned);
-    return { first: first + 1, total: homes.length, homes: pinned, view, pictureUrl: pictureUrl(view) };
+    return { first: before + first + 1, total, homes: pinned, view, pictureUrl: pictureUrl(view) };
   });
 }

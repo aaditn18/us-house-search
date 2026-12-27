@@ -1,13 +1,14 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { austinArea } from "../../tests/city-fixtures.ts";
 import { austinGyms, austinLists, austinRoadMiles, fakePlaceProviders } from "../../tests/places-fixtures.ts";
 import { emptyCacheDir } from "../../tests/rentcast-fixtures.ts";
 import { type Home, type HomeId, placeKinds } from "../homes/home.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createEverydayPlaces } from "./everyday-places.ts";
 
-const austin = "Austin, TX";
+const austin = austinArea;
 const at = (id: string, lng: number, lat: number): Home => ({
   id: id as HomeId,
   status: "forSale",
@@ -100,6 +101,18 @@ test("a Home no road joins to any gym is unknown, while the others are checked",
 
   expect(found.cantCheck).toEqual({});
   expect(found.homes.map(({ nearby }) => nearby?.gym?.miles ?? null)).toEqual([1, null]);
+});
+
+test("each list of places is asked for within the looked-up city's bounds, padded by 0.1 degrees", async () => {
+  const providers = fakePlaceProviders();
+  const { places } = await placesWith(providers);
+
+  await places.prepare(austin, [home]);
+
+  // Austin's bbox in the recorded city lookup is -97.9367663, 30.0985133 to -97.5605288, 30.5166255.
+  expect(new Set(providers.listRequests.map((url) => url.searchParams.get("filter")))).toEqual(
+    new Set(["rect:-98.0367663,29.9985133,-97.4605288,30.6166255"]),
+  );
 });
 
 test("a restart sends no request, and new Homes are the only ones measured", async () => {

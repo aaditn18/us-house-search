@@ -10,6 +10,7 @@ import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import type { ResultsMap } from "../maps/results-map.ts";
+import { createCityLookup } from "../places/city-lookup.ts";
 import { createCommuteTimes } from "../places/commutes.ts";
 import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
@@ -45,7 +46,7 @@ async function startApp({
     publicUrl: "https://homes.example.dev",
     geoapifyKey,
     cacheDir,
-    homes: cachedHomes({ cacheDir, now }),
+    homes: cachedHomes(cachedListings({ cacheDir, now })),
     fetch: geoapify.fetch,
     now,
     log,
@@ -59,6 +60,7 @@ async function startApp({
     cached: cachedListings({ cacheDir, now }),
     places: createEverydayPlaces({ ...noKeys, cacheDir }),
     commutes: createCommuteTimes(noKeys),
+    cities: createCityLookup({ geoapifyKey: undefined, cacheDir: "", log: () => {} }),
     photos: null,
   });
   servers.push(server);

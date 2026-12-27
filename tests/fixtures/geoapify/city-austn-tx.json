@@ -1,0 +1,11 @@
+{
+  "results": [],
+  "query": {
+    "text": "Austn, TX",
+    "parsed": {
+      "city": "austn",
+      "state": "tx",
+      "expected_type": "city"
+    }
+  }
+}

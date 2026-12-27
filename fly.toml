@@ -1,0 +1,28 @@
+# Fly.io settings for the MCP server (see README.md, Deploy). The API keys are secrets, set with `fly secrets set`.
+app = "us-house-search"
+primary_region = "iad"
+
+# CACHE_DIR is /data/api, set in the Dockerfile, on the volume below.
+[env]
+  PORT = "8000"
+  RENTCAST_LIVE = "on"
+  # The address ChatGPT loads map images from: the app's own, so change it with the app's name.
+  PUBLIC_URL = "https://us-house-search.fly.dev"
+
+# One volume for the API cache. A volume attaches to one machine, which suits the app: Chat Memory, the shared first
+# fetch of a city and the request counter all live in one process.
+[mounts]
+  source = "cache"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # Always one machine up, so Chat Memory isn't lost to an idle stop in the middle of a demo.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  memory = "512mb"
+  cpus = 1

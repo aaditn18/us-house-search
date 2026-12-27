@@ -27,10 +27,12 @@ design interview) → `approve design` → spec issue → `approve spec #n` → 
 On 2026-12-27 the user moved feature 5 ahead of 12 to 15, with feature 2 straight after it. Feature 5 shipped the
 same day and absorbed 15. Later that day the user merged 7 into 6 and moved it to right after 2, and then
 promoted 16 to follow 6, so the order is 2, 6, 16, 12, 13, 14, then 8 to 10. Features 2, 6 and 16
-shipped the same day, so 12 is next.
+shipped the same day. Later on 2026-12-27 the user promoted FOLLOWUPS row 39 as feature 17, ahead of 12, because the
+demo needs it (Demo Prep List, #96), so 17 is next.
 
 | # | Feature | Serves (vision section) | What it delivers | Why in this order | External APIs |
 |---|---|---|---|---|---|
+| 17 | Any city (FOLLOWUPS row 39), promoted by the user on 2026-12-27 | The product paragraph ("Anyone looking for a home in the US"); goes past the open decision "Demo one or two cities", which is the user's to update | A search in any US city, with no city hardcoded in code, tool text or README; no RentCast cap; deploy config for Fly.io; the README and a demo script. One ticket | Next. The demo stands on it (#96), and every item of #96 that is code goes in it | Geoapify (one city lookup per new city, cached), RentCast (1 request per 500 Listings of each kind, per new or expired city) |
 | 12 | A smarter order for Similar Homes (FOLLOWUPS row 30), promoted by the user on 2026-12-26 | End-state 4; principle "Every result explains itself" | As the person scrolls, each fact they miss on (price, beds, baths, square feet) rises steadily, such as prices climbing from just over the max, in place of feature 4's turns across kinds of miss | The user's order on 2026-12-27: after 5, 2 and 6. It reverses feature 4's approved turn order, so the design interview settles what replaces it | None (cached listings) |
 | 13 | More location and other Criteria (FOLLOWUPS row 26), promoted by the user on 2026-12-26 | End-state 2; Filters "Location" | A neighborhood (which needs geocoding, since RentCast Listings carry none), later draw-on-map, and other filters from the vision's list not already scheduled in features 6 to 10. "Within X mi of an address" came back from 6 on 2026-12-27 | The user's order on 2026-12-27: after 12. It widens what a person can ask for with feature 4's Criteria machinery | A geocoding API (Geoapify's is one option), cached, each request with the user's permission |
 | 14 | Automated model eval (FOLLOWUPS row 27), promoted by the user on 2026-12-26 | End-state 2 ("the prompt becomes filters") | Send feature 4's 25 test prompts to a model that fills `search_homes`'s schema, and compare what it fills in with the expected Criteria, so a change to the tool description is measured, not guessed | The user's order on 2026-12-27: after 13 | An OpenAI model, which needs a key in `.env.example` and a new provider in the hooks' API permissions (`unlock harness`) |
@@ -38,9 +40,9 @@ shipped the same day, so 12 is next.
 | 9 | Sold, off-market and investor | Filters "Core status", "Off-market and investor" | Recently sold and off-market homes in the same search; last sale, years owned, estimated equity, owner-occupied or absentee | Completes "every home, not only listings" for investors | RentCast property records |
 | 10 | Location risk and property view | Filters "Location risk"; End-state 7 | Flood zone (FEMA) and other risk chips; a property view with history, estimates, monthly cost, commute and nearby places | Deepest data, least needed for the core demo | FEMA flood data, others to be chosen |
 
-Before the demo: a short README and demo script, a deployed server URL the interviewer can add in ChatGPT, and a
-check against ChatGPT's app design guidelines. Features 5 and 6 left them out (specs #49 and #82, Out of Scope), so
-they still need a slot of their own.
+Before the demo: everything is tracked in the Demo Prep List (#96). Feature 17 builds its code items: any city, the
+deploy config, the README and the demo script. The rest is the user's: the keys, `RENTCAST_LIVE=on`, the deploy
+itself, the live checks in ChatGPT and a check against ChatGPT's app design guidelines.
 
 ## Decisions to settle at each feature's start
 
@@ -50,7 +52,59 @@ These are listed here so they are not forgotten; each is settled in that feature
 |---|---|
 | 10 | School ratings source, since free ratings data is scarce |
 
-## Brief for feature 12, a smarter order for Similar Homes (next)
+## Brief for feature 17, any city (next)
+
+Read this with `docs/VISION.md`, FOLLOWUPS row 39, the Demo Prep List (#96), ADR 0008 and `CLAUDE.md`.
+
+- **Goal.** A person can search for **Homes** in any US city. Its **Snapshots** are fetched from RentCast on its
+  first search, and no city is hardcoded in code, the tool text or the README.
+- **Settled in the design interview (2026-12-27).**
+  - `criteria.city` is "City, ST". Code checks only that the state is one of the 50 states or DC. ChatGPT fills in the
+    state for an unambiguous city and asks the person otherwise. When the city is missing, the tool tells ChatGPT to
+    pass one or ask; the fallback that found a covered city in the message text goes away.
+  - A city's first search makes one Geoapify city lookup, cached for 90 days. It confirms the city exists and gives
+    its official spelling (sent to RentCast, whose `city` and `state` are case-sensitive), its centre (for commute
+    addresses, replacing `src/places/commutes.ts:54`) and its bounds, padded a little (for **Everyday Places**,
+    replacing `src/places/geoapify-places.ts:40`). A city it can't find is answered "No US city called X. Check the
+    spelling." with no RentCast request. Without a Geoapify key the city goes to RentCast as typed. Austin's area
+    changes once, so its place lists and road distances are fetched again one time.
+  - A real city with no Listings is answered "RentCast lists no homes for sale or for rent in X"; the empty answers are
+    cached for 14 days like any Snapshot. A city not cached while live data is off or unavailable keeps today's
+    message, without naming cities.
+  - The cached cities are the RentCast answers in the cache folder, each naming its city and state. Startup prepares
+    Everyday Places for each, Home lookups (maps, **Quick Look**) search all of them, and `npm run fill-snapshots`
+    takes any "City, ST".
+  - The **Criteria Editor**'s city is a text field with the same check. A new city still clears the ZIPs and
+    **Commute Locations**.
+  - No RentCast cap: the app always fetches a new city or one past 14 days, and RentCast bills past 50 a month. Each
+    city is still fetched at most once in 14 days, and no request is sent after a failure until a restart. The ledger
+    stays as a counter only, shown in the log and by `fill-snapshots`.
+  - Two first searches of a city at once share one RentCast request and one city lookup (pays off
+    `src/homes/rentcast-snapshots.ts:100`). Parsed cached Homes stay in memory until a Snapshot changes (pays off
+    `src/homes/cached-homes.ts:22`).
+  - No city-specific examples in the tool text or README: "a neighborhood, street or area the person names becomes the
+    ZIP codes that cover it" and "a landmark is its own address". Test fixtures recorded in Austin stay.
+  - A `Dockerfile` and `fly.toml` for Fly.io, with a volume at `CACHE_DIR`, and a README section on deploying, setting
+    the keys as secrets and adding the URL in ChatGPT. The user runs the deploy, which starts with an empty cache.
+  - The README's "Run it in ChatGPT" names no covered cities. A new `docs/DEMO.md` holds a 5-minute script across
+    three cities (Austin, Denver, Raleigh): chips, "why it matched", a commute, a panel **Refinement**, the Quick Look
+    and the **Results Map**, after a warm-up of `npm run fill-snapshots` for each (1 request per 500 Listings of each kind).
+  - One ticket and one PR, ending in the user's checklist: the keys, `RENTCAST_LIVE=on`, the deploy and #96's live
+    checks.
+- **Added during the build (2026-12-28).** The owner moved paging in: each Snapshot holds every Listing of its city
+  and kind, fetched 500 at a time with `offset` and no page limit (row 20, ADR 0008, replacing ADR 0002), on a RentCast
+  plan with far more requests. The Results Panel shows 10 Homes at a time, with Previous page and Next page under the grid ("Showing
+  11 to 20 of 609 matches"); it loads Matches 50 at a time, and past those it holds, the next press asks the server for
+  the next 50, with no RentCast request.
+- **Not in it.** A search with no city (row 22), sold and off-market Homes, and
+  cities where RentCast lists Homes under another name (such as a borough).
+- **Follow-ups this feature absorbs.** Rows 39 and 20, and row 8's README and demo-script part (its San Francisco fetch is no
+  longer needed).
+- **External APIs.** Geoapify and RentCast, each request during development with the user's permission.
+- **Done when.** `npm run check` is green, no city name is left in `src/` outside tests and examples of addresses, and
+  the user has searched a city never cached before in ChatGPT.
+
+## Brief for feature 12, a smarter order for Similar Homes (after 17)
 
 On 2026-12-26 the user promoted five follow-ups to come next, in this order: rows 29, 30, 26, 27 and 28, as features
 11 to 15. Feature 11 shipped on 2026-12-27. The same day the user moved 5 (side panel), 2 and then 6 ahead of 12, and

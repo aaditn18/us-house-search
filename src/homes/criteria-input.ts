@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CoveredCity } from "./covered-cities.ts";
+import { type City, cityOf } from "./cities.ts";
 import { type Bounds, type Criteria, commuteKey, type Priority, type Range } from "./criteria.ts";
 import { type Dollars, type Miles, type Minutes, placeKinds, propertyTypes, type SquareFeet } from "./home.ts";
 import { SALE_PRICE_FROM } from "./query-check.ts";
@@ -15,6 +15,11 @@ export const statusOrder =
   "criteria.status is forSale or forRent, never both: the person's words decide ('rent', 'lease' or 'a month' mean " +
   "forRent; 'buy', 'for sale' or 'mortgage' mean forSale and win over 'a month'), otherwise the price " +
   `($${count.format(SALE_PRICE_FROM)} or more is forSale, less is forRent), otherwise forSale.`;
+
+/** What ChatGPT is told when criteria.city isn't a US city and its state. */
+export const CITY_RULE =
+  "criteria.city must be a US city and its two-letter state, as 'City, ST': fill the state in from the person's words, " +
+  "or ask them which state they mean.";
 
 /** The highest price a search takes, in dollars. */
 export const PRICE_MOST = 100_000_000;
@@ -106,8 +111,17 @@ export const criteriaInput = z.object({
   city: z
     .string()
     .max(100, "criteria.city must be at most 100 characters")
+    // An empty city is none, which the tools then ask for.
+    .transform((text, context) => {
+      if (text.trim() === "") return undefined;
+      const city = cityOf(text);
+      if (!city) context.addIssue({ code: "custom", message: CITY_RULE });
+      return city ?? z.NEVER;
+    })
     .optional()
-    .describe("The covered city the person asked for, such as 'Austin, TX'. Leave out when they named none."),
+    .describe(
+      "The US city the person asked for, with its two-letter state, as 'City, ST'. Leave out when they named none.",
+    ),
   zips: z
     .object({ codes: zipList, priority, ideally: z.object({ codes: zipList }).optional().describe(IDEALLY) })
     .refine(mustOnly, mustOnlyError("zips"))
@@ -166,7 +180,7 @@ export const criteriaInput = z.object({
   commutes: z
     .array(
       z.object({
-        name: commuteText("name").describe("A short name in the person's words, such as 'office' or 'UT Austin'."),
+        name: commuteText("name").describe("A short name in the person's words, such as 'office' or 'gym'."),
         address: commuteText("address").describe("The street address or landmark the person gave, never a guess."),
         maxMinutes: z
           .number()
@@ -223,7 +237,7 @@ function rangeOf<T extends number>(
 const once = <V>(items: V[]) => [...new Set(items)];
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
-export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
+export function toCriteria(city: City, input: z.output<typeof criteriaInput>): Criteria {
   const { status, price, zips, beds, baths, squareFeet, propertyTypes, nearby, commutes } = input;
   const zipCodes: Criteria["zips"] = zips && {
     codes: once(zips.codes),

@@ -40,13 +40,17 @@ export function ResultsPanel({ children }: { children: ReactNode }) {
   );
 }
 
-// The panel shows the first PLACES, the Homes the model can name, and each "Show more" adds as many; the carousel
+// The panel shows the first PLACES, the Homes the model can name, and each "Next page" as many more; the carousel
 // shows only those first ones.
 const PAGE = PLACES;
 
-// "38 matches", or "6 matches · 4 similar" when Similar Homes fill the places the Matches leave.
-function countOf({ matches, similar }: SearchResult): string {
+// "38 matches", or "6 matches · 4 similar" when Similar Homes fill the places the Matches leave. With more Matches than
+// one page, the page shown: "Showing 11 to 20 of 609 matches".
+function countOf({ matches, similar }: SearchResult, page?: { first: number; last: number }): string {
   const found = `${count.format(matches)} ${matches === 1 ? "match" : "matches"}`;
+  if (page && similar === 0 && matches > PAGE) {
+    return `Showing ${count.format(page.first)} to ${count.format(page.last)} of ${found}`;
+  }
   return similar === 0 ? found : `${found} · ${count.format(similar)} similar`;
 }
 
@@ -72,6 +76,7 @@ export function HomeCards({
   loadListing = () => {},
   onOpenHome,
   onShowPage,
+  loadMore,
 }: {
   result: SearchResult;
   homes: Home[];
@@ -104,24 +109,39 @@ export function HomeCards({
   onOpenHome?: (opened: OpenedHome | null) => void;
   /** Hears which page of the grid the Results Panel loaded last, from 0, for the Results Map. */
   onShowPage?: (page: number) => void;
+  /** Loads the search's next Matches into homes, answering whether they came. */
+  loadMore?: () => Promise<boolean>;
 }) {
-  // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
-  // HomeCards (the Widget keys it), so it starts again at the first page.
-  const [shown, setShown] = useState(PAGE);
+  // Shows one page of PAGE Homes at a time, and "Next page" swaps in the next. It needs no server call until the
+  // Homes the result holds run out; then it loads the search's next Matches. A new result is a new HomeCards (the
+  // Widget keys it), so it starts again at the first page.
+  const [page, setPage] = useState(0);
+  const start = layout === "panel" ? page * PAGE : 0;
+  const [loading, setLoading] = useState<"loading" | "failed" | null>(null);
+  // Set at the press itself, since a second click can land before the panel renders the first one's loading.
+  const loadingNow = useRef(false);
   // A double press never sends the search twice, and a refused one says so.
   const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
-  const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
-  // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
+  const visible = homes.slice(start, start + PAGE);
+  const more = start + PAGE < homes.length;
+  // After "Next page" or "Previous page", keyboard focus moves to the page's first card, which also brings it into
+  // view, so it is never lost when a button goes. Not on the first render, which turns no page.
   const gridRef = useRef<HTMLUListElement>(null);
+  const turned = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs once per page turned, so the page is what it follows.
   useEffect(() => {
-    if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
-  }, [shown]);
+    if (turned.current) (gridRef.current?.children[0] as HTMLElement | undefined)?.focus();
+  }, [page]);
+  const turnTo = (next: number) => {
+    turned.current = true;
+    setPage(next);
+  };
   // The latest listener, so a new one never reports the same page again.
   const showPage = useRef(onShowPage);
   showPage.current = onShowPage;
   useEffect(() => {
-    if (layout === "panel") showPage.current?.(shown / PAGE - 1);
-  }, [layout, shown]);
+    if (layout === "panel") showPage.current?.(page);
+  }, [layout, page]);
   // The Home open in the Quick Look, by its place in homes, and the card and scroll the person came from, which Back
   // returns to. A new result or a Refinement's answer is a new HomeCards (the Widget keys it), so it closes.
   const [open, setOpen] = useState<{ index: number; from: number; scrollY: number } | null>(null);
@@ -145,8 +165,8 @@ export function HomeCards({
     const { from, scrollY } = backTo.current;
     backTo.current = null;
     window.scrollTo(0, scrollY);
-    gridRef.current?.children[from]?.querySelector<HTMLElement>(".open-home")?.focus({ preventScroll: true });
-  }, [open]);
+    gridRef.current?.children[from - start]?.querySelector<HTMLElement>(".open-home")?.focus({ preventScroll: true });
+  }, [open, start]);
   const chipsRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (focusChips) chipsRef.current?.focus();
@@ -266,7 +286,7 @@ export function HomeCards({
           key={home.id}
           home={home}
           onOpenLink={onOpenLink}
-          {...(openable ? { onOpen: () => showHome(index) } : {})}
+          {...(openable ? { onOpen: () => showHome(start + index) } : {})}
         />
       ))}
     </ul>
@@ -344,7 +364,7 @@ export function HomeCards({
     <header className="heading">
       {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
       {result.title && <h2 className="title">{result.title}</h2>}
-      <p className="count">{countOf(result)}</p>
+      <p className="count">{countOf(result, { first: start + 1, last: start + visible.length })}</p>
     </header>
   );
   if (open && loadHome && onSendMessage) {
@@ -366,6 +386,20 @@ export function HomeCards({
     );
   }
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
+  // The server sends the panel 50 Matches at a time, so past those it holds, Show more loads the next ones. A double
+  // press never loads them twice.
+  const canLoad =
+    search !== null && loadMore !== undefined && result.matches > homes.filter(({ similar }) => !similar).length;
+  const showMore = async () => {
+    if (more) return turnTo(page + 1);
+    if (!loadMore || loadingNow.current) return;
+    loadingNow.current = true;
+    setLoading("loading");
+    const loaded = await loadMore();
+    loadingNow.current = false;
+    setLoading(loaded ? null : "failed");
+    if (loaded) turnTo(page + 1);
+  };
   return (
     <ResultsPanel>
       {heading}
@@ -374,18 +408,25 @@ export function HomeCards({
       {editor}
       {progress}
       {grid}
-      {visible.length < homes.length ? (
-        <button type="button" className="more" onClick={() => setShown(shown + PAGE)}>
-          Show more
-        </button>
-      ) : (
-        // The server sends only the first of many Matches, so past them only a narrower search can show the rest.
-        result.matches > homes.length && (
-          <p className="end">
-            Showing {count.format(homes.length)} of {count.format(result.matches)} matches. Add a filter to narrow them
-            down.
-          </p>
-        )
+      {/* Previous page from the second page on, Next page until the search's last Match is shown. */}
+      {(page > 0 || more || canLoad) && (
+        <div className="pages">
+          {page > 0 && (
+            <button type="button" className="more" onClick={() => turnTo(page - 1)}>
+              Previous page
+            </button>
+          )}
+          {(more || canLoad) && (
+            <button type="button" className="more" aria-busy={loading === "loading"} onClick={() => void showMore()}>
+              Next page
+            </button>
+          )}
+        </div>
+      )}
+      {loading === "failed" && (
+        <p className="failed" role="alert">
+          Couldn't load more homes. Try again.
+        </p>
       )}
       {note && <p className="note">{note}</p>}
     </ResultsPanel>
@@ -404,7 +445,7 @@ function HomeCard({
 }) {
   const address = fullAddress(home);
   return (
-    // Focusable only from code, for "Show more": it stays out of the Tab order.
+    // Focusable only from code, for "Next page" and "Previous page": it stays out of the Tab order.
     <li className={onOpen ? "card openable" : "card"} tabIndex={-1}>
       <HomePicture home={home} mapUrl={home.mapUrl} />
       <div className="body">

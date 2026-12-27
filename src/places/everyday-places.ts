@@ -2,9 +2,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { readJson, writeWhole } from "../cache/api-cache.ts";
-import type { CoveredCity } from "../homes/covered-cities.ts";
+import type { City } from "../homes/cities.ts";
 import type { NotChecked } from "../homes/criteria.ts";
 import { type Home, type Miles, type PlaceKind, placeKinds } from "../homes/home.ts";
+import type { CityArea } from "./city-lookup.ts";
 import {
   createPlaceLists,
   type Place,
@@ -24,9 +25,9 @@ export type EverydayPlaces = {
    * The Homes with what is known about these kinds, answered at once: it never waits for a request, but starts working
    * out in the background whatever is missing.
    */
-  closest(city: CoveredCity, homes: Home[], kinds: PlaceKind[]): Promise<PlacedHomes>;
+  closest(area: CityArea, homes: Home[], kinds: PlaceKind[]): Promise<PlacedHomes>;
   /** Loads the city's lists of places and measures each Home not measured yet. Never rejects: failures are logged. */
-  prepare(city: CoveredCity, homes: Home[]): Promise<void>;
+  prepare(area: CityArea, homes: Home[]): Promise<void>;
 };
 
 /** One road-miles request: how many spots it measured to how many places. Never a coordinate. */
@@ -81,14 +82,14 @@ export function createEverydayPlaces({
 }: EverydayPlacesSettings): EverydayPlaces {
   const lists = createPlaceLists({ geoapifyKey, cacheDir, log, fetch, now });
   const canMeasure = Boolean(geoapifyKey && openRouteServiceKey);
-  const fileOf = (city: CoveredCity) =>
+  const fileOf = (city: City) =>
     join(cacheDir, "openrouteservice", "everyday-places", `${city.replaceAll(/\W+/g, "-").toLowerCase()}.json`);
 
   // Each city's saved measurements, read once. A damaged file counts as none, so its Homes are measured again.
   // shortcut: the spots of Homes long gone stay in the file, about 300 bytes each; drop them when a city's file passes
   // a few MB.
-  const saved = new Map<CoveredCity, Promise<MeasuredSpots>>();
-  const known = (city: CoveredCity) => {
+  const saved = new Map<City, Promise<MeasuredSpots>>();
+  const known = (city: City) => {
     const reading =
       saved.get(city) ??
       readJson(fileOf(city))
@@ -102,12 +103,13 @@ export function createEverydayPlaces({
   };
 
   // The kinds whose last background work failed, and the work running now, one at a time per city.
-  const failed = new Map<CoveredCity, Set<PlaceKind>>();
-  const running = new Map<CoveredCity, Promise<void>>();
+  const failed = new Map<City, Set<PlaceKind>>();
+  const running = new Map<City, Promise<void>>();
 
-  async function work(city: CoveredCity, homes: Home[]): Promise<void> {
+  async function work(area: CityArea, homes: Home[]): Promise<void> {
+    const { city } = area;
     const failures = new Set<PlaceKind>();
-    const found = await Promise.all(placeKinds.map(async (kind) => ({ kind, list: await lists.list(city, kind) })));
+    const found = await Promise.all(placeKinds.map(async (kind) => ({ kind, list: await lists.list(area, kind) })));
     const loaded = found.flatMap(({ kind, list }) => {
       if (!list) failures.add(kind);
       return list ? [{ kind, list }] : [];
@@ -178,10 +180,11 @@ export function createEverydayPlaces({
     return true;
   }
 
-  const prepare = (city: CoveredCity, homes: Home[]): Promise<void> => {
+  const prepare = (area: CityArea, homes: Home[]): Promise<void> => {
+    const { city } = area;
     if (!canMeasure) return Promise.resolve();
     const done = (running.get(city) ?? Promise.resolve())
-      .then(() => work(city, homes))
+      .then(() => work(area, homes))
       .catch((error: unknown) => {
         console.error("Working out Everyday Places failed:", error);
         failed.set(city, new Set(placeKinds));
@@ -195,7 +198,8 @@ export function createEverydayPlaces({
 
   return {
     prepare,
-    async closest(city, homes, kinds) {
+    async closest(area, homes, kinds) {
+      const { city } = area;
       const measured = await known(city);
       const at = (home: Home, kind: PlaceKind) => measured[spotOf(home.location)]?.[kind];
       const cantCheck: NotChecked = {};
@@ -211,7 +215,7 @@ export function createEverydayPlaces({
         return !found || !lists.isFresh(found.list);
       };
       if (!running.has(city) && kinds.some((kind) => homes.some((home) => isDue(home, kind)))) {
-        void prepare(city, homes);
+        void prepare(area, homes);
       }
       const nearbyOf = (home: Home): NonNullable<Home["nearby"]> =>
         Object.fromEntries(

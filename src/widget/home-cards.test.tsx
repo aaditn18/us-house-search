@@ -304,7 +304,7 @@ function inPanel(
 }
 
 test.each([
-  [38, 0, "38 matches"],
+  [38, 0, "Showing 1 to 2 of 38 matches"],
   [1, 0, "1 match"],
   [6, 4, "6 matches · 4 similar"],
   [0, 1, "0 matches · 1 similar"],
@@ -417,46 +417,49 @@ const many = (n: number): Home[] =>
     address: { ...forSale.address, line: `${index + 1} Copy St` },
   }));
 const cardCount = () => within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/).length;
-const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+const showMore = () => fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
-test("the Results Panel shows 10 Homes, and each Show more adds 10 until the result's Homes run out", () => {
+test("the Results Panel shows 10 Homes at a time, and each Show more swaps in the next 10 and says which they are", () => {
   render(<HomeCards {...inPanel(many(25))} />);
-  expect(cardCount()).toBe(10);
+  const first = () =>
+    within(screen.getByRole("list", { name: "Homes" })).getAllByText(/ Copy St, Austin/)[0]?.textContent;
+  expect([cardCount(), first()]).toEqual([10, "1 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 1 to 10 of 25 matches")).toBeTruthy();
 
   showMore();
-  expect(cardCount()).toBe(20);
+  expect([cardCount(), first()]).toEqual([10, "11 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 11 to 20 of 25 matches")).toBeTruthy();
   showMore();
 
-  expect(cardCount()).toBe(25);
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  // Every Match is shown, so there is nothing to narrow.
-  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
+  expect([cardCount(), first()]).toEqual([5, "21 Copy St, Austin, TX 78723"]);
+  expect(screen.getByText("Showing 21 to 25 of 25 matches")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
 });
 
-test("with more than 50 Matches, the end of the 50 says how many there are and to add a filter", () => {
-  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
+test("Previous page sits beside Next page from the second page on, and neither shows where it would lead nowhere", () => {
+  render(<HomeCards {...inPanel(many(25))} />);
+  const button = (name: string) => screen.queryByRole("button", { name });
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([false, true]);
 
-  for (let click = 0; click < 4; click++) showMore();
+  showMore();
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([true, true]);
+  expect(button("Previous page")?.parentElement).toBe(button("Next page")?.parentElement);
+  showMore();
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([true, false]);
 
-  expect(cardCount()).toBe(50);
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-  const end = screen.getByText("Showing 50 of 1,234 matches. Add a filter to narrow them down.");
-  expect(screen.getByRole("list", { name: "Homes" }).compareDocumentPosition(end)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-});
+  fireEvent.click(button("Previous page") as HTMLElement);
+  fireEvent.click(button("Previous page") as HTMLElement);
 
-test("the end message waits until the last Homes are shown", () => {
-  render(<HomeCards {...inPanel(many(50), { matches: 1234 })} />);
-
-  expect(screen.queryByText(/Add a filter to narrow them down/)).toBeNull();
+  expect(screen.getByText("Showing 1 to 10 of 25 matches")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText("1 Copy St, Austin, TX 78723").closest("li"));
+  expect([button("Previous page"), button("Next page")].map(Boolean)).toEqual([false, true]);
 });
 
 test("a carousel in the chat shows its first 10 Homes, with no Show more", () => {
   render(<HomeCards {...result(many(25))} />);
 
   expect(cardCount()).toBe(10);
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
 });
 
 test("after Show more, keyboard focus moves to the first card it added, even when the button goes away", () => {
@@ -465,7 +468,7 @@ test("after Show more, keyboard focus moves to the first card it added, even whe
   showMore();
 
   // The button is gone, since all 15 show; focus is on card 11 rather than lost to the page.
-  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("11 Copy St, Austin, TX 78723").closest("li"));
 });
 
@@ -623,14 +626,15 @@ test("the editor changes a Criterion's bounds and switches another between Must-
   });
 });
 
-test("City and Status can be changed but not removed or made nice-to-haves, and Status is only for sale or for rent", () => {
+test("City is typed and Status is chosen, neither can be removed or made nice-to-haves, and Status is only for sale or for rent", () => {
   openEditor();
 
   const options = (name: string) =>
     row(name)
       .getAllByRole("option")
       .map((option) => option.textContent);
-  expect(options("City")).toEqual(["Austin, TX", "San Francisco, CA"]);
+  expect((row("City").getByRole("textbox") as HTMLInputElement).value).toBe("Austin, TX");
+  expect(row("City").queryAllByRole("option")).toEqual([]);
   expect(options("Status")).toEqual(["For sale", "For rent"]);
   expect(row("City").queryByLabelText("Priority")).toBeNull();
   expect(row("Status").queryByLabelText("Priority")).toBeNull();
@@ -808,17 +812,30 @@ test("switching the City applies it and clears the ZIPs, which belong to the old
   const criteria: Criteria = { ...austinForSale, zips: { codes: ["78704"], priority: "must" } };
   const refinements = openEditor(criteria, []);
 
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("");
   apply();
 
   expect(refinements).toEqual([
     {
-      criteria: { city: "San Francisco, CA", status: "forSale" },
+      criteria: { city: "Denver, CO", status: "forSale" },
       uncheckedRequests: [],
-      change: { added: [], removed: ["78704"], changed: [{ from: "Austin, TX", to: "San Francisco, CA" }] },
+      change: { added: [], removed: ["78704"], changed: [{ from: "Austin, TX", to: "Denver, CO" }] },
     },
   ]);
+});
+
+test("typing back the search's own city, in any casing, brings its ZIPs back, so fixing a typo loses nothing", () => {
+  const criteria: Criteria = { ...austinForSale, zips: { codes: ["78704"], priority: "must" } };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("City").getByRole("textbox"), "Austin, T");
+  expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("");
+  setValue(row("City").getByRole("textbox"), "austin, tx");
+  expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("78704");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({ ...criteria, city: "austin, TX" });
 });
 
 test("while a Refinement is updating, the chips don't open the editor, so no edit is lost", () => {
@@ -924,12 +941,12 @@ test("applying another edit keeps the Everyday Places, and a new City keeps them
   const refinements = openEditor(nearGymAndSchool, []);
 
   setValue(row("Beds").getByLabelText("Min"), "3");
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   apply();
 
   expect(refinements[0]?.criteria).toEqual({
     ...nearGymAndSchool,
-    city: "San Francisco, CA",
+    city: "Denver, CO",
     beds: { min: 3, priority: "must" },
   });
 });
@@ -1097,8 +1114,8 @@ test("a new City starts with no Commute Locations", () => {
   const refinements = commutePanel(twoCommutes);
   fireEvent.click(screen.getByRole("button", { name: "All filters" }));
 
-  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  setValue(row("City").getByRole("textbox"), "Denver, CO");
   apply();
 
-  expect(refinements[0]?.criteria).toEqual({ city: "San Francisco, CA", status: "forSale" });
+  expect(refinements[0]?.criteria).toEqual({ city: "Denver, CO", status: "forSale" });
 });

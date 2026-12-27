@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { fakeHost, home, searchResult } from "../../tests/fake-host.ts";
+import { fakeChannel, fakeHost, home, searchResult } from "../../tests/fake-host.ts";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home, HomeFacts, SearchResult } from "../homes/home.ts";
+import { resultsMaps } from "../maps/results-map.ts";
 import type { ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
 
@@ -265,15 +266,17 @@ const manyHomes = (n: number, street: string) =>
   Array.from({ length: n }, (_, index) => home(`${index + 1} ${street}`));
 const cardsShown = () => within(screen.getByRole("list", { name: "Homes" })).getAllByRole("listitem").length;
 
-test("Show more adds 10 Homes from the result the panel holds, with no call to the server", async () => {
+test("Show more swaps in the next 10 Homes from the result the panel holds, with no call to the server", async () => {
   const { host, toolCalls, deliver } = fakeHost();
   render(<Widget host={host} />);
   await deliver(searchResult(manyHomes(30, "Copy St")));
   const before = [...toolCalls];
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
-  expect(cardsShown()).toBe(20);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("11 Copy St")).toBeTruthy();
+  expect(screen.queryByText("10 Copy St")).toBeNull();
   // Only the newest-search check, which every arriving result makes (ADR 0004).
   expect(before).toEqual(["is_newest_search"]);
   expect(toolCalls).toEqual(before);
@@ -283,8 +286,8 @@ test("a new result starts the panel again at its first 10 Homes", async () => {
   const { host, deliver } = fakeHost();
   render(<Widget host={host} />);
   await deliver(searchResult(manyHomes(30, "Copy St")));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
   await deliver(searchResult(manyHomes(30, "Other St")));
 
@@ -310,6 +313,136 @@ function editableResult(homes: Home[], criteria = panelCriteria): ToolResult {
   return { ...delivered, structuredContent: { ...(delivered.structuredContent as object), ...parts } };
 }
 
+// A search of 120 Matches, of which the server sent the first 50, as search_homes does.
+function firstOf120(): ToolResult {
+  const delivered = editableResult(manyHomes(50, "Copy St"));
+  return { ...delivered, structuredContent: { ...(delivered.structuredContent as object), matches: 120 } };
+}
+// more_homes's answer: the next Matches, with their own map pages, numbered on from those before them.
+function nextMatches(from: number, count: number): ToolResult {
+  const homes = Array.from({ length: count }, (_, index) => home(`${from + index} Copy St`));
+  const delivered = searchResult(homes);
+  const mapPages = resultsMaps(homes, () => null, { before: from - 1, total: 120 });
+  return { ...delivered, _meta: { ...(delivered._meta as object), mapPages } };
+}
+const showMoreTimes = async (times: number) => {
+  for (let click = 0; click < times; click++) {
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next page" })));
+  }
+};
+
+test("once Show more has shown the 50 Homes the panel holds, the next press loads the next 50 from the server", async () => {
+  // The panel names its last Match, whose number is where the next ones start.
+  const { host, moreRequests, deliver } = fakeHost({
+    more: async ({ after }) => {
+      const last = Number(String(after).split(" ")[0]);
+      return nextMatches(last + 1, last === 50 ? 50 : 20);
+    },
+  });
+  const maps = fakeChannel();
+  render(<Widget host={host} channel={maps.join()} />);
+  await deliver(firstOf120());
+
+  await showMoreTimes(4);
+  const loadedBefore = [...moreRequests];
+  await showMoreTimes(1);
+
+  expect(loadedBefore).toEqual([]);
+  expect(moreRequests).toEqual([{ criteria: panelCriteria, uncheckedRequests: [], after: "50 Copy St" }]);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("51 Copy St")).toBeTruthy();
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
+  // The Results Map moves to the page the press showed: Homes 51 to 60.
+  expect(maps.sent.at(-1)).toMatchObject({ kind: "show", map: { first: 51, total: 120 } });
+
+  // Four more presses show the 100 loaded, and the fifth loads the last 20.
+  await showMoreTimes(4);
+  await showMoreTimes(1);
+
+  expect(moreRequests.map(({ after }) => after)).toEqual(["50 Copy St", "100 Copy St"]);
+  expect(screen.getByText("Showing 101 to 110 of 120 matches")).toBeTruthy();
+  await showMoreTimes(1);
+  expect(screen.getByText("Showing 111 to 120 of 120 matches")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
+  // 12 presses: slow on a busy machine, and a timed-out test would go on pressing Show more in the next one.
+}, 20_000);
+
+test("Previous page goes back over Homes loaded from the server, with no call, and the map follows", async () => {
+  const { host, moreRequests, deliver } = fakeHost({ more: async () => nextMatches(51, 50) });
+  const maps = fakeChannel();
+  render(<Widget host={host} channel={maps.join()} />);
+  await deliver(firstOf120());
+  await showMoreTimes(5);
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous page" })));
+
+  expect(moreRequests).toHaveLength(1);
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
+  expect(maps.sent.at(-1)).toMatchObject({ kind: "show", map: { first: 41 } });
+  await showMoreTimes(1);
+  expect(moreRequests).toHaveLength(1);
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
+});
+
+test("when loading more Homes fails, the panel keeps its Homes, says so, and loads again only when pressed", async () => {
+  const { host, moreRequests, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+
+  await showMoreTimes(5);
+
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
+  expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
+  expect(moreRequests).toHaveLength(1);
+  await showMoreTimes(1);
+  expect(moreRequests).toHaveLength(2);
+});
+
+test("a second press while the next Homes load sends no second request, and Homes already shown are never added twice", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, moreRequests, deliver } = fakeHost({
+    more: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+  await showMoreTimes(4);
+
+  await showMoreTimes(2);
+  // The server's order moved: its next Homes start with two the panel holds already.
+  await act(async () => answer(nextMatches(49, 12)));
+
+  expect(moreRequests).toHaveLength(1);
+  expect(cardsShown()).toBe(10);
+  expect(screen.getByText("51 Copy St")).toBeTruthy();
+  expect(screen.getByText("Showing 51 to 60 of 120 matches")).toBeTruthy();
+});
+
+test("Homes that load after a new result arrived are dropped, and an answer with none says to try again", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, deliver } = fakeHost({
+    more: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+  await showMoreTimes(5);
+
+  await deliver(firstOf120());
+  await act(async () => answer(nextMatches(51, 50)));
+
+  expect(cardsShown()).toBe(10);
+  expect(screen.queryByText("51 Copy St")).toBeNull();
+  await showMoreTimes(5);
+  await act(async () => answer(nextMatches(51, 0)));
+  expect(screen.getByText("Showing 41 to 50 of 120 matches")).toBeTruthy();
+  expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
+});
+
 test("pressing a chip's × runs refine_search without it and shows its answer in place, from its first 10 Homes", async () => {
   let answer = (_: ToolResult) => {};
   const { host, refines, deliver } = fakeHost({
@@ -320,7 +453,7 @@ test("pressing a chip's × runs refine_search without it and shows its answer in
   });
   render(<Widget host={host} />);
   await deliver(editableResult(manyHomes(30, "Copy St")));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
   expect(screen.getByRole("status").textContent).toBe("Updating…");
@@ -773,7 +906,7 @@ test("the arrows step through the Matches and then the Similar Homes, and Home n
 
 test("Back to results shows the grid again with its Show more pages and scroll, and focus on the card it came from", async () => {
   await openedPanel({}, manyHomes(30, "Copy St"));
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   window.scrollTo(0, 400);
   await act(async () => fireEvent.click(openButton("14 Copy St, Austin, TX 78723")));
   // The Quick Look starts at its top.
@@ -783,7 +916,7 @@ test("Back to results shows the grid again with its Show more pages and scroll, 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
 
   expect(screen.queryByRole("article")).toBeNull();
-  expect(cardsShown()).toBe(20);
+  expect(cardsShown()).toBe(10);
   expect(window.scrollY).toBe(400);
   expect(document.activeElement).toBe(openButton("14 Copy St, Austin, TX 78723"));
 });
@@ -1291,4 +1424,24 @@ test("the editor shows the address the server matched, and the model hears the C
   const edited = { criteria: { ...withoutBeds, commutes: [{ ...office, maxMinutes: 35 }] }, uncheckedRequests: [] };
   expect(refines).toMatchObject([edited]);
   expect(contexts[0]).toContain(JSON.stringify(edited.criteria.commutes));
+});
+
+test("the editor takes any city typed with its state, and a new city starts with no ZIPs or Commute Locations", async () => {
+  const office = { name: "office", address: "1100 Congress Ave", maxMinutes: 25, priority: "must" };
+  const criteria = { ...withoutBeds, zips: { codes: ["78704"], priority: "must" }, commutes: [office] } as Criteria;
+  const { host, refines, deliver } = fakeHost({ refined: async () => editableResult([home("9 New St")]) });
+  render(<Widget host={host} />);
+  await deliver(editableResult([home("4217 Berkman Dr")], criteria));
+
+  fireEvent.click(screen.getByRole("button", { name: "Austin, TX" }));
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "Denver" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  expect(refines).toEqual([]);
+  expect(screen.getByText("Enter a US city and its two-letter state, as City, ST.")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "denver, co" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+
+  expect(refines.map(({ criteria }) => criteria)).toEqual([{ ...withoutBeds, city: "denver, CO" }]);
 });

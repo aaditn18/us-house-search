@@ -1,10 +1,14 @@
+import { mkdtempSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { expect, test, vi } from "vitest";
+import { austinLookup, fakeCityLookups } from "../../tests/city-fixtures.ts";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider, realAustin } from "../../tests/rentcast-fixtures.ts";
 import { fakeSerpApi } from "../../tests/serpapi-fixtures.ts";
+import { cacheFile, writeWhole } from "../cache/api-cache.ts";
 import { type CachedListings, cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import type { NotChecked, WhyNot } from "../homes/criteria.ts";
 import type { Miles, Minutes, PlaceKind } from "../homes/home.ts";
@@ -12,6 +16,7 @@ import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
 import type { ResultsMap } from "../maps/results-map.ts";
 import { createSerpApiPhotos, type ListingPhotos } from "../photos/serpapi-photos.ts";
+import { type CityLookup, createCityLookup } from "../places/city-lookup.ts";
 import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
 import { type ChatMemory, createChatMemory } from "./chat-memory.ts";
@@ -32,10 +37,12 @@ async function connect(
     photos?: ListingPhotos | null;
     places?: EverydayPlaces;
     commutes?: CommuteTimes;
+    cities?: CityLookup;
   } = {},
 ) {
   const logged = inputs.logged ?? [];
   const server = await createServer({
+    cities: inputs.cities ?? cityLookup(fakeCityLookups()),
     provider: inputs.provider ?? (await liveProvider()),
     readWidgetHtml: inputs.readWidgetHtml ?? (async () => widgetHtml),
     log: (entry) => logged.push(entry),
@@ -73,7 +80,7 @@ function fakePlaces(known: Partial<Record<PlaceKind, number | WhyNot>>) {
         ) as NotChecked,
       };
     },
-    prepare: async (city, homes) => {
+    prepare: async ({ city }, homes) => {
       prepared.push({ city, homes: homes.length });
     },
   };
@@ -106,6 +113,11 @@ function fakeCommutes(known: Record<string, number | WhyNot>): CommuteTimes {
   };
 }
 
+/** Geoapify's city lookup over the fake, with a fresh cache of its own, so every test's first lookup is sent. */
+function cityLookup(lookups: { fetch: typeof globalThis.fetch }, cacheDir = mkdtempSync(join(tmpdir(), "cities-"))) {
+  return createCityLookup({ geoapifyKey: "test-key", cacheDir, fetch: lookups.fetch, log: () => {} });
+}
+
 /** The widget address the tool advertises, which is where the client reads the widget from. */
 async function widgetUri(client: Client): Promise<string> {
   const { tools } = await client.listTools();
@@ -121,6 +133,254 @@ const tenForSale = [
     id,
   })),
 ];
+
+// A city of 1,200 Listings for sale: three of RentCast's pages of 500. Each is a copy of a real fixture record at its
+// own address, listed a day apart, the newest first.
+const manyForSale = Array.from({ length: 1200 }, (_, index) => ({
+  ...(listings.forSale as Record<string, unknown>[])[0],
+  id: `${1000 + index}-Long-St,-Austin,-TX-78723`,
+  listedDate: new Date(Date.UTC(2026, 11, 20) - index * 86_400_000).toISOString(),
+}));
+
+test("a city with more Listings than one page is fetched whole, 500 at a time, and each page is counted", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+  });
+
+  const pages = rentCast.requests.map(({ url }) => [
+    url.searchParams.get("offset"),
+    url.searchParams.get("limit"),
+    url.searchParams.get("includeTotalCount"),
+  ]);
+  // Only the first page asks for the count, as RentCast's docs advise, since it slows an answer down. Its offset is
+  // RentCast's default of 0, so a city's first page is the request each Snapshot was cached under before paging.
+  expect(pages).toEqual([
+    [null, "500", "true"],
+    ["500", "500", null],
+    ["1000", "500", null],
+  ]);
+  expect(result.structuredContent).toMatchObject({
+    summary: "1,200 matches in Austin, TX, from all 1,200 of the city's listings.",
+    sample: false,
+  });
+  expect(logged[0]).toMatchObject({ source: "live", requestsUsed: 3 });
+});
+
+test("a page that fails leaves the pages that arrived as a Sample, and no request is sent after it until a restart", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale, failAt: [1000] } });
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), logged });
+  const search = (status: string) =>
+    client.callTool({ name: "search_homes", arguments: { query: "homes", criteria: { city: "Austin, TX", status } } });
+
+  const sale = await search("forSale");
+  const sent = rentCast.requests.length;
+  const rent = await search("forRent");
+
+  // Pages 2 and 3 were sent together; page 2's 500 Listings arrived, page 3's 200 didn't.
+  expect(sent).toBe(3);
+  expect(sale.structuredContent).toMatchObject({
+    summary: "1,000 matches in Austin, TX, from 1,000 of the city's 1,200 listings.",
+    sample: true,
+  });
+  expect(logged[0]).toMatchObject({ errors: ["Austin, TX sale: RentCast answered 503."] });
+  expect(rentCast.requests).toHaveLength(sent);
+  expect(rent.structuredContent).toMatchObject({ homes: [] });
+});
+
+test("a Snapshot cached as one page before paging is fetched again whole when live, and served as it is when not", async () => {
+  const cacheDir = await emptyCacheDir();
+  const firstPage = {
+    method: "GET",
+    url: "https://api.rentcast.io/v1/listings/sale?city=Austin&state=TX&status=Active&limit=500&includeTotalCount=true",
+  };
+  // The shape every Snapshot was saved in before paging: one page, with no word on whether it is complete.
+  const onePage = {
+    request: firstPage,
+    fetchedAt: new Date().toISOString(),
+    total: 1200,
+    body: manyForSale.slice(0, 500),
+  };
+  await writeWhole(cacheFile(join(cacheDir, "rentcast"), firstPage), onePage);
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const provider = (live: boolean) =>
+    createRentCastProvider({ cacheDir, apiKey: "test-key", live, fetch: rentCast.fetch });
+  const search = async (live: boolean) =>
+    (await connect({ provider: provider(live) })).callTool({
+      name: "search_homes",
+      arguments: { query: "homes", criteria: { city: "Austin, TX", status: "forSale" } },
+    });
+
+  const offline = await search(false);
+  const sentOffline = rentCast.requests.length;
+  const online = await search(true);
+
+  expect(sentOffline).toBe(0);
+  expect(offline.structuredContent).toMatchObject({ sample: true });
+  expect(rentCast.requests).toHaveLength(3);
+  expect(online.structuredContent).toMatchObject({
+    summary: "1,200 matches in Austin, TX, from all 1,200 of the city's listings.",
+  });
+});
+
+test("more_homes answers the next 50 Matches of the same Criteria with their map pages, from the cache alone", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const client = await connect({ provider: await liveProvider(rentCast) });
+  const found = await client.callTool({ ...austin, _meta: alexChat });
+  const { criteria } = found.structuredContent as { criteria: unknown };
+  const mapBefore = mapIn(await showMap(client)).map;
+  const sent = rentCast.requests.length;
+  // After the last Match the panel holds, by its id: the 50th, the 1,150th and the last of all.
+  const more = (number: number) => {
+    const after = `${999 + number}-Long-St,-Austin,-TX-78723`;
+    return client.callTool({
+      name: "more_homes",
+      arguments: { criteria, uncheckedRequests: [], after },
+      _meta: alexChat,
+    });
+  };
+  const idsOf = (result: { _meta?: unknown }) =>
+    (result._meta as { homes: { id: string }[] }).homes.map(({ id }) => id);
+  const street = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => `${from + index}-Long-St,-Austin,-TX-78723`);
+
+  const second = await more(50);
+  const last = await more(1150);
+  const past = await more(1200);
+
+  // Newest listed first, as in the first answer, which held the first 50.
+  expect(idsOf(found)).toEqual(street(1000, 50));
+  expect(idsOf(second)).toEqual(street(1050, 50));
+  expect(idsOf(last)).toEqual(street(2150, 50));
+  expect(idsOf(past)).toEqual([]);
+  const pages = (second._meta as { mapPages: { first: number; total: number; homes: unknown[] }[] }).mapPages;
+  expect(pages.map(({ first, total, homes }) => [first, total, homes.length])).toEqual([
+    [51, 1200, 10],
+    [61, 1200, 10],
+    [71, 1200, 10],
+    [81, 1200, 10],
+    [91, 1200, 10],
+  ]);
+  expect(rentCast.requests).toHaveLength(sent);
+  // Loading more changes nothing the chat remembers: the map tool still shows the search's first page.
+  expect(mapIn(await showMap(client)).map).toEqual(mapBefore);
+});
+
+// A search of the 1,200-Listing city, then a press of Show more past its first 50, on a clock the test moves.
+async function searchThenMore(cacheDir: string, rentCast: ReturnType<typeof fakeRentCast>, clock: { at: Date }) {
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: rentCast.fetch,
+    now: () => clock.at,
+  });
+  const client = await connect({ provider });
+  const found = await client.callTool({ ...austin, _meta: alexChat });
+  const { criteria } = found.structuredContent as { criteria: unknown };
+  return (after: string) =>
+    client.callTool({ name: "more_homes", arguments: { criteria, uncheckedRequests: [], after }, _meta: alexChat });
+}
+
+test("more_homes reads only the cache, so a Snapshot that expires after the search is never fetched again for it", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const clock = { at: new Date("2026-12-28T10:00:00Z") };
+  const more = await searchThenMore(await emptyCacheDir(), rentCast, clock);
+  const sent = rentCast.requests.length;
+
+  clock.at = new Date("2027-01-20T10:00:00Z");
+  const next = await more("1049-Long-St,-Austin,-TX-78723");
+
+  expect(rentCast.requests).toHaveLength(sent);
+  expect((next._meta as { homes: { id: string }[] }).homes[0]?.id).toBe("1050-Long-St,-Austin,-TX-78723");
+});
+
+test("more_homes says the results changed when the last Home the panel holds is no longer a Match", async () => {
+  const more = await searchThenMore(await emptyCacheDir(), fakeRentCast({ sale: { body: manyForSale } }), {
+    at: new Date("2026-12-28T10:00:00Z"),
+  });
+
+  const result = await more("1-Gone-St,-Austin,-TX-78723");
+
+  expect(result.isError).toBe(true);
+  expect(result.content).toEqual([
+    { type: "text", text: "The results changed since this search, so no more can be loaded: search again." },
+  ]);
+});
+
+test("a refresh that loses a page keeps the complete Snapshot it would replace, and serves it with its age", async () => {
+  const cacheDir = await emptyCacheDir();
+  const clock = { at: new Date("2026-12-01T10:00:00Z") };
+  await searchThenMore(cacheDir, fakeRentCast({ sale: { body: manyForSale } }), clock);
+  clock.at = new Date("2026-12-28T10:00:00Z");
+  const failing = fakeRentCast({ sale: { body: manyForSale, failAt: [500] } });
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: failing.fetch,
+    now: () => clock.at,
+  });
+
+  const result = await (await connect({ provider })).callTool(austin);
+  const offline = createRentCastProvider({ cacheDir, apiKey: "test-key", live: false, now: () => clock.at });
+  const later = await (await connect({ provider: offline })).callTool(austin);
+
+  for (const answer of [result, later]) {
+    expect(answer.structuredContent).toMatchObject({
+      summary:
+        "1,200 matches in Austin, TX, from all 1,200 of the city's listings. Prices from 27 days ago: live data is unavailable.",
+    });
+  }
+});
+
+test("pages after the first are sent at most 4 at a time, and their Listings keep RentCast's order", async () => {
+  const many = Array.from({ length: 6000 }, (_, index) => ({
+    ...manyForSale[0],
+    id: `${index}-Wide-St,-Austin,-TX-78723`,
+  }));
+  const rentCast = fakeRentCast({ sale: { body: many } });
+  let open = 0;
+  let most = 0;
+  let held: (() => void)[] = [];
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  // RentCast's fake, holding each later page's answer until no new page has come for 50 ms: a provider that keeps to
+  // its cap has every page it may send open by then, and one with no cap would have all 11.
+  const slow = async (input: string | URL | Request, init?: RequestInit) => {
+    if (new URL(input instanceof Request ? input.url : input).searchParams.has("offset")) {
+      open += 1;
+      most = Math.max(most, open);
+      const answered = new Promise<void>((resolve) => held.push(resolve));
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        for (const release of held) release();
+        held = [];
+      }, 50);
+      await answered;
+      open -= 1;
+    }
+    return rentCast.fetch(input, init);
+  };
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    apiKey: "test-key",
+    live: true,
+    fetch: slow,
+  });
+
+  const snapshot = await provider.snapshot("Austin, TX", "sale");
+
+  expect(rentCast.requests).toHaveLength(12);
+  expect(most).toBe(4);
+  expect("listings" in snapshot && (snapshot.listings as { id: string }[]).map(({ id }) => id)).toEqual(
+    many.map(({ id }) => id),
+  );
+});
 
 // The Matches among the Homes shown, which come before any Similar Homes.
 const matchIds = (homes: { id: string; similar?: boolean }[]) =>
@@ -439,8 +699,9 @@ test("every Criterion takes a wish the same way, and a wish with no need is a pl
 });
 
 // The real Austin records for sale, searched with the Criteria given; complete unless total says how many there are.
+// With a total past one page, the second page fails, so the Snapshot is a Sample of the city.
 async function searchRealAustin(criteria: Record<string, unknown>, total?: number) {
-  const sale = { body: realAustin.forSale, ...(total === undefined ? {} : { total }) };
+  const sale = { body: realAustin.forSale, ...(total === undefined ? {} : { total, failAt: [500] }) };
   const client = await connect({ provider: await liveProvider(fakeRentCast({ sale, rental: { body: [] } })) });
   const result = await client.callTool({
     name: "search_homes",
@@ -739,25 +1000,263 @@ test.each([
   ]);
 });
 
-test("search_homes asks which covered city the person means when none is given, and fetches nothing", async () => {
+test("a city never cached is looked up, then fetched under its official spelling and served in the same search", async () => {
   const rentCast = fakeRentCast();
-  const logged: LogEntry[] = [];
-  const client = await connect({ provider: await liveProvider(rentCast), logged });
+  const lookups = fakeCityLookups();
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
 
   const result = await client.callTool({
     name: "search_homes",
-    arguments: { query: "3 bed under $600k", criteria: { status: "forSale" } },
+    arguments: { query: "homes for sale in san antonio", criteria: { city: "san antonio, tx", status: "forSale" } },
   });
 
   expect(result.isError).toBeFalsy();
-  expect(result.content).toEqual([
-    { type: "text", text: "Which city: Austin, TX or San Francisco, CA? Other cities aren't covered yet." },
+  expect(lookups.requests.map((url) => url.searchParams.get("text"))).toEqual(["san antonio, tx"]);
+  // RentCast's city and state are case-sensitive, so it gets the city as Geoapify spells it.
+  expect(rentCast.requests.map(({ url }) => [url.searchParams.get("city"), url.searchParams.get("state")])).toEqual([
+    ["San Antonio", "TX"],
   ]);
-  expect(result.structuredContent).toMatchObject({ query: "3 bed under $600k", city: null, homes: [] });
-  expect(rentCast.requests).toEqual([]);
-  expect(logged).toEqual([expect.objectContaining({ outcome: "askedForCity", source: null, homes: 0 })]);
-  expect(JSON.stringify(logged)).not.toContain("600k");
+  expect(result.structuredContent).toMatchObject({
+    city: "San Antonio, TX",
+    summary: "8 of the 8 San Antonio, TX homes we checked meet all your criteria.",
+  });
 });
+
+test("searches of a new city at once share its lookup and one RentCast request for each kind of listing", async () => {
+  const rentCast = fakeRentCast();
+  const lookups = fakeCityLookups();
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
+  const search = (status: string) =>
+    client.callTool({ name: "search_homes", arguments: { query: "homes", criteria: { city: "Boise, ID", status } } });
+
+  const results = await Promise.all([search("forSale"), search("forSale"), search("forRent"), search("forRent")]);
+
+  expect(results.map(({ isError }) => isError)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(lookups.requests).toHaveLength(1);
+  expect(rentCast.requests.map(({ url }) => url.pathname).sort()).toEqual([
+    "/v1/listings/rental/long-term",
+    "/v1/listings/sale",
+  ]);
+});
+
+test("when the city lookup fails, the Homes still come back, and Everyday Places and commutes are Can't check", async () => {
+  const lookups = fakeCityLookups();
+  lookups.down.geoapify = true;
+  const office = { name: "office", address: "100 Main St", maxMinutes: 25, priority: "must" };
+  const client = await connect({
+    cities: cityLookup(lookups),
+    places: fakePlaces({ gym: 0.8 }),
+    commutes: fakeCommutes({ office: 20 }),
+  });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: {
+      query: "homes near a gym, 25 min to my office",
+      criteria: {
+        city: "Austin, TX",
+        status: "forSale",
+        nearby: [{ kind: "gym", maxMiles: 1, priority: "must" }],
+        commutes: [office],
+      },
+    },
+  });
+
+  expect(result.structuredContent).toMatchObject({ city: "Austin, TX", matches: 8 });
+  const { chips } = result.structuredContent as { chips: unknown[] };
+  expect(chips).toContainEqual({
+    label: "Can't check: gym within 1 mi, not available right now",
+    priority: "unchecked",
+  });
+  expect(chips).toContainEqual({
+    label: "Can't check: ≤ 25 min to office, not available right now",
+    priority: "unchecked",
+  });
+});
+
+// The city lookup's edges, at the server (spec #98): Geoapify's recorded Austin result, changed one field at a time.
+const [austinResult] = austinLookup.results;
+const searchFor = (client: Client, city: string, extra: Record<string, unknown> = {}) =>
+  client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city, status: "forSale", ...extra } },
+  });
+
+test.each([
+  ["only a city of that name in another state", [{ ...austinResult, state_code: "MN" }]],
+  ["a result that is no city", [{ ...austinResult, result_type: "postcode" }]],
+])("a lookup that finds %s answers that there is no such city, and costs no RentCast request", async (_, results) => {
+  const rentCast = fakeRentCast();
+  const lookups = fakeCityLookups();
+  lookups.instead.results = results;
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
+
+  const result = await searchFor(client, "Austin, TX");
+
+  expect(result.structuredContent).toMatchObject({ summary: "No US city called Austin, TX. Check the spelling." });
+  expect(rentCast.requests).toEqual([]);
+});
+
+test("a lookup keeps the first result in the state asked for, so a city of the same name elsewhere ranked first is passed over", async () => {
+  const lookups = fakeCityLookups();
+  lookups.instead.results = [
+    { ...austinResult, city: "Kansas City", state_code: "MO" },
+    { ...austinResult, city: "Kansas City", state_code: "KS" },
+  ];
+  const rentCast = fakeRentCast();
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
+
+  const result = await searchFor(client, "Kansas City, KS");
+
+  expect(result.structuredContent).toMatchObject({ city: "Kansas City, KS" });
+  expect(lookups.requests[0]?.searchParams.get("limit")).toBe("5");
+  expect(rentCast.requests.map(({ url }) => url.searchParams.get("state"))).toEqual(["KS"]);
+});
+
+test("an answer from Geoapify that isn't JSON is a failed lookup: the Homes still come back", async () => {
+  const lookups = fakeCityLookups();
+  lookups.instead.raw = "<html>Bad gateway</html>";
+  const client = await connect({ cities: cityLookup(lookups), places: fakePlaces({ gym: 0.8 }) });
+
+  const result = await searchFor(client, "Austin, TX", { nearby: [{ kind: "gym", maxMiles: 1, priority: "must" }] });
+
+  expect(result.structuredContent).toMatchObject({ city: "Austin, TX", matches: 8 });
+  expect((result.structuredContent as { chips: unknown[] }).chips).toContainEqual({
+    label: "Can't check: gym within 1 mi, not available right now",
+    priority: "unchecked",
+  });
+});
+
+test("a city is looked up once in any casing, and its saved answer serves every later search for 90 days", async () => {
+  const lookups = fakeCityLookups();
+  const cacheDir = mkdtempSync(join(tmpdir(), "cities-"));
+  const first = await connect({ cities: cityLookup(lookups, cacheDir) });
+  const restarted = await connect({ cities: cityLookup(lookups, cacheDir) });
+
+  await searchFor(first, "austin, tx");
+  await searchFor(first, "AUSTIN, TX");
+  const later = await searchFor(restarted, "Austin, TX");
+
+  expect(lookups.requests.map((url) => url.searchParams.get("text"))).toEqual(["austin, tx"]);
+  expect(later.structuredContent).toMatchObject({ city: "Austin, TX" });
+});
+
+test("after 90 days the city is looked up again, and when that fails the old answer still finds its places", async () => {
+  const lookups = fakeCityLookups();
+  const cacheDir = mkdtempSync(join(tmpdir(), "cities-"));
+  const lookupOn = (day: number) =>
+    createCityLookup({
+      geoapifyKey: "test-key",
+      cacheDir,
+      fetch: lookups.fetch,
+      log: () => {},
+      now: () => new Date(Date.UTC(2026, 0, 1 + day)),
+    });
+  const gym = { nearby: [{ kind: "gym", maxMiles: 1, priority: "must" }] };
+  await searchFor(await connect({ cities: lookupOn(0) }), "Austin, TX");
+  lookups.down.geoapify = true;
+
+  const result = await searchFor(
+    await connect({ cities: lookupOn(91), places: fakePlaces({ gym: 0.8 }) }),
+    "Austin, TX",
+    gym,
+  );
+
+  expect(lookups.requests).toHaveLength(2);
+  expect((result.structuredContent as { chips: unknown[] }).chips).toContainEqual({
+    label: "Gym within 1 mi",
+    priority: "must",
+  });
+});
+
+test("with no lookup to spell it, a city typed in lower case reaches RentCast with each word capitalized", async () => {
+  const rentCast = fakeRentCast();
+  const lookups = fakeCityLookups();
+  lookups.down.geoapify = true;
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
+
+  const result = await searchFor(client, "san antonio, tx");
+
+  expect(rentCast.requests.map(({ url }) => url.searchParams.get("city"))).toEqual(["San Antonio"]);
+  expect(result.structuredContent).toMatchObject({ city: "San Antonio, TX" });
+});
+
+test("a city Geoapify doesn't know is named back to the person to check, and costs no RentCast request", async () => {
+  const rentCast = fakeRentCast();
+  const lookups = fakeCityLookups();
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups), logged });
+
+  const result = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes in austn", criteria: { city: "Austn, TX", status: "forSale" } },
+  });
+
+  expect(result.isError).toBeFalsy();
+  expect(result.content).toEqual([{ type: "text", text: "No US city called Austn, TX. Check the spelling." }]);
+  expect(result.structuredContent).toMatchObject({ city: "Austn, TX", homes: [] });
+  expect(lookups.requests).toHaveLength(1);
+  expect(rentCast.requests).toEqual([]);
+  expect(logged).toEqual([expect.objectContaining({ outcome: "cityNotFound", homes: 0 })]);
+});
+
+test.each([
+  ["forSale", "for sale"],
+  ["forRent", "for rent"],
+] as const)(
+  "a real city where RentCast lists no homes %s says so, rather than that none match",
+  async (status, words) => {
+    const rentCast = fakeRentCast({ sale: { body: [], total: 0 }, rental: { body: [], total: 0 } });
+    const logged: LogEntry[] = [];
+    const client = await connect({ provider: await liveProvider(rentCast), logged });
+
+    const result = await client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in marfa", criteria: { city: "Marfa, TX", status } },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toEqual([{ type: "text", text: `RentCast lists no homes ${words} in Marfa, TX.` }]);
+    expect(result.structuredContent).toMatchObject({ city: "Marfa, TX", homes: [] });
+    expect(rentCast.requests).toHaveLength(1);
+    expect(logged).toEqual([expect.objectContaining({ outcome: "noListings", homes: 0 })]);
+
+    // The empty answer is a Snapshot like any other, so asking again within 14 days costs nothing.
+    const again = await client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes in marfa", criteria: { city: "Marfa, TX", status } },
+    });
+    expect(again.content).toEqual(result.content);
+    expect(rentCast.requests).toHaveLength(1);
+  },
+);
+
+test.each([
+  ["no city", { status: "forSale" }],
+  ["an empty city", { city: "", status: "forSale" }],
+])(
+  "search_homes given %s tells ChatGPT to pass the city and its state or ask, and fetches nothing",
+  async (_, criteria) => {
+    const rentCast = fakeRentCast();
+    const lookups = fakeCityLookups();
+    const logged: LogEntry[] = [];
+    const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups), logged });
+
+    const result = await client.callTool({ name: "search_homes", arguments: { query: "3 bed under $600k", criteria } });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      {
+        type: "text",
+        text: "criteria.city is missing: pass the US city the person named, with its two-letter state, as 'City, ST', or ask them which city and state they mean.",
+      },
+    ]);
+    expect(rentCast.requests).toEqual([]);
+    expect(lookups.requests).toEqual([]);
+    expect(logged).toEqual([expect.objectContaining({ outcome: "askedForCity", source: null, homes: 0 })]);
+    expect(JSON.stringify(logged)).not.toContain("600k");
+  },
+);
 
 test("search_homes shows the 10 newest listed Homes, one per property, and counts every Home it checked", async () => {
   const [berkman] = listings.forSale as Record<string, unknown>[];
@@ -793,34 +1292,11 @@ test("search_homes shows the 10 newest listed Homes, one per property, and count
   expect(summary).toBe("11 matches in Austin, TX, from all 11 of the city's listings.");
 });
 
-test.each([
-  ["named only in the request", { query: "Find me homes in Austin.", criteria: { status: "forSale" } }],
-  ["written without its state", { query: "homes", criteria: { city: "Austin", status: "forSale" } }],
-  ["written in lower case with its state", { query: "homes", criteria: { city: "austin tx", status: "forSale" } }],
-  [
-    "named in the request while city is empty",
-    { query: "Find me homes in Austin.", criteria: { city: "", status: "forSale" } },
-  ],
-  [
-    "named in the request while city names only the state",
-    { query: "Find me homes in Austin.", criteria: { city: "Texas", status: "forSale" } },
-  ],
-])("search_homes finds the covered city when it is %s", async (_, args) => {
-  const client = await connect();
-
-  const result = await client.callTool({ name: "search_homes", arguments: args });
-
-  expect(result.isError).toBeFalsy();
-  expect(result.structuredContent).toMatchObject({
-    city: "Austin, TX",
-    summary: "8 of the 8 Austin, TX homes we checked meet all your criteria.",
-  });
-});
-
 test("search_homes tells the model what it applied, and says so when a Snapshot is only a Sample of the city", async () => {
   const complete = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale } })) });
   const sampled = await connect({
-    provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale, total: 1234 } })),
+    // Its second page fails, so only the first page's Listings are searched.
+    provider: await liveProvider(fakeRentCast({ sale: { body: tenForSale, total: 1234, failAt: [500] } })),
   });
   const search = {
     name: "search_homes",
@@ -1006,7 +1482,11 @@ test.each([
     "Homes for rent in San Francisco, CA",
     { query: "homes", criteria: { city: "San Francisco, CA", status: "forRent" } },
   ],
-  ["a question for the city", null, { query: "homes for sale", criteria: { status: "forSale" } }],
+  [
+    "a city Geoapify doesn't know",
+    "Homes for sale in Austn, TX",
+    { query: "homes in austn", criteria: { city: "Austn, TX", status: "forSale" } },
+  ],
 ])("%s has the title %j, and no note since nothing was checked", async (_, title, args) => {
   const provider = createRentCastProvider({
     cacheDir: await emptyCacheDir(),
@@ -1024,7 +1504,11 @@ test.each([
 // The note under the Results Panel's grid (ticket #51): the coverage and the age the count line gives today.
 test.each([
   ["every Listing of the city", { body: tenForSale }, "From all 10 of Austin's listings."],
-  ["only part of the city's Listings", { body: tenForSale, total: 1234 }, "From 10 of Austin's 1,234 listings."],
+  [
+    "only part of the city's Listings",
+    { body: tenForSale, total: 1234, failAt: [500] },
+    "From 10 of Austin's 1,234 listings.",
+  ],
 ])("the note under the grid says the search checked %s", async (_, sale, note) => {
   const client = await connect({ provider: await liveProvider(fakeRentCast({ sale })) });
 
@@ -1071,7 +1555,9 @@ test("a fetched Snapshot is saved in the repo's API cache format and serves late
     },
     fetchedAt: "2026-12-25T09:30:00.000Z",
     total: 1234,
+    // Every page of the city in one list: here its later two pages came back empty.
     body: listings.forSale,
+    complete: true,
   });
   expect(files.every((file) => /^[0-9a-f]{64}\.json$/.test(file))).toBe(true);
   expect(JSON.stringify(saved)).not.toContain("test-key");
@@ -1258,20 +1744,25 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
     "search_homes",
     "show_results_map",
     "refine_search",
+    "more_homes",
     "is_newest_search",
     "open_home",
     "zillow_listing",
   ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(2).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
+  expect(tools.slice(2).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
-  expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
+  expect(tools[0]?.description).toContain(
+    "Any US city works: pass the one the person names as criteria.city, as 'City, ST' with its two-letter state.",
+  );
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
   expect(tools[0]?.description).toContain(
     "Translate vague or undefined words into criteria the app can filter on, by your own judgment",
   );
-  expect(tools[0]?.description).toContain("a neighborhood or area becomes the ZIP codes that cover it");
+  expect(tools[0]?.description).toContain(
+    "a neighborhood, street or area the person names becomes the ZIP codes that cover it, in whichever city they search",
+  );
   // Fair housing (FOLLOWUPS row 18): the person's own household may shape the home as nice-to-haves only, and who
   // lives nearby is never a Criterion or an Unchecked Request.
   expect(tools[0]?.description).toContain(
@@ -1452,45 +1943,42 @@ test.each([
 });
 
 test.each([
-  ["a city it does not cover", { city: "Chicago, IL" }],
-  ["a state rather than a city", { city: "Texas" }],
+  ["a state rather than a city", "Texas"],
+  ["a city without its state", "Austin"],
+  ["a state with no comma before it", "austin tx"],
+  ["a state that doesn't exist", "Springfield, XX"],
 ])(
-  "search_homes rejects Criteria naming %s with an error the model can act on, and fetches nothing",
+  "search_homes sends Criteria naming %s back to ChatGPT to fill the state in, and fetches nothing",
   async (_, city) => {
-    const logged: LogEntry[] = [];
     const rentCast = fakeRentCast();
-    const client = await connect({ provider: await liveProvider(rentCast), logged });
+    const lookups = fakeCityLookups();
+    const client = await connect({ provider: await liveProvider(rentCast), cities: cityLookup(lookups) });
 
     const result = await client.callTool({
       name: "search_homes",
-      arguments: { query: "homes near downtown", criteria: { ...city, status: "forSale" } },
+      arguments: { query: "homes near downtown", criteria: { city, status: "forSale" } },
     });
 
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain(
-      `criteria.city \\"${city.city}\\" isn't covered: pass Austin, TX or San Francisco, CA, or tell the person`,
+      "criteria.city must be a US city and its two-letter state, as 'City, ST': fill the state in from the person's words, or ask them which state they mean.",
     );
     expect(rentCast.requests).toEqual([]);
-    expect(logged).toEqual([expect.objectContaining({ outcome: "uncoveredCity" })]);
+    expect(lookups.requests).toEqual([]);
   },
 );
 
-test.each([["both covered cities", { query: "homes in Austin or San Francisco", criteria: { status: "forSale" } }]])(
-  "search_homes asks which covered city the person means when they name %s, and fetches nothing",
-  async (_, args) => {
-    const rentCast = fakeRentCast();
-    const client = await connect({ provider: await liveProvider(rentCast) });
+test("no tool's text names a city, a neighborhood or an address in one, so ChatGPT searches any US city alike", async () => {
+  const client = await connect();
 
-    const result = await client.callTool({ name: "search_homes", arguments: args });
+  const { tools } = await client.listTools();
 
-    expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toMatchObject({
-      city: null,
-      summary: "Which city: Austin, TX or San Francisco, CA? Other cities aren't covered yet.",
-    });
-    expect(rentCast.requests).toEqual([]);
-  },
-);
+  // The names the tool text held before any city could be searched (roadmap #17).
+  const text = JSON.stringify(tools.map(({ description, inputSchema }) => ({ description, inputSchema })));
+  for (const name of ["Austin", "San Francisco", "Domain", "UT ", "Congress", "78758", "78759"]) {
+    expect(text).not.toContain(name);
+  }
+});
 
 test("search_homes skips each Listing missing its id, address, price or status, counts them, and returns every valid Home", async () => {
   const logged: LogEntry[] = [];
@@ -1730,25 +2218,16 @@ test("with no Snapshot and a failed request, the city is unavailable right now",
   expect(logged[0]).toMatchObject({ outcome: "unavailable", source: null, ageDays: null, requestsUsed: 1 });
 });
 
-test("at 45 RentCast requests in 31 days no request is sent and the old Snapshot is served, until the oldest age out", async () => {
+test("past 45 RentCast requests in 31 days the next is still sent, and the counter keeps counting (spec #98)", async () => {
   const cacheDir = await austinFilledOnDay0(); // 1 request on day 0
   const failing = () => fakeRentCast({ sale: down, rental: down });
-  for (let search = 0; search < 43; search++) await searchAustin(cacheDir, { day: 15, rentCast: failing() }); // 43 more
+  for (let search = 0; search < 44; search++) await searchAustin(cacheDir, { day: 15, rentCast: failing() }); // 44 more
 
-  const lastAllowed = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
-  const capped = await searchAustin(cacheDir, { day: 15, rentCast: failing() });
-  const agedOut = await searchAustin(cacheDir, { day: 47, rentCast: refreshed() });
+  const next = await searchAustin(cacheDir, { day: 15, rentCast: refreshed() });
 
-  expect(lastAllowed.requests).toHaveLength(1);
-  expect(lastAllowed.logged[0]).toMatchObject({ requestsUsed: 45 });
-  expect(capped.requests).toEqual([]);
-  expect(capped.summary).toBe(
-    "8 of the 8 Austin, TX homes we checked meet all your criteria. Prices from 15 days ago: live data is unavailable.",
-  );
-  expect(capped.logged[0]).toMatchObject({ source: "stale", errors: [expect.stringContaining("45")] });
-  // On day 47 every request so far (days 0 and 15) is older than 31 days, so none counts.
-  expect(agedOut.requests).toHaveLength(1);
-  expect(agedOut.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
+  expect(next.requests).toHaveLength(1);
+  expect(next.summary).toBe("3 of the 3 Austin, TX homes we checked meet all your criteria.");
+  expect(next.logged[0]).toMatchObject({ source: "live", requestsUsed: 46 });
 });
 
 test("with old prices and Similar Homes, the line gives the age before the Similar Homes it introduces", async () => {
@@ -1814,12 +2293,17 @@ test("after a failed request the server sends no more until it restarts, and kee
 });
 
 test("a call that throws is logged as failed, with its duration", async () => {
-  const cacheDir = await austinFilledOnDay0();
-  for (const name of await readdir(join(cacheDir, "rentcast"))) {
-    await writeFile(join(cacheDir, "rentcast", name), "{ not json");
-  }
+  // A cache the disk can't read, say: the provider's own errors are never caught on the way.
+  const unreadable: ListingsProvider = {
+    snapshot: async () => {
+      throw new Error("EIO: i/o error, read");
+    },
+    requestsUsed: async () => 0,
+  };
+  const logged: LogEntry[] = [];
+  const client = await connect({ provider: unreadable, logged });
 
-  const { result, logged } = await searchAustin(cacheDir, { day: 1 });
+  const result = await client.callTool(austin);
 
   expect(result.isError).toBe(true);
   expect(logged).toEqual([expect.objectContaining({ outcome: "failed", durationMs: expect.any(Number) })]);
@@ -2646,7 +3130,7 @@ test.each([
       criteria: { city: "Austin, TX", status: "forSale", price: { max: 500000, priority: "must" } },
     },
   ],
-  ["an uncovered city", { query: "homes in Boston", criteria: { city: "Boston, MA", status: "forSale" } }],
+  ["a city Geoapify doesn't know", { query: "homes in Austn", criteria: { city: "Austn, TX", status: "forSale" } }],
 ])("%s carries the time search_homes answered, so only a new answer takes the side panel", async (_, args) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-27T22:16:05.000Z"));
@@ -2812,6 +3296,63 @@ test("open_home answers a cached Home's RentCast facts, newest listing event fir
   expect(rentCast.requests.length).toBe(before);
 });
 
+test("a Home from a city first searched while the server runs opens in the Quick Look, with its map, straight after", async () => {
+  const cacheDir = await emptyCacheDir();
+  const rentCast = fakeRentCast({ sale: { body: realAustin.forSale } });
+  const provider = createRentCastProvider({ cacheDir, apiKey: "test-key", live: true, fetch: rentCast.fetch });
+  // One reader for both, as the server is started with.
+  const cached = cachedListings({ cacheDir });
+  const maps = createMaps({
+    publicUrl: "https://homes.example.dev",
+    geoapifyKey: "map-secret-key",
+    cacheDir: await emptyCacheDir(),
+    homes: cachedHomes(cached),
+    log: () => {},
+  });
+  const client = await connect({ provider, cached, maps });
+  const id = "11716-Norwegian-Wood-Dr,-Austin,-TX-78758";
+
+  const before = await openHome(client, id);
+  await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes", criteria: { city: "Boise, ID", status: "forSale" } },
+  });
+  const after = await openHome(client, id);
+
+  expect(before.isError).toBe(true);
+  expect(after.isError ?? false).toBe(false);
+  expect(after.structuredContent).toMatchObject({
+    facts: { yearBuilt: 1983, county: "Travis" },
+    mapUrl: expect.stringContaining(`https://homes.example.dev/map/${encodeURIComponent(id)}`),
+  });
+});
+
+test("a damaged Snapshot counts as missing: other Homes still open, and a search of it fetches it again", async () => {
+  const { provider, rentCast, cacheDir, cached } = await cachedRealAustin();
+  const dir = join(cacheDir, "rentcast");
+  for (const name of await readdir(dir)) {
+    if ((await readFile(join(dir, name), "utf8")).includes("rental")) await writeFile(join(dir, name), "{ half a file");
+  }
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const client = await connect({ provider, cached });
+    const before = rentCast.requests.length;
+
+    const opened = await openHome(client, "11716-Norwegian-Wood-Dr,-Austin,-TX-78758");
+    const rented = await client.callTool({
+      name: "search_homes",
+      arguments: { query: "homes for rent", criteria: { city: "Austin, TX", status: "forRent" } },
+    });
+
+    expect(opened.isError ?? false).toBe(false);
+    expect(rented.isError ?? false).toBe(false);
+    expect(rentCast.requests.slice(before).map(({ url }) => url.pathname)).toEqual(["/v1/listings/rental/long-term"]);
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("A saved RentCast answer is damaged"));
+  } finally {
+    errors.mockRestore();
+  }
+});
+
 test("open_home answers each fact RentCast lacks as null, which the Quick Look shows as unknown", async () => {
   const { provider, cached } = await cachedRealAustin();
   const client = await connect({ provider, cached });
@@ -2902,7 +3443,7 @@ test("with maps on, open_home answers the Quick Look's own map, larger than the 
     publicUrl: "https://homes.example.dev",
     geoapifyKey: "map-secret-key",
     cacheDir: await emptyCacheDir(),
-    homes: cachedHomes({ cacheDir }),
+    homes: cachedHomes(cachedListings({ cacheDir })),
     log: () => {},
   });
   const client = await connect({ provider, cached, maps });
@@ -3370,7 +3911,8 @@ test("show_results_map pins the grid's first 10 Homes, in its order, and the mod
 
   expect(mapIn(result).searchedAt).toBe(searchedAt);
   const { map } = mapIn(result);
-  expect(map).toMatchObject({ first: 1, total: 50, view: { zoom: expect.any(Number) } });
+  // Of every Match the search found, since the panel can load them all.
+  expect(map).toMatchObject({ first: 1, total: 60, view: { zoom: expect.any(Number) } });
   expect(map?.homes.map(({ id }) => id)).toEqual(homes.slice(0, 10).map(({ id }) => id));
   expect(map?.homes[0]).toEqual({
     id: "100-Copy-St,-Austin,-TX-78723",
@@ -3392,11 +3934,11 @@ test("search_homes gives the panel the map of each page Show more can load, and 
 
   const { homes, mapPages } = result._meta as { homes: { id: string }[]; mapPages: ResultsMap[] };
   expect(mapPages.map(({ first, total }) => [first, total])).toEqual([
-    [1, 50],
-    [11, 50],
-    [21, 50],
-    [31, 50],
-    [41, 50],
+    [1, 60],
+    [11, 60],
+    [21, 60],
+    [31, 60],
+    [41, 60],
   ]);
   expect(mapPages.flatMap((page) => page.homes.map(({ id }) => id))).toEqual(homes.map(({ id }) => id));
   expect(JSON.stringify(result.structuredContent)).not.toContain("mapPages");
@@ -3427,6 +3969,11 @@ test.each([
   [
     "the newest answer only asked for a city",
     { ...austin, arguments: { query: "homes", criteria: { status: "forSale" } } },
+    alexChat,
+  ],
+  [
+    "the newest search named a city Geoapify doesn't know",
+    { ...austin, arguments: { query: "homes", criteria: { city: "Austn, TX", status: "forSale" } } },
     alexChat,
   ],
 ])(
@@ -3539,6 +4086,22 @@ test("a Refinement that leaves no Homes leaves nothing to map, and a later one t
 
   expect(none).toMatchObject({ newest: true, map: null });
   expect(some.map?.homes.length).toBeGreaterThan(0);
+});
+
+test("a Refinement to another typed city runs like a search of it, and one to an unknown city leaves nothing to map", async () => {
+  const lookups = fakeCityLookups();
+  const client = await connect({ cities: cityLookup(lookups) });
+  const searchedAt = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+  const elsewhere = { city: "round rock, tx", status: "forSale" };
+  const misspelt = { city: "Austn, TX", status: "forSale" };
+
+  const moved = await refine(client, { criteria: elsewhere, searchedAt }, alexChat);
+  const unknown = await refine(client, { criteria: misspelt, searchedAt }, alexChat);
+  const reloaded = await newestFor(client, searchedAt);
+
+  expect(moved.structuredContent).toMatchObject({ city: "Round Rock, TX" });
+  expect(unknown.structuredContent).toMatchObject({ summary: "No US city called Austn, TX. Check the spelling." });
+  expect(reloaded).toMatchObject({ map: null, refinement: { criteria: misspelt } });
 });
 
 test("a newer search replaces the last one's Refinement, and refining the older one no longer touches the map", async () => {

@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
-import { cityNames } from "../homes/covered-cities.ts";
-import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
+import { cachedCities, createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createSerpApiPhotos } from "../photos/serpapi-photos.ts";
+import { createCityLookup } from "../places/city-lookup.ts";
 import { createCommuteTimes } from "../places/commutes.ts";
 import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
@@ -36,19 +36,23 @@ await readWidgetHtml("home-cards").catch((error: NodeJS.ErrnoException) => {
 
 // One JSON line per call, so the log can be parsed later without a logging library.
 const log = (entry: object) => console.log(JSON.stringify(entry));
-const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(rentCast), log });
+// One parsed copy of every cached Home, which the maps, the Quick Look and startup all read.
+const listings = cachedListings(rentCast);
+const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(listings), log });
 // A refill by fill-snapshots while the server was down may have dropped Homes: their saved maps go now.
 await mapImages?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
 
 const everydayPlaces = createEverydayPlaces({ ...places, cacheDir: rentCast.cacheDir, log });
+const cities = createCityLookup({ geoapifyKey: places.geoapifyKey, cacheDir: rentCast.cacheDir, log });
 
 createHttpServer({
   provider: createRentCastProvider(rentCast),
   maps: mapImages,
   memory: createChatMemory(),
-  cached: cachedListings(rentCast),
+  cached: listings,
   places: everydayPlaces,
   commutes: createCommuteTimes({ ...places, log }),
+  cities,
   photos: createSerpApiPhotos({ ...photos, cacheDir: rentCast.cacheDir }),
   readWidgetHtml,
   log,
@@ -57,13 +61,14 @@ createHttpServer({
   for (const off of featuresOff(settings)) console.log(JSON.stringify({ event: "startup", off }));
 });
 
-// Each cached Home's closest Everyday Places are worked out while the server already answers. A city with no cached
-// Homes waits for its first Snapshot, so its lists cost nothing until then.
-const homes = await cachedHomes(rentCast)().catch((error: unknown) => {
+// Each cached Home's closest Everyday Places are worked out while the server already answers, in every city the cache
+// holds. A city never searched has no cached Homes, so its lists cost nothing until its first Snapshot.
+const homes = await cachedHomes(listings)().catch((error: unknown) => {
   console.error("Everyday Places couldn't be prepared:", error);
   return [];
 });
-for (const city of cityNames) {
+for (const city of await cachedCities(rentCast.cacheDir).catch(() => [])) {
   const inCity = homes.filter(({ address }) => `${address.city}, ${address.state}` === city);
-  if (inCity.length > 0) void everydayPlaces.prepare(city, inCity);
+  const found = inCity.length > 0 ? await cities.find(city) : null;
+  if (found && "area" in found && found.area) void everydayPlaces.prepare(found.area, inCity);
 }

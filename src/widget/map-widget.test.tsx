@@ -69,12 +69,12 @@ test("Show more replaces the map's pins with the 10 Homes just loaded, and the l
   const { panel, map, container } = await panelAndMap(spread(23));
   expect(map.getByText("Homes 1–10 of 23")).toBeTruthy();
 
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
 
   expect(map.getByText("Homes 11–20 of 23")).toBeTruthy();
   expect(prices(container)).toEqual(spread(10, 11).map((_, index) => `$${111 + index}K`));
 
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
 
   expect(map.getByText("Homes 21–23 of 23")).toBeTruthy();
   expect(prices(container)).toEqual(["$121K", "$122K", "$123K"]);
@@ -82,7 +82,7 @@ test("Show more replaces the map's pins with the 10 Homes just loaded, and the l
 
 test("a map that opens after Show more catches up with the panel", async () => {
   const { channel, panel } = await panelAndMap(spread(23));
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
 
   const late = await shownMap(spread(23), channel);
 
@@ -96,7 +96,7 @@ test("an earlier search's map ignores a newer search's panel", async () => {
   const panel = render(<Widget host={newer.host} channel={channel.join()} />);
   await newer.deliver(searchResult(spread(23), undefined, SEARCHED + 60_000));
 
-  await act(async () => fireEvent.click(within(panel.container).getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(within(panel.container).getByRole("button", { name: "Next page" })));
 
   expect(earlier.map.getByText("Homes 1–5 of 5")).toBeTruthy();
 });
@@ -145,7 +145,7 @@ test("a failed picture is forgotten once Show more brings another area's", async
   const { panel, map, container } = await panelAndMap([...spread(10), home("9 Far St")]);
   await act(async () => fireEvent.error(streets(container) as HTMLImageElement));
 
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
 
   expect(streets(container)).toBeTruthy();
   expect(map.queryByText("Street map unavailable")).toBeNull();
@@ -225,7 +225,7 @@ test("new pins from the panel close an open group's list", async () => {
   fireEvent.click(map.getAllByRole("button", { name: /^\d homes/ })[0] as HTMLElement);
   expect(map.getByRole("list", { name: /^\d homes$/ })).toBeTruthy();
 
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
 
   expect(map.queryByRole("list", { name: /^\d homes$/ })).toBeNull();
 });
@@ -249,7 +249,7 @@ test("a Refinement in the panel moves the map to its Homes; with none it says so
   const panel = within(render(<Widget host={panelHost.host} channel={channel.join()} />).container);
   await panelHost.deliver(editable(spread(23), criteria));
   const { map, container } = await shownMap(spread(23), channel);
-  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Next page" })));
   const removeBeds = () => act(async () => fireEvent.click(panel.getByRole("button", { name: "Remove 3+ bd" })));
 
   await removeBeds();
@@ -374,7 +374,7 @@ test("a Refinement whose listings can't be loaded clears the map too", async () 
 
 test("after 'Show more' and a reload, the grid and the map are both back at the first 10 Homes", async () => {
   const before = await panelAndMap(spread(23));
-  await act(async () => fireEvent.click(before.panel.getByRole("button", { name: "Show more" })));
+  await act(async () => fireEvent.click(before.panel.getByRole("button", { name: "Next page" })));
   expect(before.map.getByText("Homes 11–20 of 23")).toBeTruthy();
   cleanup();
 

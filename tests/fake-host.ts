@@ -17,7 +17,8 @@ import type { MapChannel } from "../src/widget/map-channel.ts";
  * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
  * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
  * answers with `details`, as its server tests pin down, and records each Home id it is asked for; zillow_listing answers
- * with `photosFor`, no photos by default, and records each id too.
+ * with `photosFor`, no photos by default, and records each id too. more_homes answers with `more`, the next Matches as
+ * its server tests pin down, and records each call's arguments.
  */
 export function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -33,6 +34,7 @@ export function fakeHost({
   linkFails = false,
   details = async () => ({ isError: true }),
   photosFor = async () => ({ structuredContent: { photos: [], description: null } }),
+  more = async () => ({ isError: true }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -47,6 +49,7 @@ export function fakeHost({
   linkFails?: boolean;
   details?: (args: Record<string, unknown>) => Promise<ToolResult>;
   photosFor?: (args: Record<string, unknown>) => Promise<ToolResult>;
+  more?: (args: Record<string, unknown>) => Promise<ToolResult>;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -62,6 +65,7 @@ export function fakeHost({
   const opened: string[] = [];
   const homeRequests: unknown[] = [];
   const photoRequests: unknown[] = [];
+  const moreRequests: Record<string, unknown>[] = [];
   let refusals = 0;
   // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
   let releaseNewest = () => {};
@@ -102,6 +106,10 @@ export function fakeHost({
       if (name === "open_home") {
         homeRequests.push(args.id);
         return details(args);
+      }
+      if (name === "more_homes") {
+        moreRequests.push(args);
+        return more(args);
       }
       if (name === "zillow_listing") {
         photoRequests.push(args.id);
@@ -147,6 +155,7 @@ export function fakeHost({
     opened,
     homeRequests,
     photoRequests,
+    moreRequests,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),

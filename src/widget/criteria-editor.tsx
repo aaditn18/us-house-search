@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type CoveredCity, cityNames } from "../homes/covered-cities.ts";
+import { cityOf } from "../homes/cities.ts";
 import {
   type Change,
   type CriterionId,
@@ -54,7 +54,8 @@ type CommuteForm = {
 };
 type TypesForm = { types: PropertyType[]; priority: Priority };
 type Form = Record<RangeField, RangeForm> & {
-  city: CoveredCity;
+  /** As typed: the shared schema checks it is a US city and its state when the editor is applied. */
+  city: string;
   status: Status;
   zips: ListForm;
   propertyTypes: TypesForm;
@@ -219,6 +220,7 @@ function problemOf(
         : "Enter a name and an address.",
     ];
   }
+  if (field === "city") return ["city", "Enter a US city and its two-letter state, as City, ST."];
   if (field === "zips") {
     const tooMany = code === "too_big" && path.length === 2;
     return [
@@ -297,7 +299,12 @@ export function CriteriaEditor({
       setProblems(Object.fromEntries([...found].reverse()));
       return;
     }
-    const criteria = toCriteria(form.city, parsed.data);
+    const { city } = parsed.data;
+    if (!city) {
+      setProblems({ city: "Enter a US city and its two-letter state, as City, ST." });
+      return;
+    }
+    const criteria = toCriteria(city, parsed.data);
     const removed = search.uncheckedRequests.filter((request) => !form.uncheckedRequests.includes(request));
     const change = changeBetween(search.criteria, criteria);
     const changed = { ...change, removed: [...change.removed, ...removed.map(uncheckedLabel)] };
@@ -342,28 +349,27 @@ export function CriteriaEditor({
           applyForm();
         }}
       >
-        <fieldset data-row="city">
+        <fieldset data-row="city" aria-invalid={problems.city !== undefined}>
           <legend>City</legend>
-          <select
+          <input
             aria-label="City"
             value={form.city}
             // A ZIP and a Commute Location belong to one city, so a new City starts with none (the owner's decisions in
-            // #54 and #82).
-            onChange={(event) =>
+            // #54 and #82). Typing the search's own city back, in any casing, brings its own back.
+            onChange={(event) => {
+              const city = event.target.value;
+              const own = cityOf(city)?.toLowerCase() === search.criteria.city.toLowerCase();
+              const opened = formOf(search, addresses);
               setForm((last) => ({
                 ...last,
-                city: event.target.value as CoveredCity,
-                zips: { text: "", priority: last.zips.priority },
-                commutes: [],
-              }))
-            }
-          >
-            {cityNames.map((city) => (
-              <option key={city} value={city}>
-                {city}
-              </option>
-            ))}
-          </select>
+                city,
+                ...(own
+                  ? { zips: opened.zips, commutes: opened.commutes }
+                  : { zips: { text: "", priority: last.zips.priority }, commutes: [] }),
+              }));
+            }}
+          />
+          {problem("city")}
         </fieldset>
         <fieldset data-row="status">
           <legend>Status</legend>

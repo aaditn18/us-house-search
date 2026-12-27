@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { cacheFile, DAY_MS, readJson, unreachable, writeWhole } from "../cache/api-cache.ts";
-import type { CoveredCity } from "../homes/covered-cities.ts";
 import type { PlaceKind } from "../homes/home.ts";
+import type { CityArea } from "./city-lookup.ts";
 
 /** A longitude and latitude. */
 export type Point = { lng: number; lat: number };
@@ -33,13 +33,6 @@ export type PlaceListSettings = {
   log: (entry: PlaceListLog) => void;
   fetch: typeof globalThis.fetch;
   now: () => Date;
-};
-
-// Each city's area as west, south, east, north, reaching a little past the city, so a Home at its edge finds the places
-// across the line. Austin's holds every Home cached on 2026-12-27.
-const cityAreas: Record<CoveredCity, string> = {
-  "Austin, TX": "-98.066,30.073,-97.567,30.459",
-  "San Francisco, CA": "-122.55,37.68,-122.33,37.85",
 };
 
 // Geoapify's category names, from its Places docs.
@@ -85,10 +78,10 @@ export function createPlaceLists({ geoapifyKey, cacheDir, log, fetch, now }: Pla
   }
 
   // One page: the saved one while fresh, else a new one, else the old one. Never retried.
-  async function pageOf(city: CoveredCity, kind: PlaceKind, offset: number): Promise<SavedPage | null> {
+  async function pageOf({ bounds }: CityArea, kind: PlaceKind, offset: number): Promise<SavedPage | null> {
     const params = new URLSearchParams({
       categories: categories[kind],
-      filter: `rect:${cityAreas[city]}`,
+      filter: `rect:${bounds.west},${bounds.south},${bounds.east},${bounds.north}`,
       limit: String(PAGE),
       ...(offset > 0 ? { offset: String(offset) } : {}),
     });
@@ -118,10 +111,10 @@ export function createPlaceLists({ geoapifyKey, cacheDir, log, fetch, now }: Pla
   return {
     isFresh,
     /** The city's list of one kind; an old one when a refresh fails, and null when there is none at all. */
-    async list(city: CoveredCity, kind: PlaceKind): Promise<PlaceList | null> {
+    async list(area: CityArea, kind: PlaceKind): Promise<PlaceList | null> {
       const pages: SavedPage[] = [];
       for (let next = 0; next < PAGES_MOST; next++) {
-        const page = await pageOf(city, kind, next * PAGE);
+        const page = await pageOf(area, kind, next * PAGE);
         // Part of a list would call a farther place the closest, so a missing page means no list yet.
         if (!page) return null;
         pages.push(page);
