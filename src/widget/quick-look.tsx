@@ -140,13 +140,8 @@ export function QuickLook({
             ›
           </button>
         </div>
-        {/* Keyed by Home, so a map that failed for one never hides another's. */}
-        <HomePicture
-          key={home.id}
-          home={home}
-          mapUrl={home.mapUrl}
-          sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
-        />
+        {/* Keyed by Home, so a picture that failed for one never hides another's, and each opens on its first photo. */}
+        <Picture key={home.id} home={home} answer={answer && answer !== "failed" ? answer : null} />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
         <h3 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
@@ -175,13 +170,93 @@ export function QuickLook({
   );
 }
 
-// A compact card's picture: the card's map, or the tint alone when there is none, since the street sits beside it.
+// A drag at least this far across the gallery is a swipe to the next or previous photo; less is a tap.
+const SWIPE_PX = 40;
+
+/**
+ * The open Home's picture: its map, or once open_home has found its listing photos, a gallery of them with a Map tab
+ * (ADR 0006). The gallery remembers its photo while the Map tab shows.
+ */
+function Picture({ home, answer }: { home: Home; answer: OpenHome | null }) {
+  const photos = answer?.photos ?? [];
+  const [tab, setTab] = useState<"photos" | "map">("photos");
+  const [at, setAt] = useState(0);
+  const start = useRef<number | null>(null);
+  const map = <HomePicture home={home} mapUrl={home.mapUrl} sharperUrl={answer?.mapUrl ?? null} photoUrl={null} />;
+  if (photos.length === 0) return answer ? map : <HomePicture home={home} mapUrl={home.mapUrl} />;
+  const { line } = home.address;
+  // Past either end comes the other.
+  const step = (by: number) => setAt((index) => (index + by + photos.length) % photos.length);
+  return (
+    <div className="picture">
+      <div className="picture-tabs" role="tablist" aria-label="Picture">
+        {(["photos", "map"] as const).map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
+            {name === "photos" ? "Photos" : "Map"}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={tab === "photos" ? "Photos" : "Map"}>
+        {tab === "map" ? (
+          map
+        ) : (
+          // A swipe is read from pointer events, so a touch, a pen or a mouse drag all step.
+          <section
+            className="gallery"
+            aria-roledescription="carousel"
+            aria-label={`Photos of ${line}`}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the group takes focus so its arrow keys step the photos.
+            tabIndex={0}
+            onKeyDown={(event) => {
+              const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+              if (by === 0) return;
+              event.preventDefault();
+              step(by);
+            }}
+            onPointerDown={(event) => {
+              start.current = event.clientX;
+            }}
+            onPointerUp={(event) => {
+              const moved = start.current === null ? 0 : event.clientX - start.current;
+              start.current = null;
+              if (Math.abs(moved) >= SWIPE_PX) step(moved < 0 ? 1 : -1);
+            }}
+            onPointerCancel={() => {
+              start.current = null;
+            }}
+          >
+            {/* Keyed by photo, so one that failed gives way to the map for itself alone. */}
+            <HomePicture
+              key={photos[at]}
+              home={home}
+              mapUrl={home.mapUrl}
+              photoUrl={photos[at] ?? null}
+              photoAlt={`Photo ${count.format(at + 1)} of ${count.format(photos.length)} of ${line}`}
+            />
+            <button type="button" className="photo-step previous" aria-label="Previous photo" onClick={() => step(-1)}>
+              ‹
+            </button>
+            <button type="button" className="photo-step next" aria-label="Next photo" onClick={() => step(1)}>
+              ›
+            </button>
+            <span className="counter">
+              {count.format(at + 1)} / {count.format(photos.length)}
+            </span>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// A compact card's picture: its first photo, else its map, else the tint alone, since the street sits beside it.
 function Thumb({ home }: { home: Home }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const shown = [home.photoUrl, home.mapUrl].find((url) => url !== null && !failed.includes(url));
   return (
     <span className="thumb">
-      {home.mapUrl !== null && !failed && (
-        <img src={home.mapUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
+      {shown && (
+        <img key={shown} src={shown} alt="" loading="lazy" onError={() => setFailed((known) => [...known, shown])} />
       )}
     </span>
   );

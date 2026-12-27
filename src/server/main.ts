@@ -3,12 +3,13 @@ import { fileURLToPath } from "node:url";
 import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
+import { createSerpApiPhotos } from "../photos/serpapi-photos.ts";
 import { createChatMemory } from "./chat-memory.ts";
 import { createHttpServer } from "./http.ts";
 import { featuresOff, readSettings } from "./settings.ts";
 
 const settings = readSettings();
-const { port, rentCast, maps } = settings;
+const { port, rentCast, maps, photos } = settings;
 const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 
 // Read on every request, so a rebuild by `npm run dev`'s watcher is served without a restart.
@@ -39,6 +40,7 @@ createHttpServer({
   maps: mapImages,
   memory: createChatMemory(),
   cached: cachedListings(rentCast),
+  photos: createSerpApiPhotos({ ...photos, cacheDir: rentCast.cacheDir }),
   readWidgetHtml,
   log,
 }).listen(port, () => {

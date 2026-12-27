@@ -755,8 +755,8 @@ const unknownFacts = {
   history: null,
 } satisfies HomeFacts;
 const answered =
-  (answer: HomeFacts = facts, mapUrl: string | null = null) =>
-  async (): Promise<ToolResult> => ({ structuredContent: { facts: answer, mapUrl } });
+  (answer: HomeFacts = facts, mapUrl: string | null = null, photos: string[] = []) =>
+  async (): Promise<ToolResult> => ({ structuredContent: { facts: answer, mapUrl, photos } });
 
 const openButton = (address: string) => screen.getByRole("button", { name: `Open ${address}` });
 const quickLook = () => screen.getByRole("article");
@@ -1119,4 +1119,130 @@ test("when ChatGPT refuses the open Home's context update, nothing is sent to th
   expect(messages).toEqual([]);
   expect(quickLook()).toBeTruthy();
   errors.mockRestore();
+});
+
+// Listing photos (ticket #72): open_home's photos, on Zillow's image servers, as its server test pins them down.
+const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_scaled_within_1536_1152.jpg`;
+const threePhotos = [photo(1), photo(2), photo(3)];
+const cardMap = "https://homes.example.dev/map/4217?v=1";
+const withPhotos = async ({ id }: Record<string, unknown>) =>
+  answered(facts, null, id === "4217 Berkman Dr" ? threePhotos : [])();
+const mapOf = (id: string) => `${cardMap}&home=${encodeURIComponent(id)}`;
+const mappedHomes = () => threeHomes().map((listed) => ({ ...listed, mapUrl: mapOf(listed.id) }));
+const shownPhoto = () => within(quickLook()).getByRole("img", { name: /^Photo \d+ of 3/ }) as HTMLImageElement;
+const counter = () => within(quickLook()).getByText(/^\d+ \/ 3$/).textContent;
+
+test("a Home with listing photos opens on a gallery that steps by button and by arrow key, with an n / N counter", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(shownPhoto().src).toBe(photo(1));
+  expect(shownPhoto().alt).toBe("Photo 1 of 3 of 4217 Berkman Dr");
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect([shownPhoto().src, counter()]).toEqual([photo(2), "2 / 3"]);
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("3 / 3");
+  // Past the last photo comes the first again.
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowLeft" }));
+  expect(counter()).toBe("3 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous photo" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("the gallery swipes: a drag to the left shows the next photo, to the right the one before, and a tap neither", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  const swipe = (from: number, to: number) =>
+    act(async () => {
+      fireEvent.pointerDown(gallery, { clientX: from, pointerType: "touch" });
+      fireEvent.pointerUp(gallery, { clientX: to, pointerType: "touch" });
+    });
+
+  await swipe(300, 100);
+  expect(counter()).toBe("2 / 3");
+  await swipe(100, 300);
+  expect(counter()).toBe("1 / 3");
+  await swipe(200, 195);
+  expect(counter()).toBe("1 / 3");
+});
+
+test("the gallery's Map tab shows the Home's map, and its Photos tab the photo it was on", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+
+  const tabs = within(quickLook()).getByRole("tablist", { name: "Picture" });
+  await act(async () => fireEvent.click(within(tabs).getByRole("tab", { name: "Map" })));
+
+  const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(within(tabs).getByRole("tab", { name: "Map" }).getAttribute("aria-selected")).toBe("true");
+  await act(async () => fireEvent.click(within(tabs).getByRole("tab", { name: "Photos" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("a gallery photo that fails to load shows the Home's map in its place", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await act(async () => fireEvent.error(shownPhoto()));
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" })).toBeTruthy();
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect(shownPhoto().src).toBe(photo(2));
+});
+
+test("with no photos, the Quick Look shows the map, with no gallery and no error", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  expect(within(quickLook()).queryByRole("tablist")).toBeNull();
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("once a Home's photos are found, its grid, compact and carousel cards show its first photo, and others keep their map", async () => {
+  const { setMode } = await openedPanel({ details: withPhotos }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  const compact = screen.getByRole("list", { name: "Homes in this search" });
+  // A compact card's picture is decorative, since its street sits beside it.
+  expect([...compact.querySelectorAll("img")].map((img) => img.src)).toEqual([
+    photo(1),
+    mapOf("1907 Cedar Ave"),
+    mapOf("6604 Shadywood Dr"),
+  ]);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const cards = within(screen.getByRole("list", { name: "Homes" }));
+  expect((cards.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+  expect(cards.getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  // The same widget drops back into the chat as an earlier search's carousel, and keeps what it found.
+  await setMode("inline");
+  const carousel = within(screen.getByRole("list", { name: "Homes" }));
+  expect((carousel.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+});
+
+test("a card photo that fails to load falls back to the map, and the map to the street", async () => {
+  await openedPanel({ details: withPhotos }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const card = () => within(screen.getByRole("list", { name: "Homes" }).children[0] as HTMLElement);
+
+  await act(async () => fireEvent.error(card().getByRole("img", { name: "Photo of 4217 Berkman Dr" })));
+  const map = card().getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  await act(async () => fireEvent.error(map));
+
+  expect(card().queryByRole("img")).toBeNull();
+  expect(card().getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
 });

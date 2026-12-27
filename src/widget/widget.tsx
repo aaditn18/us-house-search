@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
 import type { Home, OpenHome, Searched, SearchResult } from "../homes/home.ts";
@@ -133,6 +133,19 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   const refinementNote = useRef<string | null>(null);
   // Whether the model was last told a Home is open, so a new result that closes the Quick Look can say it closed.
   const homeOpen = useRef(false);
+  // Each opened Home's first listing photo, kept for as long as the widget lives, so its cards show it in every
+  // result and in the carousel (spec #68); photos are fetched only when a Home opens, never to fill cards.
+  const [firstPhotos, setFirstPhotos] = useState<Record<string, string>>({});
+  const homes = useMemo(
+    () =>
+      view.kind === "results"
+        ? view.homes.map((home) => {
+            const photoUrl = firstPhotos[home.id];
+            return photoUrl ? { ...home, photoUrl } : home;
+          })
+        : [],
+    [view, firstPhotos],
+  );
 
   useEffect(() => {
     const started = performance.now();
@@ -226,7 +239,11 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       try {
         const { isError, structuredContent } = await host.callServerTool("open_home", { id: home.id });
         // Our own server built the answer from parsed values, so it needs no second parse here.
-        return isError || !structuredContent ? null : (structuredContent as OpenHome);
+        if (isError || !structuredContent) return null;
+        const answer = structuredContent as OpenHome;
+        const first = answer.photos[0];
+        if (first) setFirstPhotos((known) => (known[home.id] === first ? known : { ...known, [home.id]: first }));
+        return answer;
       } catch (error) {
         console.error("Loading the Home's facts failed:", error);
         return null;
@@ -250,7 +267,7 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       <HomeCards
         key={view.arrival}
         result={view.result}
-        homes={view.homes}
+        homes={homes}
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
         onSearch={host.sendMessage}

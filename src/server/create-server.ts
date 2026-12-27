@@ -29,6 +29,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
@@ -138,13 +139,25 @@ export type ServerInputs = {
   memory: ChatMemory;
   /** Every cached Home and its facts, read with live fetching off, which open_home looks a Home up in. */
   cached: () => Promise<CachedListings>;
+  /** Listing photos for the Quick Look, or null when they are off (ADR 0006). */
+  photos: ListingPhotos | null;
 };
 
 /**
  * What each open_home call logs: how it ended and how long it took. Never the Home's id or address, the chat's ids or
  * the search, so no Home is ever tied to a person.
  */
-export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHome" | "failed"; durationMs: number };
+export type OpenHomeLog = {
+  event: "open_home";
+  /** details: photos are off, so only RentCast's facts; noPhotos: photos are on and none came, for the reason given. */
+  outcome: "details" | "photosFromCache" | "photosFetched" | "noPhotos" | "unknownHome" | "failed";
+  noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
+  /** How many listing photos the answer holds. */
+  photos: number;
+  /** SerpApi requests the app sent in the cap's 31-day window, or null when photos are off. */
+  requestsUsed: number | null;
+  durationMs: number;
+};
 
 /** How a search_homes call ended. */
 export type Outcome =
@@ -238,11 +251,13 @@ export async function createServer({
   maps,
   memory,
   cached,
+  photos,
 }: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
-  // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
-  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // The widget's script is inlined, so it loads images only from our origin, for the maps, and from Zillow's image
+  // servers when listing photos are on, which are shown from there and never copied (ADR 0006).
+  const csp = { resourceDomains: [maps?.origin, photos?.origin].filter((origin) => origin !== undefined) };
   // ChatGPT reads redirect_domains only from its own CSP form, so it repeats the standard one: a Handoff to the
   // Handoff Target then opens with no "Check this link is safe" dialog (spike #69).
   const meta = {
@@ -557,15 +572,16 @@ export async function createServer({
     },
   );
 
-  // The Quick Look's facts and map for one Home (spec #68): from the cached Snapshots only, so it never sends a RentCast
-  // request, and only for a cached Home, so nobody can look up other addresses through it.
+  // The Quick Look's facts, map and listing photos for one Home (spec #68): from the cached Snapshots only, so it never
+  // sends a RentCast request, and only for a cached Home, so nobody can look up other addresses through it.
   registerAppTool(
     server,
     "open_home",
     {
       title: "Open one home",
-      description: "Only for the US House Search widget: one cached Home's facts and map for the Quick Look.",
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      description: "Only for the US House Search widget: one cached Home's facts, map and photos for the Quick Look.",
+      // It reaches SerpApi only when listing photos are on.
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: photos !== null },
       _meta: { ui: { visibility: ["app"] } },
       inputSchema: z.object({
         id: z.string().min(1).max(300).describe("The id of a Home in a search_homes answer's _meta.homes."),
@@ -573,22 +589,43 @@ export async function createServer({
     },
     async ({ id }) => {
       const started = performance.now();
-      let outcome: OpenHomeLog["outcome"] = "failed";
+      const entry: Omit<OpenHomeLog, "durationMs"> = {
+        event: "open_home",
+        outcome: "failed",
+        photos: 0,
+        requestsUsed: null,
+      };
       try {
         const found = (await cached()).get(id as Home["id"]);
         if (!found) {
-          outcome = "unknownHome";
+          entry.outcome = "unknownHome";
           const text = "No cached Home has this id: open only a Home from a search result.";
           return { content: [{ type: "text" as const, text }], isError: true };
         }
-        outcome = "details";
-        const answer: OpenHome = { facts: found.facts, mapUrl: maps?.urlFor(found.home, "quickLook") ?? null };
+        // Only a cached Home is looked up, so nobody can spend the photo quota on other addresses.
+        const looked = photos ? await photos.lookUp(found.home.address) : null;
+        const shown = looked && "photos" in looked ? looked.photos : [];
+        Object.assign(entry, photoOutcome(looked), { photos: shown.length });
+        const answer: OpenHome = {
+          facts: found.facts,
+          mapUrl: maps?.urlFor(found.home, "quickLook") ?? null,
+          photos: shown,
+        };
         return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
       } finally {
-        log({ event: "open_home", outcome, durationMs: Math.round(performance.now() - started) });
+        if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);
+        log({ ...entry, durationMs: Math.round(performance.now() - started) });
       }
     },
   );
 
   return server;
+}
+
+// How a lookup ended, in open_home's log words: no lookup when photos are off.
+function photoOutcome(looked: PhotoLookup | null): Pick<OpenHomeLog, "outcome" | "noPhotos"> {
+  if (!looked) return { outcome: "details" };
+  if ("noPhotos" in looked) return { outcome: "noPhotos", noPhotos: looked.noPhotos };
+  if (looked.photos.length === 0) return { outcome: "noPhotos", noPhotos: "none" };
+  return { outcome: looked.source === "cache" ? "photosFromCache" : "photosFetched" };
 }
