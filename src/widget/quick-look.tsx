@@ -190,7 +190,7 @@ export function QuickLook({
             just above the button that opens the Home on Zillow. */}
         {description && (
           <section className="from-zillow" aria-labelledby="from-zillow">
-            <h4 id="from-zillow">From Zillow</h4>
+            <h4 id="from-zillow">Description</h4>
             <p className="description">{description}</p>
           </section>
         )}

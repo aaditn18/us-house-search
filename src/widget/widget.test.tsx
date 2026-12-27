@@ -1338,8 +1338,8 @@ async function zillowPanel(answer: string | null) {
 test("once a Home has stayed open, its description from Zillow shows at the bottom, just above the Zillow button", async () => {
   await zillowPanel(description);
 
-  const section = within(quickLook()).getByRole("region", { name: "From Zillow" });
-  expect(section.textContent).toBe(`From Zillow${description}`);
+  const section = within(quickLook()).getByRole("region", { name: "Description" });
+  expect(section.textContent).toBe(`Description${description}`);
   // After RentCast's facts and listing status, and just before the Handoff button.
   const status = within(quickLook()).getByRole("region", { name: "Listing status" });
   const button = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
@@ -1353,13 +1353,13 @@ test("a Home with Zillow's photos and no description credits Zillow too", async 
   await openedPanel({ photosFor: withPhotos }, mappedHomes());
   await openAndStay("4217 Berkman Dr, Austin, TX 78723");
 
-  expect(within(quickLook()).queryByRole("region", { name: "From Zillow" })).toBeNull();
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
   expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
 });
 
 test("with no description from Zillow, no From Zillow section shows, and the data is RentCast's alone", async () => {
   await zillowPanel(null);
 
-  expect(within(quickLook()).queryByRole("region", { name: "From Zillow" })).toBeNull();
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
   expect(within(quickLook()).getByText("Listing data from RentCast.")).toBeTruthy();
 });
