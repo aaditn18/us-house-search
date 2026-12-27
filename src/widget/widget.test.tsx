@@ -330,8 +330,12 @@ const showMoreTimes = async (times: number) => {
 };
 
 test("once Show more has shown the 50 Homes the panel holds, the next press loads the next 50 from the server", async () => {
+  // The panel names its last Match, whose number is where the next ones start.
   const { host, moreRequests, deliver } = fakeHost({
-    more: async ({ after }) => nextMatches(Number(after) + 1, after === 50 ? 50 : 20),
+    more: async ({ after }) => {
+      const last = Number(String(after).split(" ")[0]);
+      return nextMatches(last + 1, last === 50 ? 50 : 20);
+    },
   });
   const maps = fakeChannel();
   render(<Widget host={host} channel={maps.join()} />);
@@ -342,7 +346,7 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
   await showMoreTimes(1);
 
   expect(loadedBefore).toEqual([]);
-  expect(moreRequests).toEqual([{ criteria: panelCriteria, uncheckedRequests: [], after: 50 }]);
+  expect(moreRequests).toEqual([{ criteria: panelCriteria, uncheckedRequests: [], after: "50 Copy St" }]);
   expect(cardsShown()).toBe(60);
   expect(screen.getByText("60 Copy St")).toBeTruthy();
   // The Results Map moves to the page the press showed: Homes 51 to 60.
@@ -352,7 +356,7 @@ test("once Show more has shown the 50 Homes the panel holds, the next press load
   await showMoreTimes(4);
   await showMoreTimes(1);
 
-  expect(moreRequests.map(({ after }) => after)).toEqual([50, 100]);
+  expect(moreRequests.map(({ after }) => after)).toEqual(["50 Copy St", "100 Copy St"]);
   expect(cardsShown()).toBe(110);
   await showMoreTimes(1);
   expect(cardsShown()).toBe(120);
@@ -371,6 +375,50 @@ test("when loading more Homes fails, the panel keeps its Homes, says so, and loa
   expect(moreRequests).toHaveLength(1);
   await showMoreTimes(1);
   expect(moreRequests).toHaveLength(2);
+});
+
+test("a second press while the next Homes load sends no second request, and Homes already shown are never added twice", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, moreRequests, deliver } = fakeHost({
+    more: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+  await showMoreTimes(4);
+
+  await showMoreTimes(2);
+  // The server's order moved: its next Homes start with two the panel holds already.
+  await act(async () => answer(nextMatches(49, 12)));
+
+  expect(moreRequests).toHaveLength(1);
+  expect(cardsShown()).toBe(60);
+  expect(screen.getAllByText("50 Copy St")).toHaveLength(1);
+});
+
+test("Homes that load after a new result arrived are dropped, and an answer with none says to try again", async () => {
+  let answer = (_: ToolResult) => {};
+  const { host, deliver } = fakeHost({
+    more: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  render(<Widget host={host} />);
+  await deliver(firstOf120());
+  await showMoreTimes(5);
+
+  await deliver(firstOf120());
+  await act(async () => answer(nextMatches(51, 50)));
+
+  expect(cardsShown()).toBe(10);
+  expect(screen.queryByText("51 Copy St")).toBeNull();
+  await showMoreTimes(5);
+  await act(async () => answer(nextMatches(51, 0)));
+  expect(cardsShown()).toBe(50);
+  expect(screen.getByText("Couldn't load more homes. Try again.")).toBeTruthy();
 });
 
 test("pressing a chip's × runs refine_search without it and shows its answer in place, from its first 10 Homes", async () => {

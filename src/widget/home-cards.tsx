@@ -113,6 +113,8 @@ export function HomeCards({
   // at the first page.
   const [shown, setShown] = useState(PAGE);
   const [loading, setLoading] = useState<"loading" | "failed" | null>(null);
+  // Set at the press itself, since a second click can land before the panel renders the first one's loading.
+  const loadingNow = useRef(false);
   // A double press never sends the search twice, and a refused one says so.
   const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
@@ -377,9 +379,11 @@ export function HomeCards({
     search !== null && loadMore !== undefined && result.matches > homes.filter(({ similar }) => !similar).length;
   const showMore = async () => {
     if (visible.length < homes.length) return setShown(shown + PAGE);
-    if (!loadMore || loading === "loading") return;
+    if (!loadMore || loadingNow.current) return;
+    loadingNow.current = true;
     setLoading("loading");
     const loaded = await loadMore();
+    loadingNow.current = false;
     setLoading(loaded ? null : "failed");
     if (loaded) setShown(shown + PAGE);
   };

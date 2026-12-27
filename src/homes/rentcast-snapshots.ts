@@ -34,9 +34,12 @@ export type Snapshot = {
 /** Why there is no Snapshot: none is cached and live fetching is off, or a request failed or was refused. */
 export type NoSnapshot = { missing: "notCached" | "unavailable"; error?: string };
 
-/** The Listings provider port: a city's Snapshot of one kind, and the requests the counter has counted in its window. */
+/**
+ * The Listings provider port: a city's Snapshot of one kind, and the requests the counter has counted in its window.
+ * With `cachedOnly`, a Snapshot is only read from the cache, however old, and never fetched.
+ */
 export type ListingsProvider = {
-  snapshot(city: City, kind: ListingKind): Promise<Snapshot | NoSnapshot>;
+  snapshot(city: City, kind: ListingKind, options?: { cachedOnly?: boolean }): Promise<Snapshot | NoSnapshot>;
   requestsUsed(): Promise<number>;
 };
 
@@ -54,6 +57,8 @@ export type RentCastSettings = {
 const LIMIT = 500;
 // Pages after the first are sent this many at a time, so a large city is quick without a burst of dozens at once.
 const PAGES_AT_ONCE = 4;
+// How long one page may take before it counts as failed, so a stalled connection never holds a city's searches.
+const TIMEOUT_MS = 30_000;
 // A Snapshot is refreshed once it is this old (spec #11).
 const EXPIRES_AFTER_DAYS = 14;
 // No cap, by the owner's choice (spec #98): RentCast bills past the plan's requests, and people are never turned away.
@@ -77,6 +82,7 @@ type Request = SavedResponse["request"];
 type Fetched = (SavedResponse & { error?: string }) | { error: string };
 
 const isComplete = (saved: SavedResponse) => saved.complete ?? saved.total <= LIMIT;
+const listingCount = (saved: SavedResponse) => (Array.isArray(saved.body) ? saved.body.length : 0);
 
 // What a usable first page holds: a list of records and, since includeTotalCount=true, the city's match count.
 const firstPage = z.object({
@@ -101,27 +107,38 @@ export function createRentCastProvider({
   let failed: string | null = null;
 
   // One page, or why there is none. Never retried: a failure is reported, not repeated.
-  async function send<T>(request: Request, key: string, shape: z.ZodType<T>): Promise<T | { error: string }> {
+  async function send<T extends object>(
+    request: Request,
+    key: string,
+    shape: z.ZodType<T>,
+  ): Promise<T | { error: string }> {
     const fetched = await attempt(request, key, shape);
-    if (typeof fetched === "object" && fetched !== null && "failed" in fetched) {
+    if ("failed" in fetched) {
       failed = fetched.error;
       return { error: fetched.error };
     }
     return fetched;
   }
 
-  async function attempt<T>(
+  async function attempt<T extends object>(
     request: Request,
     key: string,
     shape: z.ZodType<T>,
   ): Promise<T | { error: string } | { error: string; failed: true }> {
-    if (failed)
-      return { error: `RentCast failed earlier (${failed}), so no request is sent until the server restarts.` };
-    // Counted before sending, since a sent request is billed. There is no cap, so it is always taken.
+    const earlier = () => ({
+      error: `RentCast failed earlier (${failed}), so no request is sent until the server restarts.`,
+    });
+    if (failed) return earlier();
+    // Counted before sending, since a sent request is billed. There is no cap, so it is always taken. Another page may
+    // fail while the count is written, so the check runs again after it.
     await ledger.take();
+    if (failed) return earlier();
     const headers = { "X-Api-Key": key, Accept: "application/json" };
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
     // A rejection may be any value, such as an abort reason, so it is wrapped rather than trusted to be an Error.
-    const response = await fetch(request.url, { headers }).catch((reason: unknown) => ({ unreachable: reason }));
+    const response = await fetch(request.url, { headers, signal }).catch((reason: unknown) => ({
+      unreachable: reason,
+    }));
     if ("unreachable" in response) {
       const why = response.unreachable instanceof Error ? response.unreachable.message : String(response.unreachable);
       return { error: `RentCast couldn't be reached: ${why}`, failed: true };
@@ -149,30 +166,34 @@ export function createRentCastProvider({
       url.searchParams.set("offset", String(offset));
       return send({ method: "GET", url: url.toString() }, key, laterPage);
     });
-    const error = later.find((answer) => "error" in answer);
+    const lost = later.find((answer): answer is { error: string } => "error" in answer);
     const body = [page.body, ...later.map((answer) => ("body" in answer ? answer.body : []))].flat();
-    const saved = { request: first, fetchedAt, total: page.total, body, complete: error === undefined };
-    return error && "error" in error ? { ...saved, error: error.error } : saved;
+    const snapshot = { request: first, fetchedAt, total: page.total, body, complete: lost === undefined };
+    // The page that failed, rather than one sent beside it that found the failure already recorded.
+    return lost ? { ...snapshot, error: failed ?? lost.error } : snapshot;
   }
 
-  // Two first searches of one city and kind at once share one fetch of its pages, and its answer is saved once.
+  // Two first searches of one city and kind at once share one fetch of its pages, and its answer is saved once. A fetch
+  // that lost pages never replaces a saved Snapshot holding as many Listings or more: that one is served instead.
+  // shortcut: a Snapshot missing pages is fetched again whole, including the pages it has; fetch only the missing
+  // pages if refetches of large cities show up in the request count.
   const pending = new Map<string, Promise<Fetched>>();
-  const fetchOnce = (first: Request, key: string, file: string) => {
-    const saved = async () => {
+  const fetchOnce = (first: Request, key: string, file: string, kept: SavedResponse | null) => {
+    const fetchAndSave = async (): Promise<Fetched> => {
       const fetched = await fetchCity(first, key);
-      if ("body" in fetched) {
-        const { error: _, ...snapshot } = fetched;
-        await writeWhole(file, snapshot);
-      }
+      if (!("body" in fetched)) return fetched;
+      const { error, ...snapshot } = fetched;
+      if (error !== undefined && kept && listingCount(kept) >= listingCount(snapshot)) return { error };
+      await writeWhole(file, snapshot);
       return fetched;
     };
-    const fetching = pending.get(file) ?? saved().finally(() => pending.delete(file));
+    const fetching = pending.get(file) ?? fetchAndSave().finally(() => pending.delete(file));
     pending.set(file, fetching);
     return fetching;
   };
 
   return {
-    async snapshot(city, kind) {
+    async snapshot(city, kind, { cachedOnly = false } = {}) {
       const params = new URLSearchParams({
         ...partsOf(city),
         status: "Active",
@@ -185,16 +206,16 @@ export function createRentCastProvider({
 
       const cached = await readSaved(file);
       const fresh = cached !== null && ageInDays(cached) < EXPIRES_AFTER_DAYS;
-      const canFetch = live && apiKey !== undefined;
+      const canFetch = live && apiKey !== undefined && !cachedOnly;
       // A fresh Snapshot missing pages, such as one saved before paging, is fetched again whole while live data is on.
       if (cached && fresh && (isComplete(cached) || !canFetch)) return toSnapshot(cached, "cache", ageInDays(cached));
       if (!canFetch) return cached ? toSnapshot(cached, "stale", ageInDays(cached)) : { missing: "notCached" };
 
-      const fetched = await fetchOnce(request, apiKey, file);
+      const fetched = await fetchOnce(request, apiKey, file, cached);
       const why = (reason: string) => `${city} ${kind}: ${reason}`;
       if ("body" in fetched) {
-        const pages = toSnapshot(fetched, "live", 0);
-        return fetched.error === undefined ? pages : { ...pages, error: why(fetched.error) };
+        const snapshot = toSnapshot(fetched, "live", 0);
+        return fetched.error === undefined ? snapshot : { ...snapshot, error: why(fetched.error) };
       }
       const error = why(fetched.error);
       // The old Snapshot stays untouched, and is served with its age.

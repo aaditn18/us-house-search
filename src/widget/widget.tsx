@@ -54,7 +54,7 @@ async function runRefinement(
 }
 
 /** The next Matches of the search the panel shows, after those it holds, or null when the call fails. */
-async function loadMatches(host: Host, search: RefinedSearch, after: number): Promise<Answer | null> {
+async function loadMatches(host: Host, search: RefinedSearch, after: Home["id"]): Promise<Answer | null> {
   try {
     return answerOf(await host.callServerTool("more_homes", { ...search, after }));
   } catch (error) {
@@ -349,21 +349,26 @@ export function Widget({
     await tellModel(host, refinementNote.current, refinement);
   };
 
-  // The next Matches go after the panel's own, with their map pages, unless a new result arrived meanwhile. Whether they
-  // came is told back, so the panel can show them or say to try again; nothing retries by itself.
+  // The next Matches go after the panel's own, with their map pages, unless a new result arrived meanwhile; any the
+  // panel holds already are left out. Whether new ones came is told back, so the panel can show them or say to try
+  // again; nothing retries by itself.
   const loadMore = async (): Promise<boolean> => {
     if (view.kind !== "results") return false;
     const { arrival, result } = view;
     const { criteria, uncheckedRequests } = result;
     if (!criteria) return false;
     const search = { criteria, uncheckedRequests };
-    const answer = await loadMatches(host, search, view.homes.filter(({ similar }) => !similar).length);
-    if (!answer) return false;
+    const lastMatch = view.homes.findLast(({ similar }) => !similar);
+    if (!lastMatch) return false;
+    const answer = await loadMatches(host, search, lastMatch.id);
+    const held = new Set(view.homes.map(({ id }) => id));
+    const added = answer?.homes.filter(({ id }) => !held.has(id)) ?? [];
+    if (!answer || added.length === 0) return false;
     setView((last) =>
       last.kind === "results" && last.arrival === arrival
         ? {
             ...last,
-            homes: [...last.homes, ...answer.homes],
+            homes: [...last.homes, ...added],
             addresses: { ...last.addresses, ...answer.addresses },
             mapPages: [...(last.mapPages ?? []), ...(answer.mapPages ?? [])],
           }

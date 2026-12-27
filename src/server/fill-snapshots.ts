@@ -1,7 +1,7 @@
 // Fills one city's RentCast Snapshots through the app's own adapter, so the saved files are exactly what the running
 // app reads. Run: npm run fill-snapshots -- "<City>, <ST>". The city is looked up first, as a search does, so a
-// misspelled one costs nothing. Each Snapshot missing or older than 14 days costs one RentCast request; a fresh one
-// costs nothing.
+// misspelled one costs nothing. Each Snapshot missing or older than 14 days costs one RentCast request per 500 of its
+// Listings; a fresh one costs nothing.
 
 import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { cityOf } from "../homes/cities.ts";
@@ -37,7 +37,9 @@ for (const kind of ["sale", "rental"] satisfies ListingKind[]) {
   }
   const records = Array.isArray(snapshot.listings) ? snapshot.listings.length : 0;
   const part = snapshot.complete ? "" : ", only part of the city's";
-  const stale = snapshot.error ? ` Kept the ${snapshot.ageDays}-day-old Snapshot: ${snapshot.error}` : "";
+  // A live Sample is the pages that arrived before one failed; anything else with an error is the old Snapshot, kept.
+  const kept = snapshot.source === "live" ? "A page failed" : `Kept the ${snapshot.ageDays}-day-old Snapshot`;
+  const stale = snapshot.error ? ` ${kept}: ${snapshot.error}` : "";
   console.log(`${city} ${kind}: ${records} Listings (${snapshot.source}${part}).${stale}`);
 }
 // The refill may have dropped Homes, so their saved maps go too.

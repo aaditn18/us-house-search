@@ -160,7 +160,7 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads one widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: (widget: WidgetName) => Promise<string>;
-  /** Receives one entry per search_homes, show_results_map, refine_search, open_home or zillow_listing call. */
+  /** Receives one entry per search_homes, show_results_map, refine_search, more_homes, open_home or zillow_listing call. */
   log: (entry: SearchLog | ShowMapLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
@@ -220,7 +220,15 @@ const MISSING_CITY =
   "pass the US city the person named, with its two-letter state, as 'City, ST', or ask them which city and state they mean.";
 
 export type Outcome =
-  "results" | "askedForCity" | "cityNotFound" | "noListings" | "mismatch" | "notCached" | "unavailable" | "failed";
+  | "results"
+  | "askedForCity"
+  | "cityNotFound"
+  | "noListings"
+  | "mismatch"
+  | "resultsChanged"
+  | "notCached"
+  | "unavailable"
+  | "failed";
 
 /**
  * What each search_homes or refine_search call logs, even when it fails: what happened, where the Homes came from, and counts. Never
@@ -404,8 +412,8 @@ export async function createServer({
     searched: Searched,
     /** The search_homes answer the panel refined, by its time; null when this call is a search_homes one. */
     refines: number | null = null,
-    /** The Matches the panel already holds, when it loads the next ones; null for a new answer. */
-    after: number | null = null,
+    /** The last Match the panel holds, by its id, when it loads the next ones from the cache; null for a new answer. */
+    after: Home["id"] | null = null,
   ) => {
     const reply = replyFor(entry, { query, uncheckedRequests }, searched);
     // What the chat remembers of this answer: its map, and, for a panel's Refinement, the Criteria a reload runs again.
@@ -429,7 +437,7 @@ export async function createServer({
     const change = chat?.last ? changeBetween(chat.last, criteria) : null;
     chat?.accept(criteria);
     // Only the Snapshot the Status needs, so a search for sale never spends a request on rentals.
-    const found = await provider.snapshot(city, kindFor[criteria.status]);
+    const found = await provider.snapshot(city, kindFor[criteria.status], { cachedOnly: after !== null });
     if (found.error) entry.errors = [found.error];
     if (!isSnapshot(found)) {
       remember(criteria, null);
@@ -490,11 +498,19 @@ export async function createServer({
     const { matches, similar } = matchHomes(homes, applied);
     // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches. The
     // panel loads the Matches after those PANEL_HOMES at a time.
+    const from = after === null ? 0 : matches.findIndex(({ id }) => id === after) + 1;
+    // The panel's last Home is no longer a Match, as when a place it couldn't check yet has since loaded: counting on
+    // from elsewhere would repeat or skip Homes.
+    if (from === 0 && after !== null) {
+      entry.outcome = "resultsChanged";
+      const text = "The results changed since this search, so no more can be loaded: search again.";
+      return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
+    }
     const sent = (
-      after === null ? [...matches.slice(0, PANEL_HOMES), ...similar] : matches.slice(after, after + PANEL_HOMES)
+      after === null ? [...matches.slice(0, PANEL_HOMES), ...similar] : matches.slice(from, from + PANEL_HOMES)
     ).map((home) => ({ ...home, mapUrl: maps?.urlFor(home) ?? null }));
     const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null, {
-      before: after ?? 0,
+      before: from,
       total: matches.length + similar.length,
     });
     // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike). A chat
@@ -762,12 +778,13 @@ export async function createServer({
     {
       title: "More homes",
       description: `Only for the US House Search widget: the next ${PANEL_HOMES} Matches of the Results Panel's Criteria.`,
+      // From the cache alone, though the city is still looked up as any search's is.
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["app"] } },
       inputSchema: z.object({
         criteria: criteriaInput,
         uncheckedRequests: uncheckedInput,
-        after: z.number().int().nonnegative().describe("How many of the search's Matches the panel already holds."),
+        after: z.string().min(1).max(200).describe("The id of the last of the search's Matches the panel holds."),
       }),
     },
     (args, ctx) => {
@@ -784,7 +801,7 @@ export async function createServer({
           criteria: toCriteria(city, args.criteria),
           uncheckedRequests: args.uncheckedRequests,
         };
-        return answer(entry, search, null, searched, null, args.after);
+        return answer(entry, search, null, searched, null, args.after as Home["id"]);
       });
     },
   );

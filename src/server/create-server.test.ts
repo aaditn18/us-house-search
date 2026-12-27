@@ -172,7 +172,7 @@ test("a city with more Listings than one page is fetched whole, 500 at a time, a
 });
 
 test("a page that fails leaves the pages that arrived as a Sample, and no request is sent after it until a restart", async () => {
-  const rentCast = fakeRentCast({ sale: { body: manyForSale, failAt: [500] } });
+  const rentCast = fakeRentCast({ sale: { body: manyForSale, failAt: [1000] } });
   const logged: LogEntry[] = [];
   const client = await connect({ provider: await liveProvider(rentCast), logged });
   const search = (status: string) =>
@@ -182,10 +182,10 @@ test("a page that fails leaves the pages that arrived as a Sample, and no reques
   const sent = rentCast.requests.length;
   const rent = await search("forRent");
 
-  // Pages 2 and 3 were sent together; page 3's 200 Listings arrived, page 2's 500 didn't.
+  // Pages 2 and 3 were sent together; page 2's 500 Listings arrived, page 3's 200 didn't.
   expect(sent).toBe(3);
   expect(sale.structuredContent).toMatchObject({
-    summary: "700 matches in Austin, TX, from 700 of the city's 1,200 listings.",
+    summary: "1,000 matches in Austin, TX, from 1,000 of the city's 1,200 listings.",
     sample: true,
   });
   expect(logged[0]).toMatchObject({ errors: ["Austin, TX sale: RentCast answered 503."] });
@@ -235,8 +235,15 @@ test("more_homes answers the next 50 Matches of the same Criteria with their map
   const { criteria } = found.structuredContent as { criteria: unknown };
   const mapBefore = mapIn(await showMap(client)).map;
   const sent = rentCast.requests.length;
-  const more = (after: number) =>
-    client.callTool({ name: "more_homes", arguments: { criteria, uncheckedRequests: [], after }, _meta: alexChat });
+  // After the last Match the panel holds, by its id: the 50th, the 1,150th and the last of all.
+  const more = (number: number) => {
+    const after = `${999 + number}-Long-St,-Austin,-TX-78723`;
+    return client.callTool({
+      name: "more_homes",
+      arguments: { criteria, uncheckedRequests: [], after },
+      _meta: alexChat,
+    });
+  };
   const idsOf = (result: { _meta?: unknown }) =>
     (result._meta as { homes: { id: string }[] }).homes.map(({ id }) => id);
   const street = (from: number, count: number) =>
@@ -262,6 +269,106 @@ test("more_homes answers the next 50 Matches of the same Criteria with their map
   expect(rentCast.requests).toHaveLength(sent);
   // Loading more changes nothing the chat remembers: the map tool still shows the search's first page.
   expect(mapIn(await showMap(client)).map).toEqual(mapBefore);
+});
+
+// A search of the 1,200-Listing city, then a press of Show more past its first 50, on a clock the test moves.
+async function searchThenMore(cacheDir: string, rentCast: ReturnType<typeof fakeRentCast>, clock: { at: Date }) {
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: rentCast.fetch,
+    now: () => clock.at,
+  });
+  const client = await connect({ provider });
+  const found = await client.callTool({ ...austin, _meta: alexChat });
+  const { criteria } = found.structuredContent as { criteria: unknown };
+  return (after: string) =>
+    client.callTool({ name: "more_homes", arguments: { criteria, uncheckedRequests: [], after }, _meta: alexChat });
+}
+
+test("more_homes reads only the cache, so a Snapshot that expires after the search is never fetched again for it", async () => {
+  const rentCast = fakeRentCast({ sale: { body: manyForSale } });
+  const clock = { at: new Date("2026-12-28T10:00:00Z") };
+  const more = await searchThenMore(await emptyCacheDir(), rentCast, clock);
+  const sent = rentCast.requests.length;
+
+  clock.at = new Date("2027-01-20T10:00:00Z");
+  const next = await more("1049-Long-St,-Austin,-TX-78723");
+
+  expect(rentCast.requests).toHaveLength(sent);
+  expect((next._meta as { homes: { id: string }[] }).homes[0]?.id).toBe("1050-Long-St,-Austin,-TX-78723");
+});
+
+test("more_homes says the results changed when the last Home the panel holds is no longer a Match", async () => {
+  const more = await searchThenMore(await emptyCacheDir(), fakeRentCast({ sale: { body: manyForSale } }), {
+    at: new Date("2026-12-28T10:00:00Z"),
+  });
+
+  const result = await more("1-Gone-St,-Austin,-TX-78723");
+
+  expect(result.isError).toBe(true);
+  expect(result.content).toEqual([
+    { type: "text", text: "The results changed since this search, so no more can be loaded: search again." },
+  ]);
+});
+
+test("a refresh that loses a page keeps the complete Snapshot it would replace, and serves it with its age", async () => {
+  const cacheDir = await emptyCacheDir();
+  const clock = { at: new Date("2026-12-01T10:00:00Z") };
+  await searchThenMore(cacheDir, fakeRentCast({ sale: { body: manyForSale } }), clock);
+  clock.at = new Date("2026-12-28T10:00:00Z");
+  const failing = fakeRentCast({ sale: { body: manyForSale, failAt: [500] } });
+  const provider = createRentCastProvider({
+    cacheDir,
+    apiKey: "test-key",
+    live: true,
+    fetch: failing.fetch,
+    now: () => clock.at,
+  });
+
+  const result = await (await connect({ provider })).callTool(austin);
+  const offline = createRentCastProvider({ cacheDir, apiKey: "test-key", live: false, now: () => clock.at });
+  const later = await (await connect({ provider: offline })).callTool(austin);
+
+  for (const answer of [result, later]) {
+    expect(answer.structuredContent).toMatchObject({
+      summary:
+        "1,200 matches in Austin, TX, from all 1,200 of the city's listings. Prices from 27 days ago: live data is unavailable.",
+    });
+  }
+});
+
+test("pages after the first are sent at most 4 at a time, and their Listings keep RentCast's order", async () => {
+  const many = Array.from({ length: 6000 }, (_, index) => ({
+    ...manyForSale[0],
+    id: `${index}-Wide-St,-Austin,-TX-78723`,
+  }));
+  const rentCast = fakeRentCast({ sale: { body: many } });
+  let open = 0;
+  let most = 0;
+  // RentCast's fake, answering each page 5 ms later, so pages sent together overlap.
+  const slow = async (input: string | URL | Request, init?: RequestInit) => {
+    open += 1;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    open -= 1;
+    return rentCast.fetch(input, init);
+  };
+  const provider = createRentCastProvider({
+    cacheDir: await emptyCacheDir(),
+    apiKey: "test-key",
+    live: true,
+    fetch: slow,
+  });
+
+  const snapshot = await provider.snapshot("Austin, TX", "sale");
+
+  expect(rentCast.requests).toHaveLength(12);
+  expect(most).toBe(4);
+  expect("listings" in snapshot && (snapshot.listings as { id: string }[]).map(({ id }) => id)).toEqual(
+    many.map(({ id }) => id),
+  );
 });
 
 // The Matches among the Homes shown, which come before any Similar Homes.
