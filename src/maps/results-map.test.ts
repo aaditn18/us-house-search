@@ -95,7 +95,7 @@ test.each([
 test("the grid's pages are one map each, saying which of its Homes they pin", () => {
   const homes = Array.from({ length: 23 }, (_, index) => pinned(String(index), 30.3, -97.7));
 
-  const maps = resultsMaps(homes);
+  const maps = resultsMaps(homes, ({ zoom }) => `/picture?zoom=${zoom}`);
 
   expect(maps.map(({ first, total, homes: pins }) => [first, total, pins.length])).toEqual([
     [1, 23, 10],
@@ -103,5 +103,6 @@ test("the grid's pages are one map each, saying which of its Homes they pin", ()
     [21, 23, 3],
   ]);
   expect(maps[1]?.homes[0]?.id).toBe("10");
-  expect(resultsMaps([])).toEqual([]);
+  expect(maps[1]?.pictureUrl).toBe("/picture?zoom=15");
+  expect(resultsMaps([], () => null)).toEqual([]);
 });

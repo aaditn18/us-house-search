@@ -3,13 +3,15 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { PICTURE_ROUTE } from "../maps/geoapify-maps.ts";
 import { createServer as createMcpServer, type ServerInputs } from "./create-server.ts";
 
 const MAP_ROUTE = "/map/";
+const mapsOff = () => new Response("Maps are off.", { status: 404 });
 
 /**
- * The app's HTTP server: the MCP endpoint at /mcp, a fresh stateless MCP server per request, and each Home's map
- * image at /map/<Home id> when maps are on.
+ * The app's HTTP server: the MCP endpoint at /mcp, a fresh stateless MCP server per request, and, when maps
+ * are on, each Home's map image at /map/<Home id> and the Results Map's street pictures at PICTURE_ROUTE.
  */
 export function createHttpServer(inputs: ServerInputs): Server {
   const mcp = createMcpHandler(() => createMcpServer(inputs), {
@@ -30,8 +32,12 @@ export function createHttpServer(inputs: ServerInputs): Server {
           res,
           inputs.maps
             ? await inputs.maps.serve(homeId, url.searchParams.get("v"), url.searchParams.get("size"))
-            : new Response("Maps are off.", { status: 404 }),
+            : mapsOff(),
         );
+        return;
+      }
+      if (url.pathname === PICTURE_ROUTE && req.method === "GET") {
+        await send(res, inputs.maps ? await inputs.maps.servePicture(url.searchParams) : mapsOff());
         return;
       }
       if (url.pathname !== "/mcp") {

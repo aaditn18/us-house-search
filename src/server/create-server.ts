@@ -440,7 +440,9 @@ export async function createServer({
       ...home,
       mapUrl: maps?.urlFor(home) ?? null,
     }));
-    const mapPages = resultsMaps(sent);
+    const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null);
+    // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike).
+    if (maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
     chat?.mapped(searched.searchedAt, mapPages[0] ?? null);
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };

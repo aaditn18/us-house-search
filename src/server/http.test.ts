@@ -108,6 +108,10 @@ async function startWithMaps(
   return { base, cacheDir, geoapify, logged };
 }
 
+// The Home Cards' and the Quick Look's saved maps; the Results Map's pictures sit in a folder beside them.
+const savedMaps = async (cacheDir: string) =>
+  (await readdir(join(cacheDir, "geoapify")).catch(() => [])).filter((name) => name.endsWith(".json"));
+
 async function filesUnder(dir: string): Promise<{ path: string; text: string }[]> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   return Promise.all(
@@ -218,7 +222,7 @@ test("a Geoapify failure answers with an error status and saves nothing", async 
   const response = await fetch(`${base}${berkmanMap}`);
 
   expect(response.status).toBe(502);
-  expect(await readdir(join(cacheDir, "geoapify")).catch(() => [])).toEqual([]);
+  expect(await savedMaps(cacheDir)).toEqual([]);
 });
 
 test("the Geoapify key appears in no saved file, file name or log line, and each map request is logged", async () => {
@@ -248,7 +252,7 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
   });
   const { base, cacheDir } = await startWithMaps({ day: 15, rentCast: withoutBerkman });
   expect((await fetch(`${base}${berkmanMap}`)).status).toBe(200);
-  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(1);
+  expect(await savedMaps(cacheDir)).toHaveLength(1);
 
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
@@ -258,7 +262,7 @@ test("a saved map is deleted when a refresh drops its Home", async () => {
   });
   await client.close();
 
-  expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
+  expect(await savedMaps(cacheDir)).toEqual([]);
   expect((await fetch(`${base}${berkmanMap}`)).status).toBe(404);
 });
 
@@ -310,7 +314,7 @@ test("a refresh that drops a Home deletes its map even when the other kind's ref
 
   await searchAustin(base);
 
-  expect(await readdir(join(cacheDir, "geoapify"))).toEqual([]);
+  expect(await savedMaps(cacheDir)).toEqual([]);
 });
 
 test("a map shared by two Homes at one spot is kept while either is still cached", async () => {
@@ -327,7 +331,7 @@ test("a map shared by two Homes at one spot is kept while either is still cached
 
   await searchAustin(base);
 
-  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(1);
+  expect(await savedMaps(cacheDir)).toHaveLength(1);
 });
 
 test.each([
@@ -343,7 +347,7 @@ test.each([
   const response = await fetch(`${base}${berkmanMap}`);
 
   expect(response.status).toBe(502);
-  expect(await readdir(join(cacheDir, "geoapify")).catch(() => [])).toEqual([]);
+  expect(await savedMaps(cacheDir)).toEqual([]);
   expect(logged).toEqual([{ event: "map", outcome: "failed", error, durationMs: expect.any(Number) }]);
 });
 
@@ -403,5 +407,5 @@ test("the Quick Look's map URL from open_home serves a map drawn at its own size
   expect(geoapify.requests).toHaveLength(2);
   // Both sizes are saved, and both kept while their Home is cached.
   await searchAustin(base);
-  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(2);
+  expect(await savedMaps(cacheDir)).toHaveLength(2);
 });

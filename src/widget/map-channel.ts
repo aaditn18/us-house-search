@@ -28,6 +28,7 @@ const resultsMap: z.ZodType<ResultsMap> = z.object({
   total: z.number().int().positive(),
   homes: z.array(pinnedHome).min(1),
   view: z.object({ lat: z.number(), lng: z.number(), zoom: z.number() }),
+  pictureUrl: z.string().nullable(),
 });
 const mapMessage: z.ZodType<MapMessage> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("show"), searchedAt: z.number(), map: resultsMap.nullable() }),

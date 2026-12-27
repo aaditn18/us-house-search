@@ -1,6 +1,6 @@
 import { act } from "@testing-library/react";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../src/homes/home.ts";
-import { resultsMaps } from "../src/maps/results-map.ts";
+import { type MapView, resultsMaps } from "../src/maps/results-map.ts";
 import type { DisplayMode, Host, ToolResult } from "../src/widget/host.ts";
 import type { MapChannel } from "../src/widget/map-channel.ts";
 
@@ -172,6 +172,9 @@ export function home(id: string, similar = false): Home {
   };
 }
 
+/** Stands in for the address our server issues for the street picture of an area. */
+const pictureUrl = ({ lat, lng, zoom }: MapView) => `https://homes.example.dev/results-map?at=${lat},${lng},${zoom}`;
+
 /**
  * search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes and the time of
  * the search in _meta. A new result was made just now.
@@ -192,12 +195,12 @@ export function searchResult(
     homes: [],
     updatedDaysAgo: null,
   };
-  return { structuredContent, _meta: { homes, searchedAt, mapPages: resultsMaps(homes) } };
+  return { structuredContent, _meta: { homes, searchedAt, mapPages: resultsMaps(homes, pictureUrl) } };
 }
 
 /** show_results_map's result as ChatGPT delivers it for a search: the grid's first page, or nothing to map. */
 export function mapResult(homes: Home[], searchedAt = Date.now()): ToolResult {
-  const map = resultsMaps(homes)[0] ?? null;
+  const map = resultsMaps(homes, pictureUrl)[0] ?? null;
   return { structuredContent: { pinned: map?.homes.length ?? 0 }, _meta: { map, searchedAt } };
 }
 

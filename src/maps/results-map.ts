@@ -20,6 +20,8 @@ export type ResultsMap = {
   total: number;
   homes: PinnedHome[];
   view: MapView;
+  /** Where the widget loads the street picture of the view from, or null when maps are off. */
+  pictureUrl: string | null;
 };
 
 /** One pin: a Home, or several too close to read apart, pointing at x, y in pixels from the map's top left. */
@@ -115,12 +117,13 @@ export function shortPrice({ dollars, per }: Home["price"]): string {
 }
 
 /** One map per page of the grid, so "Show more" needs no server call; none for no Homes. */
-export function resultsMaps(homes: PinnedHome[]): ResultsMap[] {
+export function resultsMaps(homes: PinnedHome[], pictureUrl: (view: MapView) => string | null): ResultsMap[] {
   return Array.from({ length: Math.ceil(homes.length / PLACES) }, (_, page) => {
     const first = page * PLACES;
     const pinned = homes
       .slice(first, first + PLACES)
       .map(({ id, price, similar, location }) => ({ id, price, similar, location }));
-    return { first: first + 1, total: homes.length, homes: pinned, view: fitView(pinned) };
+    const view = fitView(pinned);
+    return { first: first + 1, total: homes.length, homes: pinned, view, pictureUrl: pictureUrl(view) };
   });
 }
