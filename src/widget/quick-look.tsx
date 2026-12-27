@@ -10,6 +10,7 @@ import {
   HomePicture,
   MatchReasons,
   priceText,
+  useSendOnce,
 } from "./card-parts.tsx";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -61,8 +62,8 @@ export function QuickLook({
   /** Asks zillow_listing about one Home; the widget asks each Home at most once. */
   loadListing: (home: Home) => void;
   onOpenLink: (url: string) => Promise<void>;
-  /** Sends a question to the chat as the person's own message; without it, the Quick Look offers no questions. */
-  onAsk?: (text: string) => Promise<void>;
+  /** Sends a question to the chat as the person's own message. */
+  onAsk: (text: string) => Promise<void>;
 }) {
   const narrow = useNarrow();
   // Every Home opened since the Quick Look opened, so stepping back to one never asks again.
@@ -199,7 +200,7 @@ export function QuickLook({
         )}
         <HandoffButton home={home} onOpenLink={onOpenLink} />
         {/* Keyed by Home, so a refused question's alert stays with the Home it was about. */}
-        {onAsk && <AskChatGpt key={`ask ${home.id}`} home={home} onAsk={onAsk} />}
+        <AskChatGpt key={`ask ${home.id}`} home={home} onAsk={onAsk} />
         <p className="source">
           {/* Zillow is credited whenever it supplied something shown: a photo or the description. */}
           {listing && (listing.photos.length > 0 || description)
@@ -217,23 +218,9 @@ const QUESTIONS = ["Can you open this house on Redfin?", "What's the neighborhoo
 
 /** "Ask ChatGPT about it": each question goes to the chat as the person's message, with the Home's full address. */
 function AskChatGpt({ home, onAsk }: { home: Home; onAsk: (text: string) => Promise<void> }) {
-  // Whether ChatGPT refused the last question; nothing resends it by itself.
-  const [failed, setFailed] = useState(false);
-  // One message at a time, so a double press never sends twice; a ref, since both presses can come before a render.
-  const sending = useRef(false);
-  const ask = (question: string) => {
-    if (sending.current) return;
-    sending.current = true;
-    setFailed(false);
-    onAsk(`${question} ${fullAddress(home)}`)
-      .catch((error: unknown) => {
-        console.error("Sending the question to the chat failed:", error);
-        setFailed(true);
-      })
-      .finally(() => {
-        sending.current = false;
-      });
-  };
+  // A double press never sends a question twice, and a refused one says so.
+  const { failed, sendOnce } = useSendOnce("the question");
+  const ask = (question: string) => sendOnce(() => onAsk(`${question} ${fullAddress(home)}`));
   return (
     <section className="ask" aria-labelledby="ask-chatgpt">
       <h4 id="ask-chatgpt">Ask ChatGPT about it</h4>

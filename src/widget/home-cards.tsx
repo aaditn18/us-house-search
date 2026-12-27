@@ -2,7 +2,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
 import type { Home, OpenHome, SearchResult, ZillowListing } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
-import { count, facts, fullAddress, HandoffButton, HomePicture, MatchReasons, priceText } from "./card-parts.tsx";
+import {
+  count,
+  facts,
+  fullAddress,
+  HandoffButton,
+  HomePicture,
+  MatchReasons,
+  priceText,
+  useSendOnce,
+} from "./card-parts.tsx";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
 import { QuickLook } from "./quick-look.tsx";
 
@@ -50,7 +59,7 @@ export function HomeCards({
   homes,
   layout,
   onRefine,
-  onSearch,
+  onSendMessage,
   draft = null,
   onDraft,
   refining = null,
@@ -64,8 +73,11 @@ export function HomeCards({
   result: SearchResult;
   homes: Home[];
   layout: Layout;
-  /** Sends the search bar's text to ChatGPT as the person's own message, so ChatGPT stays the one parser (ADR 0003). */
-  onSearch?: (text: string) => Promise<void>;
+  /**
+   * Sends text to the chat as the person's own message: the search bar's, so ChatGPT stays the one parser (ADR 0003),
+   * and the Quick Look's questions.
+   */
+  onSendMessage?: (text: string) => Promise<void>;
   /** Text typed in the search bar and not sent, shown in place of the search's own words; null for those. */
   draft?: string | null;
   onDraft?: (text: string) => void;
@@ -89,11 +101,8 @@ export function HomeCards({
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
   const [shown, setShown] = useState(PAGE);
-  // Whether ChatGPT refused the search bar's last message; nothing resends it by itself.
-  const [searchFailed, setSearchFailed] = useState(false);
-  // One message at a time, so a double press never sends the search twice; a ref, since both presses can come before
-  // a render.
-  const sending = useRef(false);
+  // A double press never sends the search twice, and a refused one says so.
+  const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
   // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
   const gridRef = useRef<HTMLUListElement>(null);
@@ -270,17 +279,8 @@ export function HomeCards({
         onSubmit={(event) => {
           event.preventDefault();
           const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
-          if (!text || !onSearch || sending.current) return;
-          sending.current = true;
-          setSearchFailed(false);
-          onSearch(text)
-            .catch((error: unknown) => {
-              console.error("Sending the search bar's text to the chat failed:", error);
-              setSearchFailed(true);
-            })
-            .finally(() => {
-              sending.current = false;
-            });
+          if (!text || !onSendMessage) return;
+          sendOnce(() => onSendMessage(text));
         }}
       >
         <input
@@ -321,7 +321,7 @@ export function HomeCards({
       <p className="count">{countOf(result)}</p>
     </header>
   );
-  if (open && loadHome) {
+  if (open && loadHome && onSendMessage) {
     return (
       <ResultsPanel>
         {heading}
@@ -334,7 +334,7 @@ export function HomeCards({
           listings={listings}
           loadListing={loadListing}
           onOpenLink={onOpenLink}
-          {...(onSearch ? { onAsk: onSearch } : {})}
+          onAsk={onSendMessage}
         />
       </ResultsPanel>
     );
