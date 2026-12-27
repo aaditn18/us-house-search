@@ -45,7 +45,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
-import { resultsMaps } from "../maps/results-map.ts";
+import { type ResultsMap, resultsMaps } from "../maps/results-map.ts";
 import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
@@ -393,8 +393,15 @@ export async function createServer({
     { query, criteria, uncheckedRequests }: RefinedSearch & { query: string },
     chat: Chat | null,
     searched: Searched,
+    /** The search_homes answer the panel refined, by its time; null when this call is a search_homes one. */
+    refines: number | null = null,
   ) => {
     const reply = replyFor(entry, { query, uncheckedRequests }, searched);
+    const remember = (map: ResultsMap | null) =>
+      chat?.shows(refines ?? searched.searchedAt, {
+        map,
+        refinement: refines === null ? null : { criteria, uncheckedRequests },
+      });
     const { city } = criteria;
     const change = chat?.last ? changeBetween(chat.last, criteria) : null;
     chat?.accept(criteria);
@@ -402,6 +409,7 @@ export async function createServer({
     const found = await provider.snapshot(city, kindFor[criteria.status]);
     if (found.error) entry.errors = [found.error];
     if (!isSnapshot(found)) {
+      remember(null);
       const unavailable = found.missing === "unavailable";
       const summary = unavailable
         ? `${city} listings can't be loaded right now, so there are no homes to show.`
@@ -443,7 +451,7 @@ export async function createServer({
     const mapPages = resultsMaps(sent, (view) => maps?.pictureUrlFor(view) ?? null);
     // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike).
     if (maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
-    chat?.mapped(searched.searchedAt, mapPages[0] ?? null);
+    remember(mapPages[0] ?? null);
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };
     // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
@@ -670,7 +678,17 @@ export async function createServer({
         "Only for the US House Search widget: runs the Results Panel's edited Criteria as search_homes does.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["app"] } },
-      inputSchema: z.object({ criteria: criteriaInput, uncheckedRequests: uncheckedInput }),
+      inputSchema: z.object({
+        criteria: criteriaInput,
+        uncheckedRequests: uncheckedInput,
+        // Optional, since a widget from before the Results Map doesn't send it.
+        searchedAt: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("The searchedAt in the _meta of the search_homes answer being refined."),
+      }),
     },
     (args, ctx) => {
       // Not the chat's newest answer: the widget that holds the side panel renders it, and keeps the panel.
@@ -686,7 +704,7 @@ export async function createServer({
         const { uncheckedRequests } = args;
         // A panel edit has no typed words: the widget keeps the search's own in its search bar.
         const search = { query: "", criteria: toCriteria(city, args.criteria), uncheckedRequests };
-        return answer(entry, search, chat, searched);
+        return answer(entry, search, chat, searched, args.searchedAt ?? 0);
       });
     },
   );
@@ -698,7 +716,8 @@ export async function createServer({
     "is_newest_search",
     {
       title: "Is this the newest search",
-      description: "Only for the US House Search widget: whether its search_homes answer is its chat's newest.",
+      description:
+        "Only for the US House Search widgets: whether a search_homes answer is its chat's newest, and what the panel last showed of it.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       _meta: { ui: { visibility: ["app"] } },
       inputSchema: z.object({
@@ -712,7 +731,13 @@ export async function createServer({
       // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
       const newest =
         !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer.searchedAt;
-      return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify({ newest }) }],
+        // What the panel last showed, so a widget ChatGPT restarts with its original answer catches up.
+        structuredContent: newest
+          ? { newest, map: newestAnswer?.map ?? null, refinement: newestAnswer?.refinement ?? null }
+          : { newest },
+      };
     },
   );
 

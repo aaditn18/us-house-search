@@ -2709,7 +2709,11 @@ test("refine_search is listed for the widget only, takes no typed words, and che
   });
 
   expect((tool?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
-  expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual(["criteria", "uncheckedRequests"]);
+  expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+    "criteria",
+    "searchedAt",
+    "uncheckedRequests",
+  ]);
   expect(invalid.isError).toBe(true);
   expect(JSON.stringify(invalid.content)).toContain("criteria.beds.min must be at most criteria.beds.max");
 });
@@ -3493,4 +3497,80 @@ test("each map call logs how it ended, and never the search, its Homes or the ch
     { event: "show_results_map", outcome: "nothing", durationMs: expect.any(Number) },
     { event: "show_results_map", outcome: "map", durationMs: expect.any(Number) },
   ]);
+});
+
+// Refinements in the panel, and reloads (spec #89, FOLLOWUPS row 33): the memory ties both to the search they refined.
+const threeBeds = { ...austinWith({ status: "forSale" }), beds: { min: 3, max: 3, priority: "must" } };
+const searchedAtOf = (result: { _meta?: unknown }) => (result._meta as { searchedAt: number }).searchedAt;
+const idsIn = (homes: { id: string }[] | undefined) => homes?.map(({ id }) => id);
+const newestFor = async (client: Client, searchedAt: number) =>
+  (await client.callTool({ name: "is_newest_search", arguments: { searchedAt }, _meta: alexChat }))
+    .structuredContent as { newest: boolean; map?: ResultsMap | null; refinement?: Record<string, unknown> | null };
+
+test("a Refinement in the panel moves the chat's map to its Homes, and a reload gets the refined search back", async () => {
+  const client = await connect();
+  const searchedAt = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+  const original = await newestFor(client, searchedAt);
+
+  const refined = await refine(client, { criteria: threeBeds, uncheckedRequests: ["charming"], searchedAt }, alexChat);
+  const reloaded = await newestFor(client, searchedAt);
+
+  expect(original).toMatchObject({ newest: true, refinement: null, map: { total: 8 } });
+  const homes = idsIn((refined._meta as { homes: { id: string }[] }).homes.slice(0, 10));
+  expect(homes).not.toEqual(idsIn(original.map?.homes));
+  expect(idsIn(reloaded.map?.homes)).toEqual(homes);
+  expect(reloaded.refinement).toEqual({ criteria: threeBeds, uncheckedRequests: ["charming"] });
+  // ChatGPT may call the map tool only after the person refined.
+  expect(mapIn(await showMap(client))).toMatchObject({ searchedAt, map: reloaded.map });
+  // Running it again, as a restarted panel does, gives the same Homes.
+  const { criteria, uncheckedRequests } = reloaded.refinement as Record<string, unknown>;
+  const again = await refine(client, { criteria, uncheckedRequests, searchedAt }, alexChat);
+  expect(idsIn((again._meta as { homes: { id: string }[] }).homes.slice(0, 10))).toEqual(homes);
+});
+
+test("a Refinement that leaves no Homes leaves nothing to map, and a later one that finds some brings the map back", async () => {
+  const client = await connect();
+  const searchedAt = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+
+  await refine(client, { criteria: nowhere, searchedAt }, alexChat);
+  const none = await newestFor(client, searchedAt);
+  await refine(client, { criteria: threeBeds, searchedAt }, alexChat);
+  const some = await newestFor(client, searchedAt);
+
+  expect(none).toMatchObject({ newest: true, map: null });
+  expect(some.map?.homes.length).toBeGreaterThan(0);
+});
+
+test("a newer search replaces the last one's Refinement, and refining the older one no longer touches the map", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const client = await connect();
+    vi.setSystemTime(new Date("2026-12-27T22:16:05.000Z"));
+    const older = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+    await refine(client, { criteria: threeBeds, searchedAt: older }, alexChat);
+    vi.setSystemTime(new Date("2026-12-27T22:17:05.000Z"));
+    const newer = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+    const before = await newestFor(client, newer);
+
+    await refine(client, { criteria: nowhere, searchedAt: older }, alexChat);
+    // A widget from before this feature doesn't say which search it refines.
+    await refine(client, { criteria: nowhere }, alexChat);
+
+    expect(before.refinement).toBeNull();
+    expect(await newestFor(client, newer)).toEqual(before);
+    // An earlier search is told only that it isn't the newest, so it keeps its own Homes.
+    expect(await newestFor(client, older)).toEqual({ newest: false });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("after a server restart no Refinement is remembered, so the panel and the map both fall back to the original", async () => {
+  const before = await connect();
+  const searchedAt = searchedAtOf(await before.callTool({ ...austin, _meta: alexChat }));
+  await refine(before, { criteria: threeBeds, searchedAt }, alexChat);
+
+  const after = await connect();
+
+  expect(await newestFor(after, searchedAt)).toEqual({ newest: false });
 });

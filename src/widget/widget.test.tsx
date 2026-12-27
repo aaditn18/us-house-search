@@ -326,7 +326,7 @@ test("pressing a chip's × runs refine_search without it and shows its answer in
   expect(screen.getByRole("status").textContent).toBe("Updating…");
   await act(async () => answer(editableResult(manyHomes(30, "New St"), withoutBeds)));
 
-  expect(refines).toEqual([{ criteria: withoutBeds, uncheckedRequests: [] }]);
+  expect(refines).toMatchObject([{ criteria: withoutBeds, uncheckedRequests: [] }]);
   expect(cardsShown()).toBe(10);
   expect(screen.getByText("1 New St")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove 3+ bd" })).toBeNull();
@@ -557,7 +557,7 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
 
-  expect(refines).toEqual([{ criteria: cheaper, uncheckedRequests: [] }]);
+  expect(refines).toMatchObject([{ criteria: cheaper, uncheckedRequests: [] }]);
   expect(screen.getByText("9 New St")).toBeTruthy();
   expect(contexts[0]).toContain(
     "The person changed the search in the panel: Under $600k → Under $540k; 3+ bd → Preferred: 3+ bd; added 2+ ba.",
@@ -1289,6 +1289,6 @@ test("the editor shows the address the server matched, and the model hears the C
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Apply" })));
 
   const edited = { criteria: { ...withoutBeds, commutes: [{ ...office, maxMinutes: 35 }] }, uncheckedRequests: [] };
-  expect(refines).toEqual([edited]);
+  expect(refines).toMatchObject([edited]);
   expect(contexts[0]).toContain(JSON.stringify(edited.criteria.commutes));
 });

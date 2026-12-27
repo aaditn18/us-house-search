@@ -2,7 +2,9 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { fakeChannel, fakeHost, home, mapResult, searchResult } from "../../tests/fake-host.ts";
+import { type Criteria, chipsFor } from "../homes/criteria.ts";
 import type { Dollars, Home } from "../homes/home.ts";
+import { type ResultsMap, resultsMaps } from "../maps/results-map.ts";
 import { MapWidget } from "./map-widget.tsx";
 import { Widget } from "./widget.tsx";
 
@@ -19,8 +21,8 @@ const spread = (n: number, from = 1): Home[] =>
   }));
 
 /** The map widget alone, holding show_results_map's result for these Homes. */
-async function shownMap(homes: Home[], channel = fakeChannel()) {
-  const fake = fakeHost();
+async function shownMap(homes: Home[], channel = fakeChannel(), options: Parameters<typeof fakeHost>[0] = {}) {
+  const fake = fakeHost(options);
   const view = render(<MapWidget host={fake.host} channel={channel.join()} />);
   await fake.deliver(mapResult(homes, SEARCHED));
   return { ...fake, channel, map: within(view.container), container: view.container };
@@ -223,4 +225,131 @@ test("new pins from the panel close an open group's list", async () => {
   await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
 
   expect(map.queryByRole("list", { name: /^\d homes$/ })).toBeNull();
+});
+
+const criteria: Criteria = { city: "Austin, TX", status: "forSale", beds: { min: 3, priority: "must" } };
+const anyBeds: Criteria = { city: "Austin, TX", status: "forSale" };
+
+/** A search or Refinement answer with Chips the panel can remove. */
+function editable(homes: Home[], of: Criteria, searchedAt = SEARCHED) {
+  const { structuredContent, _meta } = searchResult(homes, undefined, searchedAt);
+  const parts = { criteria: of, uncheckedRequests: [], chips: chipsFor(of, []) };
+  return { structuredContent: { ...(structuredContent as object), ...parts }, _meta };
+}
+
+test("a Refinement in the panel moves the map to its Homes; with none it says so, and the map returns with the next", async () => {
+  const answers = [spread(4, 40), [], spread(12, 60)];
+  const channel = fakeChannel();
+  // As the server does, each answer carries a time of its own.
+  const refined = async () => editable(answers.shift() ?? [], criteria, SEARCHED + 90_000);
+  const panelHost = fakeHost({ refined });
+  const panel = within(render(<Widget host={panelHost.host} channel={channel.join()} />).container);
+  await panelHost.deliver(editable(spread(23), criteria));
+  const { map, container } = await shownMap(spread(23), channel);
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: "Show more" })));
+  const removeBeds = () => act(async () => fireEvent.click(panel.getByRole("button", { name: "Remove 3+ bd" })));
+
+  await removeBeds();
+  expect(map.getByText("Homes 1–4 of 4")).toBeTruthy();
+  expect(prices(container)).toEqual(["$140K", "$141K", "$142K", "$143K"]);
+
+  await removeBeds();
+  expect(container.textContent).toBe("No homes to map for the search in the panel.");
+
+  await removeBeds();
+  expect(map.getByText("Homes 1–10 of 12")).toBeTruthy();
+  // The server ties each Refinement to the search it refined.
+  expect(panelHost.refines.map(({ searchedAt }) => searchedAt)).toEqual([SEARCHED, SEARCHED, SEARCHED]);
+});
+
+test("after a reload, the panel opens on the refined search at its first 10 Homes, and the map matches it", async () => {
+  const refinement = { criteria: anyBeds, uncheckedRequests: [] };
+  const refinedHomes = spread(14, 60);
+  const remembered = { refinement, map: (mapResult(refinedHomes)._meta as { map: ResultsMap }).map };
+  const channel = fakeChannel();
+  const { host, refines, contexts, messages, deliver } = fakeHost({
+    remembered,
+    refined: async () => editable(refinedHomes, anyBeds, SEARCHED + 90_000),
+  });
+  const panel = within(render(<Widget host={host} channel={channel.join()} />).container);
+
+  // ChatGPT hands both restarted widgets their original answers.
+  const { map } = await shownMap(spread(23), channel, { remembered });
+  expect(map.getByText("Homes 1–10 of 14")).toBeTruthy();
+  await deliver(editable(spread(23), criteria));
+
+  expect(refines).toEqual([{ ...refinement, searchedAt: SEARCHED }]);
+  expect(within(panel.getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(10);
+  expect(panel.getAllByText(/^60 Copy St/).length).toBeGreaterThan(0);
+  expect(panel.queryByRole("button", { name: "Remove 3+ bd" })).toBeNull();
+  expect(map.getByText("Homes 1–10 of 14")).toBeTruthy();
+  // ChatGPT heard of the Refinement when it was made.
+  expect([contexts, messages]).toEqual([[], []]);
+});
+
+test("a reloaded panel never flashes the search from before its Refinement", async () => {
+  let answer = (_: ReturnType<typeof editable>) => {};
+  const { host, deliver, setMode } = fakeHost({
+    remembered: { refinement: { criteria: anyBeds, uncheckedRequests: [] } },
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  const { container } = render(<Widget host={host} />);
+  // ChatGPT may restart the widget right in the side panel.
+  await setMode("fullscreen");
+
+  await deliver(editable(spread(3), criteria));
+  expect(container.textContent).toBe("Opening results…");
+
+  await act(async () => answer(editable(spread(2, 60), anyBeds)));
+  expect(within(container).getAllByText(/^60 Copy St/).length).toBeGreaterThan(0);
+});
+
+test("when a reloaded panel can't get its Refinement back, it shows the original search and the map follows it", async () => {
+  const refinement = { criteria: anyBeds, uncheckedRequests: [] };
+  const remembered = { refinement, map: (mapResult(spread(14, 60))._meta as { map: ResultsMap }).map };
+  const channel = fakeChannel();
+  const { host, deliver } = fakeHost({ remembered, refined: async () => ({ isError: true }) });
+  const panel = within(render(<Widget host={host} channel={channel.join()} />).container);
+  const { map } = await shownMap(spread(23), channel, { remembered });
+
+  await deliver(editable(spread(23), criteria));
+
+  expect(panel.getByRole("button", { name: "Remove 3+ bd" })).toBeTruthy();
+  expect(map.getByText("Homes 1–10 of 23")).toBeTruthy();
+});
+
+test("after a reload, an earlier search's map keeps its own Homes", async () => {
+  const { map } = await shownMap(spread(5), fakeChannel(), { newest: false });
+
+  expect(map.getByText("Homes 1–5 of 5")).toBeTruthy();
+});
+
+test("what the panel says wins over a slower answer from the server", async () => {
+  const channel = fakeChannel();
+  const remembered = { map: (mapResult(spread(23))._meta as { map: ResultsMap }).map };
+  const { map, answerNewest } = await shownMap(spread(23), channel, { remembered, holdNewest: true });
+  const secondPage = resultsMaps(spread(23), () => null)[1] as ResultsMap;
+  await act(async () => channel.post({ kind: "show", searchedAt: SEARCHED, map: secondPage }));
+
+  await answerNewest();
+
+  expect(map.getByText("Homes 11–20 of 23")).toBeTruthy();
+});
+
+test("after a reload, opening a Home still tells ChatGPT about the Refinement in the panel", async () => {
+  const { host, contexts, deliver } = fakeHost({
+    remembered: { refinement: { criteria: anyBeds, uncheckedRequests: [] } },
+    refined: async () => editable(spread(2, 60), anyBeds),
+  });
+  const panel = within(render(<Widget host={host} />).container);
+  await deliver(editable(spread(3), criteria));
+
+  await act(async () => fireEvent.click(panel.getByRole("button", { name: /^Open 60 Copy St/ })));
+
+  expect(contexts).toHaveLength(1);
+  expect(contexts[0]).toContain(JSON.stringify({ criteria: anyBeds, uncheckedRequests: [] }));
+  expect(contexts[0]).toContain("The person opened Home 1 of 2");
 });

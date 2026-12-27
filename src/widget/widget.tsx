@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { changeParts, uncheckedLabel } from "../homes/criteria.ts";
+import { changeParts, type RefinedSearch, uncheckedLabel } from "../homes/criteria.ts";
 import { handoffUrl } from "../homes/handoff.ts";
 import type { Home, OpenHome, Searched, SearchResult, WidgetHomes, ZillowListing } from "../homes/home.ts";
 import { fullAddress } from "./card-parts.tsx";
@@ -21,15 +21,34 @@ const OPENING_MS = 5_000;
 
 /**
  * Whether this answer is its chat's newest, by our server, which remembers each chat's newest answer; null when the
- * server can't say, so the caller falls back to the answer's age.
+ * server can't say, so the caller falls back to the answer's age. With it comes the panel's latest Refinement of the
+ * newest answer, if any, which a restarted widget's own answer is older than.
  */
-async function isNewest(host: Host, searchedAt: number): Promise<boolean | null> {
+async function askNewest(
+  host: Host,
+  searchedAt: number,
+): Promise<{ newest: boolean | null; refinement: RefinedSearch | null }> {
   try {
     const { isError, structuredContent } = await host.callServerTool("is_newest_search", { searchedAt });
-    const newest = (structuredContent as { newest?: unknown } | undefined)?.newest;
-    return !isError && typeof newest === "boolean" ? newest : null;
+    const { newest, refinement } = (structuredContent ?? {}) as { newest?: unknown; refinement?: RefinedSearch | null };
+    if (!isError && typeof newest === "boolean") return { newest, refinement: refinement ?? null };
   } catch (error) {
     console.error("Asking the server for the newest search failed:", error);
+  }
+  return { newest: null, refinement: null };
+}
+
+/** Runs a Refinement of the search answered at this time, or null when it fails, which nothing retries by itself. */
+async function runRefinement(
+  host: Host,
+  { criteria, uncheckedRequests }: RefinedSearch,
+  searchedAt: number | null,
+): Promise<Answer | null> {
+  try {
+    const args = { criteria, uncheckedRequests, ...(searchedAt === null ? {} : { searchedAt }) };
+    return answerOf(await host.callServerTool("refine_search", args));
+  } catch (error) {
+    console.error("The panel refinement failed:", error);
     return null;
   }
 }
@@ -68,18 +87,18 @@ function answerOf({ isError, structuredContent, _meta }: ToolResult): Answer | n
 // A Home saved in a chat before #70, which ChatGPT still serves to the newest widget, has no detailsUrl.
 type Older = Omit<Home, "detailsUrl"> & Partial<Pick<Home, "detailsUrl">>;
 
-// What the model is told after a Refinement in the panel, for its next turn: its Change, and the search the panel now
-// shows, since the model never sees refine_search's answer (spec #49). ChatGPT keeps only a widget's last update, so it
+// What the model is told after a Refinement in the panel, for its next turn: its Change, unknown after a reload, and the
+// search the panel now shows, since the model never sees refine_search's answer (spec #49). ChatGPT keeps only a widget's last update, so it
 // says it holds until a later search_homes call replaces it, never as a standing instruction.
 function refinementContext(
-  { criteria, uncheckedRequests, change }: PanelRefinement,
+  { criteria, uncheckedRequests, change }: RefinedSearch & Partial<Pick<PanelRefinement, "change">>,
   { summary, cheaperMax, chips }: SearchResult,
 ) {
   // Beside the Unchecked Requests, "Can't check" chips are Criteria this search left out, such as a gym still loading.
   const requested = uncheckedRequests.map(uncheckedLabel);
   const leftOut = chips.filter(({ label, priority }) => priority === "unchecked" && !requested.includes(label));
   return [
-    `The person changed the search in the panel: ${changeParts(change).join("; ")}.`,
+    `The person changed the search in the panel${change ? `: ${changeParts(change).join("; ")}` : ""}.`,
     `Until a later search_homes call replaces it, refine from this search: ${JSON.stringify({ criteria, uncheckedRequests })}.`,
     // The owner's decision in #54: what the person set by hand survives the next turn's Query Check.
     "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
@@ -152,6 +171,9 @@ export function Widget({
   // Whether this widget may still take the side panel: until then the chat shows one line, not the carousel, which
   // would flash in the chat before the panel opens (ticket #65).
   const [opening, setOpening] = useState(false);
+  // Whether the server may still say the person refined this search, as after a reload: until then even the panel shows
+  // one line, so it never flashes the search from before the Refinement.
+  const [checking, setChecking] = useState(false);
   // The latest logger, read by the effect's listeners, so a new one never resubscribes them.
   const log = useRef(logTiming);
   log.current = logTiming;
@@ -180,6 +202,19 @@ export function Widget({
     const started = performance.now();
     const mark = (step: TimingMark["step"], detail: Omit<TimingMark, "step" | "ms" | "at"> = {}) =>
       log.current({ step, ms: Math.round(performance.now() - started), at: Date.now(), ...detail });
+    // Brings back the Refinement this search had before a reload. The model heard of it when it was made, so it isn't told
+    // again, but an opened Home's update repeats it. A failure leaves the original search, which the map then follows.
+    const restore = async (refinement: RefinedSearch, searchedAt: number) => {
+      const answer = await runRefinement(host, refinement, searchedAt);
+      if (!answer) return;
+      refinementNote.current ??= refinementContext(refinement, answer.result);
+      setView((last) =>
+        // The person may have refined or searched again while a slow answer was on its way.
+        last.kind === "results" && last.searchedAt === searchedAt && !last.refined
+          ? { ...last, ...answer, result: { ...answer.result, query: last.result.query }, arrival: last.arrival + 1 }
+          : last,
+      );
+    };
     // performance.now() counts from the iframe's own start.
     mark("started", { sinceLoad: Math.round(started) });
     const unsubscribe = [
@@ -213,10 +248,17 @@ export function Widget({
         // granted, so the widget stays the carousel there.
         if (typeof searchedAt === "number" && host.displayMode().offered.includes("fullscreen")) {
           setOpening(true);
-          const giveUp = setTimeout(() => setOpening(false), OPENING_MS);
-          isNewest(host, searchedAt)
-            .then(async (newest) => {
+          setChecking(true);
+          const settle = () => {
+            setOpening(false);
+            setChecking(false);
+          };
+          const giveUp = setTimeout(settle, OPENING_MS);
+          askNewest(host, searchedAt)
+            .then(async ({ newest, refinement }) => {
               mark("newest", { newest });
+              if (refinement) await restore(refinement, searchedAt);
+              setChecking(false);
               if (!(newest ?? Date.now() - searchedAt < FRESH_MS)) return;
               mark("panelAsked");
               await host.requestFullscreen();
@@ -226,7 +268,7 @@ export function Widget({
             // Granted, refused or not asked, the widget now shows what its mode says.
             .finally(() => {
               clearTimeout(giveUp);
-              setOpening(false);
+              settle();
             });
         }
       }),
@@ -261,14 +303,7 @@ export function Widget({
   // A panel refinement runs refine_search, whose answer comes back only to this call, never as a tool result (spec #49).
   const refine = async (refinement: PanelRefinement) => {
     setRefining("updating");
-    const { criteria, uncheckedRequests } = refinement;
-    const answer = await host
-      .callServerTool("refine_search", { criteria, uncheckedRequests })
-      .then(answerOf)
-      .catch((error: unknown) => {
-        console.error("The panel refinement failed:", error);
-        return null;
-      });
+    const answer = await runRefinement(host, refinement, view.kind === "results" ? view.searchedAt : null);
     // Nothing retries by itself: the previous search stays until the person refines again.
     if (!answer) return setRefining("failed");
     setRefining(null);
@@ -333,6 +368,13 @@ export function Widget({
 
   const layout = mode === "fullscreen" ? "panel" : "carousel";
   if (opening && layout === "carousel") return <p className="opening">Opening results…</p>;
+  if (checking) {
+    return (
+      <ResultsPanel>
+        <p className="opening">Opening results…</p>
+      </ResultsPanel>
+    );
+  }
   if (view.kind === "results") {
     return (
       <HomeCards

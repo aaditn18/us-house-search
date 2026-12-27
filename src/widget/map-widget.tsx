@@ -16,19 +16,39 @@ export function MapWidget({ host, channel }: { host: Host; channel: MapChannel }
 
   useEffect(() => {
     let searchedAt: number | undefined;
+    // Whether the panel has spoken: what it shows, "Show more" included, is newer than anything the server remembers.
+    let panelSpoke = false;
+    // The same map again changes nothing, so it never closes a list the person has open.
+    const show = (map: ResultsMap | null) =>
+      setView((last) =>
+        last.kind === "shown" && JSON.stringify(last.map) === JSON.stringify(map) ? last : { kind: "shown", map },
+      );
     const unsubscribe = [
       channel.listen((received) => {
         const message = messageIn(received);
-        if (message?.kind === "show" && message.searchedAt === searchedAt) setView({ kind: "shown", map: message.map });
+        if (message?.kind !== "show" || message.searchedAt !== searchedAt) return;
+        panelSpoke = true;
+        show(message.map);
       }),
       host.onToolResult(({ isError, _meta }) => {
         // Our own server built it from parsed values, so it needs no second parse here.
         const answer = _meta as WidgetMap | undefined;
         if (isError || !answer) return setView({ kind: "failed" });
         searchedAt = answer.searchedAt;
-        setView({ kind: "shown", map: answer.map });
+        show(answer.map);
+        // Without a search there is no panel to follow.
+        if (searchedAt === undefined) return;
         // The panel may have moved on while ChatGPT was calling the tool.
-        if (searchedAt !== undefined) channel.send({ kind: "ask", searchedAt });
+        channel.send({ kind: "ask", searchedAt });
+        // After a reload ChatGPT hands over the original answer, so the server says what the panel last showed. For an
+        // earlier search it says nothing, and the map keeps its own Homes.
+        host
+          .callServerTool("is_newest_search", { searchedAt })
+          .then(({ isError, structuredContent }) => {
+            const { map } = (structuredContent ?? {}) as Partial<WidgetMap>;
+            if (!isError && map !== undefined && !panelSpoke) show(map);
+          })
+          .catch((error: unknown) => console.error("Asking the server for the panel's Homes failed:", error));
       }),
       host.onToolCancelled(() => setView({ kind: "failed" })),
     ];

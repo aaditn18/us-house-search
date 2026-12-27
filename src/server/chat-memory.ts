@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Criteria } from "../homes/criteria.ts";
+import type { Criteria, RefinedSearch } from "../homes/criteria.ts";
 import type { ResultsMap } from "../maps/results-map.ts";
 
 /** How long a chat's memory lasts after its last search. */
@@ -25,12 +25,18 @@ export type Chat = {
   accept: (criteria: Criteria) => void;
   /** Remembers that search_homes answered at this time, so an older answer is no longer the newest (ADR 0004). */
   answered: (searchedAt: number) => void;
-  /** Remembers the Results Map of the search answered at this time, unless a newer answer has replaced it. */
-  mapped: (searchedAt: number, map: ResultsMap | null) => void;
+  /**
+   * Remembers what the panel now shows of the search answered at this time: its Results Map, and the Refinement that led
+   * there, if any. Does nothing once a newer answer has replaced that search.
+   */
+  shows: (searchedAt: number, shown: Omit<NewestAnswer, "searchedAt">) => void;
 };
 
-/** A chat's newest search_homes answer: when it was made, in milliseconds since the epoch, and its map, if any. */
-export type NewestAnswer = { searchedAt: number; map: ResultsMap | null };
+/**
+ * A chat's newest search_homes answer: when it was made, in milliseconds since the epoch, its Results Map, if it has
+ * Homes, and the panel's latest Refinement of it, if any.
+ */
+export type NewestAnswer = { searchedAt: number; map: ResultsMap | null; refinement: RefinedSearch | null };
 
 export type ChatMemory = {
   /**
@@ -82,10 +88,11 @@ export function createChatMemory(now: () => number = Date.now): ChatMemory {
           stored.last = criteria;
         },
         answered: (searchedAt) => {
-          if (searchedAt >= (stored.newestAnswer?.searchedAt ?? 0)) stored.newestAnswer = { searchedAt, map: null };
+          if (searchedAt >= (stored.newestAnswer?.searchedAt ?? 0))
+            stored.newestAnswer = { searchedAt, map: null, refinement: null };
         },
-        mapped: (searchedAt, map) => {
-          if (stored.newestAnswer?.searchedAt === searchedAt) stored.newestAnswer.map = map;
+        shows: (searchedAt, shown) => {
+          if (stored.newestAnswer?.searchedAt === searchedAt) stored.newestAnswer = { searchedAt, ...shown };
         },
       };
     },

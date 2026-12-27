@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
+import type { RefinedSearch } from "../src/homes/criteria.ts";
 import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../src/homes/home.ts";
-import { type MapView, resultsMaps } from "../src/maps/results-map.ts";
+import { type MapView, type ResultsMap, resultsMaps } from "../src/maps/results-map.ts";
 import type { DisplayMode, Host, ToolResult } from "../src/widget/host.ts";
 import type { MapChannel } from "../src/widget/map-channel.ts";
 
@@ -9,7 +10,7 @@ import type { MapChannel } from "../src/widget/map-channel.ts";
  * latest result or cancel. Like ChatGPT, it starts every widget inline, offers inline and fullscreen (the spike's
  * finding), grants fullscreen when asked, and keeps nothing for a widget it restarts (the #50 hand check). Our
  * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
- * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
+ * earlier one, null for a chat it can't name, with what the chat's memory holds of that search in `remembered`; `serverDown` is a call that fails. refine_search answers with `refined`,
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
  * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
@@ -21,6 +22,7 @@ import type { MapChannel } from "../src/widget/map-channel.ts";
 export function fakeHost({
   offered = ["inline", "fullscreen"],
   newest = true,
+  remembered = {},
   serverDown = false,
   refined = async () => ({ isError: true }),
   contextFails = false,
@@ -34,6 +36,7 @@ export function fakeHost({
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
+  remembered?: { map?: ResultsMap | null; refinement?: RefinedSearch | null };
   serverDown?: boolean;
   refined?: (args: Record<string, unknown>) => Promise<ToolResult>;
   contextFails?: boolean;
@@ -106,7 +109,7 @@ export function fakeHost({
       }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       await newestHeld;
-      return { structuredContent: { newest } };
+      return { structuredContent: { newest, ...remembered } };
     },
     updateModelContext: async (text) => {
       if (contextFails) throw new Error("The host refused the context update.");
