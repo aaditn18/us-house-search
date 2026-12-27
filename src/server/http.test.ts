@@ -6,7 +6,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, expect, test } from "vitest";
 import { fakeGeoapify, mapImage } from "../../tests/geoapify-fixtures.ts";
 import { emptyCacheDir, fakeRentCast, listings, liveProvider } from "../../tests/rentcast-fixtures.ts";
-import { cachedHomes } from "../homes/cached-homes.ts";
+import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createChatMemory } from "./chat-memory.ts";
@@ -33,6 +33,7 @@ async function start() {
       log: () => {},
       maps: null,
       memory: createChatMemory(),
+      cached: async () => new Map(),
     }),
   );
 }
@@ -87,6 +88,7 @@ async function startWithMaps(
       log: (entry) => logged.push(entry),
       maps,
       memory: createChatMemory(),
+      cached: cachedListings({ cacheDir, now }),
     }),
   );
   return { base, cacheDir, geoapify, logged };
@@ -363,4 +365,29 @@ test("a damaged saved map is fetched again and replaced", async () => {
   expect(response.status).toBe(200);
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
   expect(geoapify.requests).toHaveLength(2);
+});
+
+test("the Quick Look's map URL from open_home serves a map drawn at its own size, which the browser keeps", async () => {
+  const { base, geoapify, cacheDir } = await startWithMaps();
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  const opened = await client.callTool({ name: "open_home", arguments: { id: berkman?.id } });
+  await client.close();
+  const url = new URL((opened.structuredContent as { mapUrl: string }).mapUrl);
+
+  const response = await fetch(`${base}${url.pathname}${url.search}`);
+  await fetch(`${base}${berkmanMap}`);
+
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(mapImage);
+  expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+  const [quickLook, card] = geoapify.requests;
+  // Twice the Quick Look's widest single-column picture, for sharp screens (spike #69).
+  expect([quickLook?.searchParams.get("width"), quickLook?.searchParams.get("height")]).toEqual(["720", "400"]);
+  expect([card?.searchParams.get("width"), card?.searchParams.get("height")]).toEqual(["300", "220"]);
+  // Any other size asks for no more than a card's map, so an odd URL can't spend the map quota on a bigger one.
+  await fetch(`${base}${berkmanMap}?size=huge`);
+  expect(geoapify.requests).toHaveLength(2);
+  // Both sizes are saved, and both kept while their Home is cached.
+  await searchAustin(base);
+  expect(await readdir(join(cacheDir, "geoapify"))).toHaveLength(2);
 });

@@ -1,7 +1,7 @@
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type Host, hostFrom } from "./host.ts";
+import { followSafeArea, type Host, hostFrom } from "./host.ts";
 import { css } from "./styles.ts";
 import { type TimingMark, Widget } from "./widget.tsx";
 
@@ -20,6 +20,10 @@ function Main() {
 
   // Host theme (light or dark), fonts and colour variables, so the cards look native in ChatGPT.
   useHostStyles(app, app?.getHostContext());
+  // The room ChatGPT's own controls take at the widget's foot, which the Quick Look leaves clear.
+  useEffect(() => {
+    if (app) followSafeArea(app, document.documentElement);
+  }, [app]);
 
   return (
     <>

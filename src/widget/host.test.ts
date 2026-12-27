@@ -1,6 +1,6 @@
 import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { expect, test } from "vitest";
-import { hostFrom } from "./host.ts";
+import { followSafeArea, hostFrom } from "./host.ts";
 
 type Handler = (params: Record<string, unknown>) => void;
 
@@ -77,4 +77,32 @@ test("a chat message ChatGPT rejects fails, so the widget never takes it as sent
   await expect(host.sendMessage("I changed the search in the panel: removed 3+ bd.")).rejects.toThrow(
     "ChatGPT refused the chat message.",
   );
+});
+
+// The document root's style, as followSafeArea writes it.
+function fakeRoot() {
+  const set = new Map<string, string>();
+  return { root: { style: { setProperty: (name: string, value: string) => set.set(name, value) } }, set };
+}
+
+test("the widget follows the bottom safe area ChatGPT reports, so the Quick Look's foot clears its controls", () => {
+  const { app, emit } = fakeBridge({ safeAreaInsets: { top: 0, right: 0, bottom: 96, left: 0 } });
+  const { root, set } = fakeRoot();
+
+  followSafeArea(app, root);
+  expect(set.get("--safe-area-bottom")).toBe("96px");
+  emit("hostcontextchanged", { safeAreaInsets: { top: 0, right: 0, bottom: 40, left: 0 } });
+  expect(set.get("--safe-area-bottom")).toBe("40px");
+  // A change that leaves the insets out keeps the last ones, since ChatGPT sends only what changed.
+  emit("hostcontextchanged", { displayMode: "fullscreen" });
+  expect(set.get("--safe-area-bottom")).toBe("40px");
+});
+
+test("with no safe area from ChatGPT, the widget adds nothing to the Quick Look's foot", () => {
+  const { app } = fakeBridge();
+  const { root, set } = fakeRoot();
+
+  followSafeArea(app, root);
+
+  expect(set.get("--safe-area-bottom")).toBe("0px");
 });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { CachedListings } from "../homes/cached-homes.ts";
 import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
@@ -16,7 +17,7 @@ import {
 import { criteriaInput, statusOrder, toCriteria, uncheckedInput } from "../homes/criteria-input.ts";
 import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
-import type { Home, HomeRef, Searched, SearchResult, Status, WidgetHomes } from "../homes/home.ts";
+import type { Home, HomeRef, OpenHome, Searched, SearchResult, Status, WidgetHomes } from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
 import {
   checkQuery,
@@ -129,13 +130,21 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes or refine_search call. */
-  log: (entry: SearchLog) => void;
+  /** Receives one entry per search_homes, refine_search or open_home call. */
+  log: (entry: SearchLog | OpenHomeLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
   /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
   memory: ChatMemory;
+  /** Every cached Home and its facts, read with live fetching off, which open_home looks a Home up in. */
+  cached: () => Promise<CachedListings>;
 };
+
+/**
+ * What each open_home call logs: how it ended and how long it took. Never the Home's id or address, the chat's ids or
+ * the search, so no Home is ever tied to a person.
+ */
+export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHome" | "failed"; durationMs: number };
 
 /** How a search_homes call ended. */
 export type Outcome =
@@ -222,7 +231,14 @@ function replyFor(
 }
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
+export async function createServer({
+  provider,
+  readWidgetHtml,
+  log,
+  maps,
+  memory,
+  cached,
+}: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
   // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
@@ -538,6 +554,39 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
       // before a restart or 24 hours ago, since every answer is remembered before it is sent: so not the newest.
       const newest = !ids.user || !ids.conversation ? null : newestAnswer !== null && searchedAt >= newestAnswer;
       return { content: [{ type: "text" as const, text: JSON.stringify({ newest }) }], structuredContent: { newest } };
+    },
+  );
+
+  // The Quick Look's facts and map for one Home (spec #68): from the cached Snapshots only, so it never sends a RentCast
+  // request, and only for a cached Home, so nobody can look up other addresses through it.
+  registerAppTool(
+    server,
+    "open_home",
+    {
+      title: "Open one home",
+      description: "Only for the US House Search widget: one cached Home's facts and map for the Quick Look.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: z.object({
+        id: z.string().min(1).max(300).describe("The id of a Home in a search_homes answer's _meta.homes."),
+      }),
+    },
+    async ({ id }) => {
+      const started = performance.now();
+      let outcome: OpenHomeLog["outcome"] = "failed";
+      try {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
+          outcome = "unknownHome";
+          const text = "No cached Home has this id: open only a Home from a search result.";
+          return { content: [{ type: "text" as const, text }], isError: true };
+        }
+        outcome = "details";
+        const answer: OpenHome = { facts: found.facts, mapUrl: maps?.urlFor(found.home, "quickLook") ?? null };
+        return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
+      } finally {
+        log({ event: "open_home", outcome, durationMs: Math.round(performance.now() - started) });
+      }
     },
   );
 

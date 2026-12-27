@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { cachedHomes } from "../homes/cached-homes.ts";
+import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { createRentCastProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
 import { createChatMemory } from "./chat-memory.ts";
@@ -38,6 +38,7 @@ createHttpServer({
   provider: createRentCastProvider(rentCast),
   maps: mapImages,
   memory: createChatMemory(),
+  cached: cachedListings(rentCast),
   readWidgetHtml,
   log,
 }).listen(port, () => {
