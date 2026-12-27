@@ -17,12 +17,13 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
 .title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
 .count { margin: 0; flex: none; font-size: 14px; color: var(--muted); }
-/* Two columns of wide cards at the panel's width (832px in the spike), one column below about 700px. */
+/* As HiringCafe's grid: as many columns as fit cards at least 340px wide, each stretched to fill its row, at most three
+   (#49's Plan Changes). It follows the grid's own width, so one, two or three columns as the side panel is resized:
+   two from a 696px grid, three from 1052px. */
 .grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
-  margin: 0; padding: 0; list-style: none;
+  display: grid; gap: 16px; margin: 0; padding: 0; list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 340px), calc((100% - 2 * 16px) / 3)), 1fr));
 }
-@media (max-width: 699px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 /* "Show more" sits centered under the grid, in the accent's outline; the end message takes its place past the last. */
 .more {
   display: block; margin: 16px auto 0; padding: 8px 20px; border-radius: 999px; cursor: pointer;
