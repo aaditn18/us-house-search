@@ -1,0 +1,552 @@
+{
+  "search_parameters": {
+    "engine": "zillow_property",
+    "address": "3000 Duval St, Apt 303, Austin, TX 78705"
+  },
+  "property_results": {
+    "zpid": "439765119",
+    "title": "3000 Duval St #303, Austin, TX 78705",
+    "link": "https://www.zillow.com/homedetails/3000-Duval-St-303-Austin-TX-78705/439765119_zpid/",
+    "status": "FOR_RENT",
+    "description": "4 bed / 4 bath 1,360 sq ft $5,000/mo Available Aug 5, 2027 North Campus, 0.5 mi to UT\n\nAvailable for pre-lease Aug '27! Modern and elegant new construction boutique apartment complex walking distance to UT campus. Only 20 unfurnished units, utilities are not included (water is $40 per person per month and electric is paid separately to City of Austin.) This is a 4X4 unit, we also have 2X2, 3X2, and 3X3 units available. Units feature high-end finishes such as quartz countertops, stainless appliances, wood floors and include a full sized washer & dryer in unit. Each unit is flooded with natural light and comes with optional 2 parking spaces in tandem (one behind the other) at $150/month. Email for more info!",
+    "highlights": [
+      "Wood floors",
+      "High-end finishes",
+      "Flooded with natural light",
+      "Stainless appliances",
+      "Quartz countertops"
+    ],
+    "price": "$5,000/mo",
+    "extracted_price": 5000,
+    "currency": "USD",
+    "property_tax_rate": 1.46,
+    "price_per_square_foot": 4,
+    "address": {
+      "street": "3000 Duval St #303",
+      "city": "Austin",
+      "state": "TX",
+      "zipcode": "78705",
+      "neighborhood": "North University",
+      "county": "Travis County",
+      "country": "USA"
+    },
+    "time_zone": "America/Chicago",
+    "gps_coordinates": {
+      "latitude": 30.29215,
+      "longitude": -97.73427
+    },
+    "beds": 4,
+    "baths": 4,
+    "square_feet": 1360,
+    "home_type": "APARTMENT",
+    "building_name": "The Outlaw - UT Campus Housing",
+    "building_link": "https://www.zillow.com/apartments/austin-tx/the-outlaw-ut-campus-housing/CmF2kv/",
+    "building_lot_id": 2756870825,
+    "serpapi_building_link": "https://serpapi.com/search.json?engine=zillow_property&lot_id=2756870825",
+    "days_on_zillow": 43,
+    "time_on_zillow": "43 days",
+    "page_views": 4,
+    "saves": 0,
+    "broker": {
+      "name": "Respace LLC"
+    },
+    "mls_name": "Zillow Rentals",
+    "last_updated": "2026-12-25 07:28:42",
+    "thumbnail": "https://photos.zillowstatic.com/fp/6850e52b1a8c5e695ca91bd39a3fb270-p_f.jpg",
+    "images": [
+      "https://photos.zillowstatic.com/fp/6850e52b1a8c5e695ca91bd39a3fb270-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/b1425db81347d39975eae46e6bfa0254-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/2f6eaa02bf1d290b1d429b220301e623-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/688dbe0634e72e37539de82f9e5b3e1b-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/ecefdd6505140ea559be1902262e5253-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/750216cefd8e2f8eed4891d18db11683-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/3ed352838b79e52c176c0261d5f266fd-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/65ec813e73655be284d1c17ee57dcdf2-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/49ab8099b5d008bc6578b66e902416d2-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/f711e40a5ebe1e8d9e177790ab878abd-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/349464a2e2dd7e24a0770a49580ee6d6-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/9b02795c5357aca5f6ceeef6bec7bfc4-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/9b642feeb13d2d362806a181531737cd-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/45d363d06a161cfb8d69ce6092d9e8cf-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/f8d6e3d4814f2c7bb8a6b2bd538497f3-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/539e74cfeab2473a4ca96333a77f28d8-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/20ac713c8aefda3eff60b817e979783b-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/6f4ffd7cbe92ce74234812694c52b1d3-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/2d73bd69b79c9abb60b3cbcaef704044-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/3d66d72ef5114a39bca9688a0936df98-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/614126871ac5ebc5418ea0b360731ffc-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/9fbe6d67262378b3b8db9d14b03ee094-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/f293ad3b838df310cd233af0bf2dc561-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/37f3b0d3b5c514af0eb502e71d23a182-uncropped_scaled_within_1536_1152.jpg"
+    ],
+    "at_a_glance": [
+      {
+        "name": "Date available",
+        "value": "Thu Aug 5 2027"
+      },
+      {
+        "name": "Type",
+        "value": "Apartment"
+      },
+      {
+        "name": "Pets",
+        "value": "Cats, Small Dogs"
+      },
+      {
+        "name": "Parking",
+        "value": "Garage"
+      },
+      {
+        "name": "Laundry",
+        "value": "In Unit"
+      },
+      {
+        "name": "Deposit & fees",
+        "value": "$5,000"
+      },
+      {
+        "name": "One-time fees",
+        "value": "$5,000"
+      }
+    ],
+    "facts_and_features": {
+      "interior": {
+        "bedrooms_and_bathrooms": {
+          "full_bathrooms": 4,
+          "half_bathrooms": 0
+        },
+        "appliances": {
+          "included": ["Dishwasher", "Dryer", "Microwave Oven", "Refrigerator", "Washer"],
+          "laundry": ["In Unit"]
+        },
+        "features": {
+          "furnished": false
+        },
+        "interior_area": {
+          "total_interior_livable_area": "1,360 sqft"
+        }
+      },
+      "property": {
+        "parking": {
+          "total_spaces": 0,
+          "parking_features": ["Garage", "Off Street"],
+          "has_garage": true,
+          "details": ["Contact manager"]
+        },
+        "features": {
+          "exterior_features": [
+            "New Construction",
+            "North Campus",
+            "On-Site Cafe",
+            "Range / Stove",
+            "Range /Stove",
+            "Stainless Steel Appliances",
+            "Walk To UT"
+          ],
+          "has_spa": false,
+          "has_view": false
+        },
+        "details": {
+          "additional_structures": ["Garage(s)"],
+          "has_additional_parcels": false,
+          "on_leased_land": false,
+          "horses_can_be_raised": false
+        }
+      },
+      "construction": {
+        "type_and_style": {
+          "home_type": "Apartment",
+          "property_subtype": ["Apartment"],
+          "attached_to_another_structure": false
+        },
+        "details": {
+          "warranty_included": false
+        }
+      },
+      "utilities_and_green_energy": {
+        "utilities_for_property": ["Electricity", "Water"]
+      },
+      "building": {
+        "management": {
+          "pets_allowed": true
+        }
+      },
+      "community_and_hoa": {
+        "community": {
+          "fees_and_dues": [
+            {
+              "type": "Deposit",
+              "fee": "$5,000"
+            }
+          ]
+        }
+      },
+      "financial_and_listing_details": {
+        "date_on_market": 1794614400000,
+        "date_available": 1817424000000,
+        "lease_term": "Contact For Details"
+      }
+    }
+  },
+  "price_history": [
+    {
+      "date": "2026-11-14",
+      "event": "Listed for rent",
+      "price": "$5,000",
+      "extracted_price": 5000,
+      "price_per_square_foot": 4,
+      "price_change_rate": 0.47058823529411764,
+      "extracted_price_change_rate": 47.1,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-07-01",
+      "event": "Listing removed",
+      "price": "$3,400",
+      "extracted_price": 3400,
+      "price_per_square_foot": 3,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Unlock MLS"
+    },
+    {
+      "date": "2026-06-04",
+      "event": "Price change",
+      "price": "$3,400",
+      "extracted_price": 3400,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.10526315789473684,
+      "extracted_price_change_rate": -10.5,
+      "source": "Unlock MLS"
+    },
+    {
+      "date": "2026-05-11",
+      "event": "Price change",
+      "price": "$3,800",
+      "extracted_price": 3800,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.05,
+      "extracted_price_change_rate": -5,
+      "source": "Unlock MLS"
+    },
+    {
+      "date": "2026-04-03",
+      "event": "Price change",
+      "price": "$4,000",
+      "extracted_price": 4000,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.058823529411764705,
+      "extracted_price_change_rate": -5.9,
+      "source": "Unlock MLS"
+    },
+    {
+      "date": "2026-03-04",
+      "event": "Price change",
+      "price": "$4,250",
+      "extracted_price": 4250,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.09574468085106383,
+      "extracted_price_change_rate": -9.6,
+      "source": "Unlock MLS"
+    },
+    {
+      "date": "2026-02-07",
+      "event": "Listed for rent",
+      "price": "$4,700",
+      "extracted_price": 4700,
+      "price_per_square_foot": 3,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-02-07",
+      "event": "Listing removed",
+      "price": "$4,700",
+      "extracted_price": 4700,
+      "price_per_square_foot": 3,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-02-04",
+      "event": "Listed for rent",
+      "price": "$4,700",
+      "extracted_price": 4700,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.12962962962962962,
+      "extracted_price_change_rate": -13,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-02-04",
+      "event": "Listing removed",
+      "price": "$5,400",
+      "extracted_price": 5400,
+      "price_per_square_foot": 4,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-01-09",
+      "event": "Listed for rent",
+      "price": "$5,400",
+      "extracted_price": 5400,
+      "price_per_square_foot": 4,
+      "price_change_rate": 0.6875,
+      "extracted_price_change_rate": 68.8,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-07-08",
+      "event": "Price change",
+      "price": "$3,200",
+      "extracted_price": 3200,
+      "price_per_square_foot": 2,
+      "price_change_rate": 0.06666666666666667,
+      "extracted_price_change_rate": 6.7,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-07-01",
+      "event": "Price change",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_per_square_foot": 2,
+      "price_change_rate": -0.08952959028831563,
+      "extracted_price_change_rate": -9,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-06-24",
+      "event": "Price change",
+      "price": "$3,295",
+      "extracted_price": 3295,
+      "price_per_square_foot": 2,
+      "price_change_rate": -0.08472222222222223,
+      "extracted_price_change_rate": -8.5,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-06-10",
+      "event": "Price change",
+      "price": "$3,600",
+      "extracted_price": 3600,
+      "price_per_square_foot": 3,
+      "price_change_rate": 0.02857142857142857,
+      "extracted_price_change_rate": 2.9,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-06-03",
+      "event": "Price change",
+      "price": "$3,500",
+      "extracted_price": 3500,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.20454545454545456,
+      "extracted_price_change_rate": -20.5,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-02-19",
+      "event": "Price change",
+      "price": "$4,400",
+      "extracted_price": 4400,
+      "price_per_square_foot": 3,
+      "price_change_rate": -0.08333333333333333,
+      "extracted_price_change_rate": -8.3,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2024-10-24",
+      "event": "Price change",
+      "price": "$4,800",
+      "extracted_price": 4800,
+      "price_per_square_foot": 4,
+      "price_change_rate": -0.1993327773144287,
+      "extracted_price_change_rate": -19.9,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2024-08-29",
+      "event": "Listed for rent",
+      "price": "$5,995",
+      "extracted_price": 5995,
+      "price_per_square_foot": 4,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    }
+  ],
+  "schools": [
+    {
+      "name": "Lee Elementary School",
+      "link": "https://www.greatschools.org/texas/austin/555-Lee-Elementary-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F555-Lee-Elementary-School%2F",
+      "rating": 9,
+      "level": "Elementary",
+      "type": "Public",
+      "grades": "K-6",
+      "distance": 0.4,
+      "district": "Austin Independent School District",
+      "enrollment": 428,
+      "student_teacher_ratio": 12.99
+    },
+    {
+      "name": "Kealing Middle School",
+      "link": "https://www.greatschools.org/texas/austin/605-Kealing-Middle-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F605-Kealing-Middle-School%2F",
+      "rating": 9,
+      "level": "Middle",
+      "type": "Public",
+      "grades": "6-8",
+      "distance": 1.6,
+      "district": "Austin Independent School District",
+      "enrollment": 1196,
+      "student_teacher_ratio": 14.94
+    },
+    {
+      "name": "McCallum High School",
+      "link": "https://www.greatschools.org/texas/austin/560-Mccallum-High-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F560-Mccallum-High-School%2F",
+      "rating": 8,
+      "level": "High",
+      "type": "Public",
+      "grades": "9-12",
+      "distance": 2.5,
+      "district": "Austin Independent School District",
+      "enrollment": 1894,
+      "student_teacher_ratio": 17.42
+    }
+  ],
+  "nearby_regions": {
+    "cities": [
+      {
+        "name": "Austin",
+        "link": "https://www.zillow.com/austin-tx/"
+      },
+      {
+        "name": "Buda",
+        "link": "https://www.zillow.com/buda-tx/"
+      },
+      {
+        "name": "Cedar Park",
+        "link": "https://www.zillow.com/cedar-park-tx/"
+      },
+      {
+        "name": "Del Valle",
+        "link": "https://www.zillow.com/del-valle-tx/"
+      },
+      {
+        "name": "Dripping Springs",
+        "link": "https://www.zillow.com/dripping-springs-tx/"
+      },
+      {
+        "name": "Lakeway",
+        "link": "https://www.zillow.com/lakeway-tx/"
+      },
+      {
+        "name": "Leander",
+        "link": "https://www.zillow.com/leander-tx/"
+      },
+      {
+        "name": "Manor",
+        "link": "https://www.zillow.com/manor-tx/"
+      },
+      {
+        "name": "Marble Falls",
+        "link": "https://www.zillow.com/marble-falls-tx/"
+      },
+      {
+        "name": "Pflugerville",
+        "link": "https://www.zillow.com/pflugerville-tx/"
+      }
+    ],
+    "neighborhoods": [
+      {
+        "name": "Downtown",
+        "link": "https://www.zillow.com/downtown-austin-tx/"
+      },
+      {
+        "name": "East Oak Hill",
+        "link": "https://www.zillow.com/east-oak-hill-austin-tx/"
+      },
+      {
+        "name": "Franklin Park",
+        "link": "https://www.zillow.com/franklin-park-austin-tx/"
+      },
+      {
+        "name": "Jollyville",
+        "link": "https://www.zillow.com/jollyville-austin-tx/"
+      },
+      {
+        "name": "North Austin",
+        "link": "https://www.zillow.com/north-austin-austin-tx/"
+      },
+      {
+        "name": "Pleasant Valley",
+        "link": "https://www.zillow.com/pleasant-valley-austin-tx/"
+      },
+      {
+        "name": "Riverside",
+        "link": "https://www.zillow.com/riverside-austin-tx/"
+      },
+      {
+        "name": "West Oak Hill",
+        "link": "https://www.zillow.com/west-oak-hill-austin-tx/"
+      },
+      {
+        "name": "West University",
+        "link": "https://www.zillow.com/west-university-austin-tx/"
+      },
+      {
+        "name": "Windsor Park",
+        "link": "https://www.zillow.com/windsor-park-austin-tx/"
+      }
+    ],
+    "zipcodes": [
+      {
+        "name": "78704",
+        "link": "https://www.zillow.com/austin-tx-78704/"
+      },
+      {
+        "name": "78717",
+        "link": "https://www.zillow.com/austin-tx-78717/"
+      },
+      {
+        "name": "78723",
+        "link": "https://www.zillow.com/austin-tx-78723/"
+      },
+      {
+        "name": "78741",
+        "link": "https://www.zillow.com/austin-tx-78741/"
+      },
+      {
+        "name": "78744",
+        "link": "https://www.zillow.com/austin-tx-78744/"
+      },
+      {
+        "name": "78745",
+        "link": "https://www.zillow.com/austin-tx-78745/"
+      },
+      {
+        "name": "78748",
+        "link": "https://www.zillow.com/austin-tx-78748/"
+      },
+      {
+        "name": "78753",
+        "link": "https://www.zillow.com/austin-tx-78753/"
+      },
+      {
+        "name": "78758",
+        "link": "https://www.zillow.com/austin-tx-78758/"
+      },
+      {
+        "name": "78759",
+        "link": "https://www.zillow.com/austin-tx-78759/"
+      }
+    ]
+  }
+}

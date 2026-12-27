@@ -1,0 +1,1141 @@
+{
+  "search_parameters": {
+    "engine": "zillow_property",
+    "address": "4909 Duval St, Austin, TX 78751"
+  },
+  "property_results": {
+    "zpid": "29406526",
+    "title": "4909 Duval St, Austin, TX 78751",
+    "link": "https://www.zillow.com/homedetails/4909-Duval-St-Austin-TX-78751/29406526_zpid/",
+    "status": "FOR_RENT",
+    "description": "Very well maintained house in Hyde Park. Hardwood floors thoughout. Updated appliances. Great neighborhood. Easy access to I 35 and Mopac. Lots of shopping nearby. Parks are walking distance. House has a huge backyard with a large covered patio. \n\nAvailable August\n\nCall for a private tour.\n\nMichael Said, REALTOR\nSaid Property Group I eXp Realty",
+    "highlights": ["Huge backyard", "Updated appliances", "Large covered patio"],
+    "price": "$3,000/mo",
+    "extracted_price": 3000,
+    "currency": "USD",
+    "zestimate": 426500,
+    "zestimate_range_percent": {
+      "low": 13,
+      "high": 8
+    },
+    "rent_zestimate": 2114,
+    "tax_assessed_value": 425595,
+    "property_tax_rate": 1.46,
+    "address": {
+      "street": "4909 Duval St",
+      "city": "Austin",
+      "state": "TX",
+      "zipcode": "78751",
+      "neighborhood": "Hyde Park",
+      "county": "Travis County",
+      "country": "USA"
+    },
+    "time_zone": "America/Chicago",
+    "gps_coordinates": {
+      "latitude": 30.31265,
+      "longitude": -97.72059
+    },
+    "beds": 3,
+    "baths": 1,
+    "home_type": "SINGLE_FAMILY",
+    "parcel_id": "221674",
+    "days_on_zillow": 19,
+    "time_on_zillow": "19 days",
+    "page_views": 309,
+    "saves": 20,
+    "listing_agent": {
+      "phone": "512-359-9783"
+    },
+    "broker": {
+      "name": "Copland Property Group",
+      "phone": "512-359-9783"
+    },
+    "mls_name": "Zillow Rentals",
+    "last_updated": "2026-12-13 06:07:39",
+    "thumbnail": "https://photos.zillowstatic.com/fp/42fd7863a93e23b8861d3a3757029d75-p_f.jpg",
+    "images": [
+      "https://photos.zillowstatic.com/fp/42fd7863a93e23b8861d3a3757029d75-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/cef7f3c1bea3efe1eb847b0d5a0f9e22-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/036402836fd2ea7af9a8afce07ea6fe7-uncropped_scaled_within_1536_1152.jpg",
+      "https://photos.zillowstatic.com/fp/6800d14ab7f7d01385fd64e421db00e9-uncropped_scaled_within_1536_1152.jpg"
+    ],
+    "at_a_glance": [
+      {
+        "name": "Date available",
+        "value": "Mon Jul 26 2027"
+      },
+      {
+        "name": "Type",
+        "value": "Single Family Residence"
+      },
+      {
+        "name": "Parking",
+        "value": "Contact manager"
+      },
+      {
+        "name": "Laundry",
+        "value": "In Unit"
+      },
+      {
+        "name": "Deposit & fees",
+        "value": "$3,000"
+      },
+      {
+        "name": "One-time fees",
+        "value": "$3,000"
+      }
+    ],
+    "facts_and_features": {
+      "interior": {
+        "bedrooms_and_bathrooms": {
+          "full_bathrooms": 1,
+          "half_bathrooms": 0
+        },
+        "appliances": {
+          "included": ["Dishwasher", "Dryer", "Refrigerator", "Stove", "Washer"],
+          "laundry": ["In Unit"]
+        },
+        "features": {
+          "furnished": false
+        }
+      },
+      "property": {
+        "parking": {
+          "total_spaces": 0,
+          "has_garage": false,
+          "details": ["Contact manager"]
+        },
+        "features": {
+          "exterior_features": ["Other"],
+          "has_spa": false,
+          "has_view": false
+        },
+        "details": {
+          "has_additional_parcels": false,
+          "on_leased_land": false,
+          "horses_can_be_raised": false
+        }
+      },
+      "construction": {
+        "type_and_style": {
+          "home_type": "SingleFamily",
+          "property_subtype": ["Single Family Residence"],
+          "attached_to_another_structure": false
+        },
+        "details": {
+          "warranty_included": false
+        }
+      },
+      "community_and_hoa": {
+        "community": {
+          "fees_and_dues": [
+            {
+              "type": "Deposit",
+              "fee": "$3,000"
+            }
+          ]
+        }
+      },
+      "financial_and_listing_details": {
+        "annual_tax_amount": 9027,
+        "date_on_market": 1796601600000,
+        "date_available": 1816560000000,
+        "lease_term": "Contact For Details"
+      }
+    }
+  },
+  "price_history": [
+    {
+      "date": "2026-12-07",
+      "event": "Listed for rent",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2026-04-14",
+      "event": "Listing removed",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-09-15",
+      "event": "Listed for rent",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_change_rate": 0.07142857142857142,
+      "extracted_price_change_rate": 7.1,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-05-15",
+      "event": "Listing removed",
+      "price": "$2,800",
+      "extracted_price": 2800,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2025-02-12",
+      "event": "Price change",
+      "price": "$2,800",
+      "extracted_price": 2800,
+      "price_change_rate": -0.06666666666666667,
+      "extracted_price_change_rate": -6.7,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2024-10-06",
+      "event": "Listed for rent",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2024-04-02",
+      "event": "Listing removed",
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2023-09-06",
+      "event": "Listed for rent",
+      "price": "$3,000",
+      "extracted_price": 3000,
+      "price_change_rate": 0.1111111111111111,
+      "extracted_price_change_rate": 11.1,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2023-05-09",
+      "event": "Listing removed",
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2023-05-05",
+      "event": "Listed for rent",
+      "price": "$2,700",
+      "extracted_price": 2700,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2023-05-05",
+      "event": "Listing removed",
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2023-01-27",
+      "event": "Listed for rent",
+      "price": "$2,700",
+      "extracted_price": 2700,
+      "price_change_rate": 0.17647058823529413,
+      "extracted_price_change_rate": 17.6,
+      "source": "Zillow Rentals"
+    },
+    {
+      "date": "2019-04-03",
+      "event": "Listing removed",
+      "price": "$2,295",
+      "extracted_price": 2295,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2019-03-27",
+      "event": "Listed for rent",
+      "price": "$2,295",
+      "extracted_price": 2295,
+      "price_change_rate": 0.04318181818181818,
+      "extracted_price_change_rate": 4.3,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2018-07-12",
+      "event": "Listing removed",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2018-06-05",
+      "event": "Price change",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": -0.043478260869565216,
+      "extracted_price_change_rate": -4.3,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2018-04-09",
+      "event": "Price change",
+      "price": "$2,300",
+      "extracted_price": 2300,
+      "price_change_rate": -0.041666666666666664,
+      "extracted_price_change_rate": -4.2,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2018-02-13",
+      "event": "Listed for rent",
+      "price": "$2,400",
+      "extracted_price": 2400,
+      "price_change_rate": 0.043478260869565216,
+      "extracted_price_change_rate": 4.3,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-12-17",
+      "event": "Listing removed",
+      "price": "$2,300",
+      "extracted_price": 2300,
+      "price_change_rate": 0.045454545454545456,
+      "extracted_price_change_rate": 4.5,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-05-11",
+      "event": "Listing removed",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-03-23",
+      "event": "Pending sale",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-03-23",
+      "event": "Listed for sale",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-03-23",
+      "event": "Listing removed",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2016-01-29",
+      "event": "Listed for rent",
+      "price": "$2,200",
+      "extracted_price": 2200,
+      "price_change_rate": 0.047619047619047616,
+      "extracted_price_change_rate": 4.8,
+      "source": "Realty Austin"
+    },
+    {
+      "date": "2015-10-12",
+      "event": "Listing removed",
+      "price": "$2,100",
+      "extracted_price": 2100,
+      "price_change_rate": 0,
+      "extracted_price_change_rate": 0,
+      "source": "Realty Austin"
+    }
+  ],
+  "tax_history": [
+    {
+      "year": 2026,
+      "tax_paid": 9027.14,
+      "tax_increase_rate": -0.10707516,
+      "extracted_tax_increase_rate": -10.7,
+      "value": 425595,
+      "value_increase_rate": -0.13847166,
+      "extracted_value_increase_rate": -13.8
+    },
+    {
+      "year": 2025,
+      "tax_paid": 10109.63,
+      "tax_increase_rate": -0.09714004,
+      "extracted_tax_increase_rate": -9.7,
+      "value": 494000,
+      "value_increase_rate": -0.12567146,
+      "extracted_value_increase_rate": -12.6
+    },
+    {
+      "year": 2024,
+      "tax_paid": 11197.34,
+      "tax_increase_rate": 0.07633822,
+      "extracted_tax_increase_rate": 7.6,
+      "value": 565005,
+      "value_increase_rate": -0.017382609,
+      "extracted_value_increase_rate": -1.7
+    },
+    {
+      "year": 2023,
+      "tax_paid": 10403.18,
+      "tax_increase_rate": -0.25778148,
+      "extracted_tax_increase_rate": -25.8,
+      "value": 575000,
+      "value_increase_rate": -0.18981563,
+      "extracted_value_increase_rate": -19
+    },
+    {
+      "year": 2022,
+      "tax_paid": 14016.33,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 709715,
+      "value_increase_rate": 0.46101338,
+      "extracted_value_increase_rate": 46.1
+    },
+    {
+      "year": 2021,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 485769,
+      "value_increase_rate": 0.12399694,
+      "extracted_value_increase_rate": 12.4
+    },
+    {
+      "year": 2020,
+      "tax_paid": 9623.2,
+      "tax_increase_rate": 0.03813609,
+      "extracted_tax_increase_rate": 3.8,
+      "value": 432180,
+      "value_increase_rate": 0,
+      "extracted_value_increase_rate": 0
+    },
+    {
+      "year": 2019,
+      "tax_paid": 9269.69,
+      "tax_increase_rate": 0.009612963,
+      "extracted_tax_increase_rate": 1,
+      "value": 432180,
+      "value_increase_rate": -0.010957324,
+      "extracted_value_increase_rate": -1.1
+    },
+    {
+      "year": 2018,
+      "tax_paid": 9181.43,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 436968,
+      "value_increase_rate": 0.053694107,
+      "extracted_value_increase_rate": 5.4
+    },
+    {
+      "year": 2017,
+      "tax_paid": 9181.43,
+      "tax_increase_rate": 0.22409596,
+      "extracted_tax_increase_rate": 22.4,
+      "value": 414701,
+      "value_increase_rate": 0.09656462,
+      "extracted_value_increase_rate": 9.7
+    },
+    {
+      "year": 2016,
+      "tax_paid": 7500.58,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 378182,
+      "value_increase_rate": 0.17601585,
+      "extracted_value_increase_rate": 17.6
+    },
+    {
+      "year": 2015,
+      "tax_paid": 7500.58,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 321579,
+      "value_increase_rate": 0.020312397,
+      "extracted_value_increase_rate": 2
+    },
+    {
+      "year": 2014,
+      "tax_paid": 7500.58,
+      "tax_increase_rate": 0,
+      "extracted_tax_increase_rate": 0,
+      "value": 315177,
+      "value_increase_rate": 0,
+      "extracted_value_increase_rate": 0
+    }
+  ],
+  "schools": [
+    {
+      "name": "Ridgetop Elementary School",
+      "link": "https://www.greatschools.org/texas/austin/578-Ridgetop-Elementary-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F578-Ridgetop-Elementary-School%2F",
+      "rating": 9,
+      "level": "Primary",
+      "type": "Public",
+      "grades": "PK-5",
+      "distance": 0.3,
+      "district": "Austin Independent School District",
+      "enrollment": 396,
+      "student_teacher_ratio": 15.48
+    },
+    {
+      "name": "Lamar Middle School",
+      "link": "https://www.greatschools.org/texas/austin/553-Lamar-Middle-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F553-Lamar-Middle-School%2F",
+      "rating": 9,
+      "level": "Middle",
+      "type": "Public",
+      "grades": "6-8",
+      "distance": 2.1,
+      "district": "Austin Independent School District",
+      "enrollment": 1109,
+      "student_teacher_ratio": 17.32
+    },
+    {
+      "name": "McCallum High School",
+      "link": "https://www.greatschools.org/texas/austin/560-Mccallum-High-School/",
+      "serpapi_extract_link": "https://serpapi.com/search.json?device=desktop&engine=extract&url=https%3A%2F%2Fwww.greatschools.org%2Ftexas%2Faustin%2F560-Mccallum-High-School%2F",
+      "rating": 8,
+      "level": "High",
+      "type": "Public",
+      "grades": "9-12",
+      "distance": 1.2,
+      "district": "Austin Independent School District",
+      "enrollment": 1894,
+      "student_teacher_ratio": 17.42
+    }
+  ],
+  "home_value_history": [
+    {
+      "date": "2016-12-31",
+      "value": 400411
+    },
+    {
+      "date": "2017-01-31",
+      "value": 397738
+    },
+    {
+      "date": "2017-02-28",
+      "value": 411169
+    },
+    {
+      "date": "2017-03-31",
+      "value": 413942
+    },
+    {
+      "date": "2017-04-30",
+      "value": 421296
+    },
+    {
+      "date": "2017-05-31",
+      "value": 425225
+    },
+    {
+      "date": "2017-06-30",
+      "value": 417470
+    },
+    {
+      "date": "2017-07-31",
+      "value": 423404
+    },
+    {
+      "date": "2017-08-31",
+      "value": 437228
+    },
+    {
+      "date": "2017-09-30",
+      "value": 432296
+    },
+    {
+      "date": "2017-10-31",
+      "value": 435333
+    },
+    {
+      "date": "2017-11-30",
+      "value": 439334
+    },
+    {
+      "date": "2017-12-31",
+      "value": 443691
+    },
+    {
+      "date": "2018-01-31",
+      "value": 445356
+    },
+    {
+      "date": "2018-02-28",
+      "value": 439662
+    },
+    {
+      "date": "2018-03-31",
+      "value": 437864
+    },
+    {
+      "date": "2018-04-30",
+      "value": 442489
+    },
+    {
+      "date": "2018-05-31",
+      "value": 448408
+    },
+    {
+      "date": "2018-06-30",
+      "value": 455239
+    },
+    {
+      "date": "2018-07-31",
+      "value": 462936
+    },
+    {
+      "date": "2018-08-31",
+      "value": 460171
+    },
+    {
+      "date": "2018-09-30",
+      "value": 461342
+    },
+    {
+      "date": "2018-10-31",
+      "value": 460789
+    },
+    {
+      "date": "2018-11-30",
+      "value": 467548
+    },
+    {
+      "date": "2018-12-31",
+      "value": 465557
+    },
+    {
+      "date": "2019-01-31",
+      "value": 462755
+    },
+    {
+      "date": "2019-02-28",
+      "value": 445844
+    },
+    {
+      "date": "2019-03-31",
+      "value": 457831
+    },
+    {
+      "date": "2019-04-30",
+      "value": 453195
+    },
+    {
+      "date": "2019-05-31",
+      "value": 438860
+    },
+    {
+      "date": "2019-06-30",
+      "value": 445106
+    },
+    {
+      "date": "2019-07-31",
+      "value": 443746
+    },
+    {
+      "date": "2019-08-31",
+      "value": 429188
+    },
+    {
+      "date": "2019-09-30",
+      "value": 432486
+    },
+    {
+      "date": "2019-10-31",
+      "value": 434184
+    },
+    {
+      "date": "2019-11-30",
+      "value": 431481
+    },
+    {
+      "date": "2019-12-31",
+      "value": 428994
+    },
+    {
+      "date": "2020-01-31",
+      "value": 445285
+    },
+    {
+      "date": "2020-02-29",
+      "value": 453277
+    },
+    {
+      "date": "2020-03-31",
+      "value": 463649
+    },
+    {
+      "date": "2020-04-30",
+      "value": 489038
+    },
+    {
+      "date": "2020-05-31",
+      "value": 480540
+    },
+    {
+      "date": "2020-06-30",
+      "value": 470818
+    },
+    {
+      "date": "2020-07-31",
+      "value": 471292
+    },
+    {
+      "date": "2020-08-31",
+      "value": 472863
+    },
+    {
+      "date": "2020-09-30",
+      "value": 474300
+    },
+    {
+      "date": "2020-10-31",
+      "value": 493878
+    },
+    {
+      "date": "2020-11-30",
+      "value": 500837
+    },
+    {
+      "date": "2020-12-31",
+      "value": 503261
+    },
+    {
+      "date": "2021-01-31",
+      "value": 521752
+    },
+    {
+      "date": "2021-02-28",
+      "value": 526388
+    },
+    {
+      "date": "2021-03-31",
+      "value": 546652
+    },
+    {
+      "date": "2021-04-30",
+      "value": 611551
+    },
+    {
+      "date": "2021-05-31",
+      "value": 647042
+    },
+    {
+      "date": "2021-06-30",
+      "value": 650800
+    },
+    {
+      "date": "2021-07-31",
+      "value": 635400
+    },
+    {
+      "date": "2021-08-31",
+      "value": 613700
+    },
+    {
+      "date": "2021-09-30",
+      "value": 601600
+    },
+    {
+      "date": "2021-10-31",
+      "value": 601300
+    },
+    {
+      "date": "2021-11-30",
+      "value": 613900
+    },
+    {
+      "date": "2021-12-31",
+      "value": 628700
+    },
+    {
+      "date": "2022-01-31",
+      "value": 638200
+    },
+    {
+      "date": "2022-02-28",
+      "value": 654700
+    },
+    {
+      "date": "2022-03-31",
+      "value": 756600
+    },
+    {
+      "date": "2022-04-30",
+      "value": 751300
+    },
+    {
+      "date": "2022-05-31",
+      "value": 748800
+    },
+    {
+      "date": "2022-06-30",
+      "value": 723500
+    },
+    {
+      "date": "2022-07-31",
+      "value": 679800
+    },
+    {
+      "date": "2022-08-31",
+      "value": 643600
+    },
+    {
+      "date": "2022-09-30",
+      "value": 622800
+    },
+    {
+      "date": "2022-10-31",
+      "value": 615200
+    },
+    {
+      "date": "2022-11-30",
+      "value": 600400
+    },
+    {
+      "date": "2022-12-31",
+      "value": 583300
+    },
+    {
+      "date": "2023-01-31",
+      "value": 581200
+    },
+    {
+      "date": "2023-02-28",
+      "value": 581800
+    },
+    {
+      "date": "2023-03-31",
+      "value": 597400
+    },
+    {
+      "date": "2023-04-30",
+      "value": 607600
+    },
+    {
+      "date": "2023-05-31",
+      "value": 613100
+    },
+    {
+      "date": "2023-06-30",
+      "value": 620400
+    },
+    {
+      "date": "2023-07-31",
+      "value": 621100
+    },
+    {
+      "date": "2023-08-31",
+      "value": 602000
+    },
+    {
+      "date": "2023-09-30",
+      "value": 599900
+    },
+    {
+      "date": "2023-10-31",
+      "value": 570900
+    },
+    {
+      "date": "2023-11-30",
+      "value": 572900
+    },
+    {
+      "date": "2023-12-31",
+      "value": 563600
+    },
+    {
+      "date": "2024-01-31",
+      "value": 563700
+    },
+    {
+      "date": "2024-02-29",
+      "value": 578500
+    },
+    {
+      "date": "2024-03-31",
+      "value": 600900
+    },
+    {
+      "date": "2024-04-30",
+      "value": 603600
+    },
+    {
+      "date": "2024-05-31",
+      "value": 590500
+    },
+    {
+      "date": "2024-06-30",
+      "value": 581700
+    },
+    {
+      "date": "2024-07-31",
+      "value": 561600
+    },
+    {
+      "date": "2024-08-31",
+      "value": 555800
+    },
+    {
+      "date": "2024-09-30",
+      "value": 559500
+    },
+    {
+      "date": "2024-10-31",
+      "value": 550000
+    },
+    {
+      "date": "2024-11-30",
+      "value": 553900
+    },
+    {
+      "date": "2024-12-31",
+      "value": 552700
+    },
+    {
+      "date": "2025-01-31",
+      "value": 558800
+    },
+    {
+      "date": "2025-02-28",
+      "value": 567500
+    },
+    {
+      "date": "2025-03-31",
+      "value": 590800
+    },
+    {
+      "date": "2025-04-30",
+      "value": 586600
+    },
+    {
+      "date": "2025-05-31",
+      "value": 580300
+    },
+    {
+      "date": "2025-06-30",
+      "value": 559800
+    },
+    {
+      "date": "2025-07-31",
+      "value": 570200
+    },
+    {
+      "date": "2025-08-31",
+      "value": 562800
+    },
+    {
+      "date": "2025-09-30",
+      "value": 543900
+    },
+    {
+      "date": "2025-10-31",
+      "value": 543800
+    },
+    {
+      "date": "2025-11-30",
+      "value": 617700
+    },
+    {
+      "date": "2025-12-31",
+      "value": 572500
+    },
+    {
+      "date": "2026-01-31",
+      "value": 597600
+    },
+    {
+      "date": "2026-02-28",
+      "value": 647600
+    },
+    {
+      "date": "2026-03-31",
+      "value": 603900
+    },
+    {
+      "date": "2026-04-30",
+      "value": 626000
+    },
+    {
+      "date": "2026-05-31",
+      "value": 568600
+    },
+    {
+      "date": "2026-06-30",
+      "value": 608200
+    },
+    {
+      "date": "2026-07-31",
+      "value": 587000
+    },
+    {
+      "date": "2026-08-31",
+      "value": 581100
+    },
+    {
+      "date": "2026-09-30",
+      "value": 560100
+    },
+    {
+      "date": "2026-10-31",
+      "value": 624000
+    },
+    {
+      "date": "2026-11-30",
+      "value": 572200
+    },
+    {
+      "date": "2026-12-24",
+      "value": 426800
+    }
+  ],
+  "nearby_regions": {
+    "cities": [
+      {
+        "name": "Austin",
+        "link": "https://www.zillow.com/austin-tx/"
+      },
+      {
+        "name": "Buda",
+        "link": "https://www.zillow.com/buda-tx/"
+      },
+      {
+        "name": "Cedar Park",
+        "link": "https://www.zillow.com/cedar-park-tx/"
+      },
+      {
+        "name": "Del Valle",
+        "link": "https://www.zillow.com/del-valle-tx/"
+      },
+      {
+        "name": "Dripping Springs",
+        "link": "https://www.zillow.com/dripping-springs-tx/"
+      },
+      {
+        "name": "Lakeway",
+        "link": "https://www.zillow.com/lakeway-tx/"
+      },
+      {
+        "name": "Leander",
+        "link": "https://www.zillow.com/leander-tx/"
+      },
+      {
+        "name": "Manor",
+        "link": "https://www.zillow.com/manor-tx/"
+      },
+      {
+        "name": "Marble Falls",
+        "link": "https://www.zillow.com/marble-falls-tx/"
+      },
+      {
+        "name": "Pflugerville",
+        "link": "https://www.zillow.com/pflugerville-tx/"
+      }
+    ],
+    "neighborhoods": [
+      {
+        "name": "Downtown",
+        "link": "https://www.zillow.com/downtown-austin-tx/"
+      },
+      {
+        "name": "East Oak Hill",
+        "link": "https://www.zillow.com/east-oak-hill-austin-tx/"
+      },
+      {
+        "name": "Franklin Park",
+        "link": "https://www.zillow.com/franklin-park-austin-tx/"
+      },
+      {
+        "name": "Jollyville",
+        "link": "https://www.zillow.com/jollyville-austin-tx/"
+      },
+      {
+        "name": "North Austin",
+        "link": "https://www.zillow.com/north-austin-austin-tx/"
+      },
+      {
+        "name": "Pleasant Valley",
+        "link": "https://www.zillow.com/pleasant-valley-austin-tx/"
+      },
+      {
+        "name": "Riverside",
+        "link": "https://www.zillow.com/riverside-austin-tx/"
+      },
+      {
+        "name": "West Oak Hill",
+        "link": "https://www.zillow.com/west-oak-hill-austin-tx/"
+      },
+      {
+        "name": "West University",
+        "link": "https://www.zillow.com/west-university-austin-tx/"
+      },
+      {
+        "name": "Windsor Park",
+        "link": "https://www.zillow.com/windsor-park-austin-tx/"
+      }
+    ],
+    "zipcodes": [
+      {
+        "name": "78704",
+        "link": "https://www.zillow.com/austin-tx-78704/"
+      },
+      {
+        "name": "78717",
+        "link": "https://www.zillow.com/austin-tx-78717/"
+      },
+      {
+        "name": "78723",
+        "link": "https://www.zillow.com/austin-tx-78723/"
+      },
+      {
+        "name": "78741",
+        "link": "https://www.zillow.com/austin-tx-78741/"
+      },
+      {
+        "name": "78744",
+        "link": "https://www.zillow.com/austin-tx-78744/"
+      },
+      {
+        "name": "78745",
+        "link": "https://www.zillow.com/austin-tx-78745/"
+      },
+      {
+        "name": "78748",
+        "link": "https://www.zillow.com/austin-tx-78748/"
+      },
+      {
+        "name": "78753",
+        "link": "https://www.zillow.com/austin-tx-78753/"
+      },
+      {
+        "name": "78758",
+        "link": "https://www.zillow.com/austin-tx-78758/"
+      },
+      {
+        "name": "78759",
+        "link": "https://www.zillow.com/austin-tx-78759/"
+      }
+    ]
+  }
+}
