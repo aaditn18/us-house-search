@@ -1310,3 +1310,19 @@ test("a Home whose photos were asked for is never asked again while the widget l
   expect(photoRequests).toEqual(["4217 Berkman Dr"]);
   expect(shownPhoto().src).toBe(photo(1));
 });
+
+test("stepping to the next Home shows only its own picture, never the one before beside it", async () => {
+  const errors = vi.spyOn(console, "error");
+  const sharper = (id: string) => `${mapOf(id)}&size=quickLook`;
+  const details = async ({ id }: Record<string, unknown>) => answered(facts, sharper(String(id)))();
+  await openedPanel({ details }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await act(async () => fireEvent.load(quickLook().querySelector("img.sharper") as HTMLImageElement));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  const maps = [...quickLook().querySelectorAll(".tile")].map((tile) => tile.querySelector("img")?.alt);
+  expect(maps).toEqual(["Map of 1907 Cedar Ave"]);
+  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  errors.mockRestore();
+});

@@ -159,14 +159,14 @@ export function QuickLook({
         </div>
         {/* Keyed by Home, so a picture that failed for one never hides another's, and each opens on its first photo. */}
         <Picture
-          key={home.id}
+          key={`picture ${home.id}`}
           home={home}
           sharperUrl={answer && answer !== "failed" ? answer.mapUrl : null}
           photos={homePhotos ?? []}
         />
         <p className="listed">{listedWords(home)}</p>
         <p className="price">{priceText(home)}</p>
-        <h3 key={home.id} id="open-home-heading" ref={headingRef} tabIndex={-1}>
+        <h3 key={`heading ${home.id}`} id="open-home-heading" ref={headingRef} tabIndex={-1}>
           {fullAddress(home)}
         </h3>
         <p className="facts">{facts(home)}</p>
