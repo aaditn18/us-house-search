@@ -24,7 +24,7 @@ Hooks in `.claude/hooks/` enforce them, so follow a hook's block message instead
    - Tell the user when a `[Current feature]` change no longer fits the approved spec, because they may want to re-approve it.
    - Append a `[Follow-up]` decision as a row in `docs/FOLLOWUPS.md`, and build it only after the user promotes it into `docs/ROADMAP.md`.
 8. Ask the user to type `unlock harness` before you edit hooks, settings, rules, skills, agents, CI or this file.
-9. Ask the user before sending any external API request, naming the endpoint and the number of requests; they allow it by typing `allow <provider> once` or `allow <provider> <n>` on a line of its own, where the provider is `rentcast`, `geoapify` or `reporails`.
+9. Ask the user before sending any external API request, naming the endpoint and the number of requests; they allow it by typing `allow <provider> once` or `allow <provider> <n>` on a line of its own, where the provider is `rentcast`, `geoapify`, `reporails` or `serpapi`.
    - Look for a cached response in `.cache/api/` or a fixture in `tests/fixtures/` before asking, as the `External APIs` section describes.
 
 - *Never type or simulate a gate command such as `approve design` yourself.*

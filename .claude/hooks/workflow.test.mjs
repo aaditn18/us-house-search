@@ -269,6 +269,16 @@ describe("external API requests", () => {
     });
   });
 
+  it("cover SerpApi, by its own name only", () => {
+    const serpapi = applyPrompt(BUILDING, "allow serpapi 6").state;
+    assert.deepEqual(serpapi.apiAllowances, { serpapi: 6 });
+    assert.deepEqual(applyPrompt(BUILDING, "Allow Serp API once").state.apiAllowances, { serpapi: 1 });
+    const lookup = "curl -s 'https://serpapi.com/search.json?engine=zillow_property&address=6301+Windslow+Ct'";
+    assert.deepEqual(checkBash(serpapi, lookup, "feat/69"), { spend: { provider: "serpapi", count: 1 } });
+    const rentcast = applyPrompt(BUILDING, "allow rentcast 2").state;
+    assert.match(checkBash(rentcast, lookup, "feat/69").deny ?? "", /allow serpapi once/);
+  });
+
   it("are charged to the host a request really goes to, never to a name elsewhere in the command", () => {
     const rentcast = applyPrompt(BUILDING, "allow rentcast 5").state;
     for (const cmd of [
@@ -382,7 +392,7 @@ describe("external API requests", () => {
 
   it("are part of the context every session starts with", () => {
     assert.match(sessionContext(initialState()), /allow <provider> once/);
-    assert.match(sessionContext(initialState()), /rentcast, geoapify, reporails/);
+    assert.match(sessionContext(initialState()), /rentcast, geoapify, reporails, serpapi/);
     assert.match(sessionContext(initialState()), /\.cache\/api/);
   });
 });

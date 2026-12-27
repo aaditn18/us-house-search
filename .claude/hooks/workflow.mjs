@@ -25,6 +25,8 @@ const PROVIDERS = {
   rentcast: { spoken: /^rent ?cast$/, host: /(^|\.)rentcast\.io$/ },
   geoapify: { spoken: /^geo ?apify$/, host: /(^|\.)geoapify\.com$/ },
   reporails: { spoken: /^reporails$/, cli: /\b(npx|uvx)\s+((-y|--yes)\s+)?@?reporails/ },
+  // "serp" alone too: a permission's trailing " api" is dropped before the name is matched ("allow serp api once").
+  serpapi: { spoken: /^serp( ?api)?$/, host: /(^|\.)serpapi\.com$/ },
 };
 const PROVIDER_LIST = Object.keys(PROVIDERS).join(", ");
 const ALLOW_PHRASE = `\`allow <provider> once\` or \`allow <provider> <n>\`, for one of: ${PROVIDER_LIST}`;
