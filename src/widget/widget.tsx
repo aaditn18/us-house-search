@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
 import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts";
 import { HomeCards, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
-import type { Host, ToolResult } from "./host.ts";
+import type { DisplayMode, Host, ToolResult } from "./host.ts";
 
 // How old an answer may be and still take the side panel, only when our server can't name the chat (ChatGPT sent no
 // ids, or the call failed): ChatGPT shows an answer within seconds of the server making it, while a restarted
@@ -75,21 +75,46 @@ async function tellModel(host: Host, refinement: PanelRefinement, result: Search
 }
 
 /**
+ * One step of a widget taking the side panel, timed in milliseconds from the widget's start, so a hand check in ChatGPT
+ * shows where a handover's time goes (ticket #65). It never holds the search's words or Criteria.
+ */
+export type TimingMark = {
+  step: "started" | "result" | "newest" | "panelAsked" | "mode" | "panelAnswered";
+  ms: number;
+  newest?: boolean | null;
+  mode?: DisplayMode;
+};
+
+/**
  * Renders each search_homes result: as the Results Panel in ChatGPT's side panel, which it asks for when its result
  * first arrives (ADR 0004), and as the inline carousel when it is in the chat, as an earlier search is.
  */
-export function Widget({ host }: { host: Host }) {
+export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?: (mark: TimingMark) => void }) {
   const [view, setView] = useState<View>({ kind: "searching" });
   const [mode, setMode] = useState(() => host.displayMode().mode);
   const [refining, setRefining] = useState<"updating" | "failed" | null>(null);
   // What the person typed in the search bar and hasn't sent, which a Refinement's new Results Panel keeps; null shows
   // the search's own words, as every arriving result does.
   const [draft, setDraft] = useState<string | null>(null);
+  // Whether this widget may still take the side panel: until then the chat shows one line, not the carousel, which
+  // would flash in the chat before the panel opens (ticket #65).
+  const [opening, setOpening] = useState(false);
+  // The latest logger, read by the effect's listeners, so a new one never resubscribes them.
+  const log = useRef(logTiming);
+  log.current = logTiming;
 
   useEffect(() => {
+    const started = performance.now();
+    const mark = (step: TimingMark["step"], detail: Omit<TimingMark, "step" | "ms"> = {}) =>
+      log.current({ step, ms: Math.round(performance.now() - started), ...detail });
+    mark("started");
     const unsubscribe = [
-      host.onDisplayModeChange(() => setMode(host.displayMode().mode)),
+      host.onDisplayModeChange(() => {
+        setMode(host.displayMode().mode);
+        mark("mode", { mode: host.displayMode().mode });
+      }),
       host.onToolResult((delivered) => {
+        mark("result");
         const { _meta } = delivered;
         const answer = answerOf(delivered);
         setRefining(null);
@@ -102,11 +127,18 @@ export function Widget({ host }: { host: Host }) {
         // granted, so the widget stays the carousel there.
         const searchedAt = (_meta as Partial<Searched> | undefined)?.searchedAt;
         if (typeof searchedAt === "number" && host.displayMode().offered.includes("fullscreen")) {
+          setOpening(true);
           isNewest(host, searchedAt)
             .then(async (newest) => {
-              if (newest ?? Date.now() - searchedAt < FRESH_MS) await host.requestFullscreen();
+              mark("newest", { newest });
+              if (!(newest ?? Date.now() - searchedAt < FRESH_MS)) return;
+              mark("panelAsked");
+              await host.requestFullscreen();
+              mark("panelAnswered", { mode: host.displayMode().mode });
             })
-            .catch((error: unknown) => console.error("The side panel request failed:", error));
+            .catch((error: unknown) => console.error("The side panel request failed:", error))
+            // Granted, refused or not asked, the widget now shows what its mode says.
+            .finally(() => setOpening(false));
         }
       }),
       host.onToolCancelled(() => setView({ kind: "failed" })),
@@ -142,6 +174,7 @@ export function Widget({ host }: { host: Host }) {
   };
 
   const layout = mode === "fullscreen" ? "panel" : "carousel";
+  if (opening && layout === "carousel") return <p className="opening">Opening results…</p>;
   if (view.kind === "results") {
     return (
       <HomeCards

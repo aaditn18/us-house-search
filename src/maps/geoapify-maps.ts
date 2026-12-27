@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
@@ -16,8 +17,8 @@ export type MapLog = {
 export type Maps = {
   /** The origin map images are served from, the only one the widget's CSP allows. */
   origin: string;
-  /** Where the widget loads a Home's map from. */
-  urlFor(homeId: string): string;
+  /** Where the widget loads a Home's map from; it changes whenever the Home's map image would. */
+  urlFor(home: Home): string;
   /** Answers the map route for one Home id. */
   serve(homeId: string): Promise<Response>;
   /** Deletes each saved map whose Home is no longer in a cached Snapshot. */
@@ -59,8 +60,10 @@ export function createMaps({
   const mapRequest = ({ location }: Home) => {
     const params = new URLSearchParams({
       style: "osm-bright",
-      width: "600",
-      height: "300",
+      // The most a tile shows (the carousel's is 220 x 112, a panel card's about 270 x 220 at its widest), at scale 2
+      // for sharp screens: a third of 600 x 300's pixels, so each new widget downloads less (ticket #65).
+      width: "300",
+      height: "220",
       scaleFactor: "2",
       center: `lonlat:${location.lng},${location.lat}`,
       zoom: "15",
@@ -100,11 +103,19 @@ export function createMaps({
 
   return {
     origin: publicUrl,
-    urlFor: (homeId) => `${publicUrl}/map/${encodeURIComponent(homeId)}`,
+    // The version is the image request's own hash, so a moved Home or a new map size gets a new URL and the browser
+    // never shows a kept image that is stale.
+    urlFor: (home) => {
+      const version = createHash("sha256").update(mapRequest(home).url).digest("hex").slice(0, 12);
+      return `${publicUrl}/map/${encodeURIComponent(home.id)}?v=${version}`;
+    },
 
     async serve(homeId) {
       const started = performance.now();
       const done = (outcome: MapLog["outcome"], response: Response, error?: string) => {
+        // A map's URL changes whenever its image would (urlFor), so the browser keeps a served one for good; a failure
+        // is never kept, so the next card asks again.
+        response.headers.set("Cache-Control", response.ok ? "public, max-age=31536000, immutable" : "no-store");
         log({
           event: "map",
           outcome,

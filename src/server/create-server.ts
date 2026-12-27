@@ -315,7 +315,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     // Similar Homes fill only the places Matches leave among the first PLACES, so they never follow 50 Matches.
     const sent = [...matches.slice(0, PANEL_HOMES), ...similar].map((home) => ({
       ...home,
-      mapUrl: maps?.urlFor(home.id) ?? null,
+      mapUrl: maps?.urlFor(home) ?? null,
     }));
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };

@@ -15,7 +15,9 @@ afterEach(cleanup);
  * server's is_newest_search answers `newest`, as its own tests pin down: true for the chat's newest answer, false for an
  * earlier one, null for a chat it can't name; `serverDown` is a call that fails. refine_search answers with `refined`,
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
- * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing.
+ * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
+ * is_newest_search's answer until `answerNewest()`, and `keepsInline` is ChatGPT answering a panel request by keeping
+ * the widget in the chat.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -24,6 +26,8 @@ function fakeHost({
   refined = async () => ({ isError: true }),
   contextFails = false,
   refusedMessages = 0,
+  holdNewest = false,
+  keepsInline = false,
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -31,6 +35,8 @@ function fakeHost({
   refined?: (args: Record<string, unknown>) => Promise<ToolResult>;
   contextFails?: boolean;
   refusedMessages?: number;
+  holdNewest?: boolean;
+  keepsInline?: boolean;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -44,6 +50,9 @@ function fakeHost({
   const contexts: string[] = [];
   const messages: string[] = [];
   let refusals = 0;
+  // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
+  let releaseNewest = () => {};
+  const newestHeld = holdNewest ? new Promise<void>((resolve) => (releaseNewest = resolve)) : Promise.resolve();
   const subscribe = <T,>(all: Set<T>, listener: T) => {
     all.add(listener);
     return () => {
@@ -67,7 +76,7 @@ function fakeHost({
     onDisplayModeChange: (listener) => subscribe(modeChanges, listener),
     requestFullscreen: async () => {
       requested.push("fullscreen");
-      if (offered.includes("fullscreen")) setMode("fullscreen");
+      if (offered.includes("fullscreen") && !keepsInline) setMode("fullscreen");
     },
     callServerTool: async (name, args) => {
       toolCalls.push(name);
@@ -77,6 +86,7 @@ function fakeHost({
         return refined(args);
       }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
+      await newestHeld;
       return { structuredContent: { newest } };
     },
     updateModelContext: async (text) => {
@@ -111,6 +121,7 @@ function fakeHost({
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
+    answerNewest: () => act(async () => releaseNewest()),
   };
 }
 
@@ -153,6 +164,49 @@ function searchResult(
   };
   return { structuredContent, _meta: { homes, searchedAt } };
 }
+
+test("the widget logs each step of taking the side panel, timed from its start, without the search's words", async () => {
+  const { host, deliver } = fakeHost();
+  const marks: Record<string, unknown>[] = [];
+  render(<Widget host={host} logTiming={(mark) => marks.push(mark)} />);
+
+  await deliver(editableResult([home("4217 Berkman Dr")]));
+
+  expect(marks.map(({ step }) => step)).toEqual(["started", "result", "newest", "panelAsked", "mode", "panelAnswered"]);
+  expect(marks.find(({ step }) => step === "newest")).toMatchObject({ newest: true });
+  expect(marks.find(({ step }) => step === "mode")).toMatchObject({ mode: "fullscreen" });
+  for (const { ms } of marks) expect(ms).toBeGreaterThanOrEqual(0);
+  // Never the person's request or its Criteria (CLAUDE.md, Security).
+  expect(JSON.stringify(marks)).not.toMatch(/3 bed|Austin|600000/);
+});
+
+test("while a new search may still take the side panel, the chat shows only Opening results…, then the panel", async () => {
+  const { host, deliver, answerNewest } = fakeHost({ holdNewest: true });
+  render(<Widget host={host} />);
+
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  expect(screen.getByText("Opening results…")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Homes" })).toBeNull();
+  await answerNewest();
+  expect(screen.getByRole("region", { name: "Results panel" })).toBeTruthy();
+  expect(screen.queryByText("Opening results…")).toBeNull();
+});
+
+test.each([
+  ["the server says it isn't the newest", { newest: false }, Date.now()],
+  ["it is too old, where the server can't name the chat", { newest: null }, Date.now() - 10 * 60_000],
+  ["ChatGPT keeps it in the chat when it asks", { keepsInline: true }, Date.now()],
+])("a search shows its carousel in the chat once %s", async (_, host, searchedAt) => {
+  const fake = fakeHost(host);
+  render(<Widget host={fake.host} />);
+
+  await fake.deliver(searchResult([home("4217 Berkman Dr")], undefined, searchedAt));
+
+  expect(screen.queryByText("Opening results…")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Results panel" })).toBeNull();
+  expect(screen.getByRole("list", { name: "Homes" })).toBeTruthy();
+});
 
 test("every search result asks ChatGPT for the side panel as it arrives", async () => {
   const { host, requested, deliver } = fakeHost();
