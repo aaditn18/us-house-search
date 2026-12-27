@@ -85,7 +85,7 @@ async function startWithMaps(
     publicUrl: "https://homes.example.dev",
     geoapifyKey,
     cacheDir,
-    homes: cachedHomes({ cacheDir, now }),
+    homes: cachedHomes(cachedListings({ cacheDir, now })),
     fetch: geoapify.fetch,
     log: (entry) => logged.push(entry),
   });

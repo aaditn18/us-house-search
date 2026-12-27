@@ -1,5 +1,6 @@
-import { readdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { cachedNames } from "../cache/api-cache.ts";
 import type { Home, HomeFacts, HomeId } from "./home.ts";
 import { homesFromRentCast } from "./rentcast-listing.ts";
 import { cachedCities, createRentCastProvider, type NoSnapshot, type Snapshot } from "./rentcast-snapshots.ts";
@@ -21,13 +22,18 @@ export function cachedListings({
   const provider = createRentCastProvider({ cacheDir, apiKey: undefined, live: false, ...(now ? { now } : {}) });
   const listings = (found: Snapshot | NoSnapshot) => ("missing" in found ? [] : found.listings);
   const dir = join(cacheDir, "rentcast");
-  // Each saved answer's name and when it was last written: a new or refreshed Snapshot changes it.
+  // Each saved answer's name and when it was last written: a new or refreshed Snapshot changes it. A file renamed
+  // over between the listing and its stat is stamped as gone; the next lookup sees its new time.
   const stamp = async () => {
-    const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return [];
-      throw error;
-    });
-    const times = await Promise.all(names.map(async (name) => `${name}@${(await stat(join(dir, name))).mtimeMs}`));
+    const times = await Promise.all(
+      (await cachedNames(dir)).map(async (name) => {
+        const written = await stat(join(dir, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        });
+        return `${name}@${written?.mtimeMs ?? "gone"}`;
+      }),
+    );
     return times.sort().join();
   };
   let parsed: { stamp: string; listings: Promise<CachedListings> } | null = null;
@@ -61,8 +67,7 @@ export function cachedListings({
   };
 }
 
-/** Every Home in the cached Snapshots of every cached city, as cachedListings reads them. */
-export function cachedHomes(settings: { cacheDir: string; now?: () => Date }): () => Promise<Home[]> {
-  const read = cachedListings(settings);
+/** Every Home that one cachedListings reader holds, so the maps and the Quick Look share one parsed copy. */
+export function cachedHomes(read: () => Promise<CachedListings>): () => Promise<Home[]> {
   return async () => [...(await read()).values()].map(({ home }) => home);
 }

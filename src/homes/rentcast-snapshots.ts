@@ -1,7 +1,14 @@
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
+import {
+  cachedNames,
+  cacheFile,
+  DAY_MS,
+  type RequestCap,
+  readJson,
+  requestLedger,
+  writeWhole,
+} from "../cache/api-cache.ts";
 import { type City, cityOf, partsOf } from "./cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
@@ -115,10 +122,15 @@ export function createRentCastProvider({
     return { request, fetchedAt: now().toISOString(), ...answer.data };
   }
 
-  // Two first searches of one city and kind at once share one request.
+  // Two first searches of one city and kind at once share one request, and its answer is saved once.
   const pending = new Map<string, Promise<SavedResponse | { error: string }>>();
   const sendOnce = (request: SavedResponse["request"], key: string, file: string) => {
-    const sending = pending.get(file) ?? send(request, key).finally(() => pending.delete(file));
+    const saved = async () => {
+      const fetched = await send(request, key);
+      if (!("error" in fetched)) await writeWhole(file, fetched);
+      return fetched;
+    };
+    const sending = pending.get(file) ?? saved().finally(() => pending.delete(file));
     pending.set(file, sending);
     return sending;
   };
@@ -146,8 +158,6 @@ export function createRentCastProvider({
           ? { ...toSnapshot(cached, "stale", ageInDays(cached)), error }
           : { missing: "unavailable", error };
       }
-      // A shared answer is written by each search that waited for it: the same file, whole each time.
-      await writeWhole(file, fetched);
       return toSnapshot(fetched, "live", 0);
     },
     requestsUsed: () => ledger.used(),
@@ -157,26 +167,26 @@ export function createRentCastProvider({
 /** The cities with a saved RentCast answer in the cache, each read from the request saved with it. */
 export async function cachedCities(cacheDir: string): Promise<City[]> {
   const dir = join(cacheDir, "rentcast");
-  const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
   const cities = await Promise.all(
-    names
-      .filter((name) => name.endsWith(".json"))
-      .map(async (name) => {
-        // A damaged file names no city; a search of that city fetches it again.
-        const saved = await readSaved(join(dir, name)).catch(() => null);
-        const params = saved ? new URL(saved.request.url).searchParams : null;
-        return params ? cityOf(`${params.get("city") ?? ""}, ${params.get("state") ?? ""}`) : null;
-      }),
+    (await cachedNames(dir)).map(async (name) => {
+      // A damaged file names no city, and readSaved says so; a search of that city fetches it again.
+      const saved = await readSaved(join(dir, name));
+      const params = saved && URL.canParse(saved.request.url) ? new URL(saved.request.url).searchParams : null;
+      return params ? cityOf(`${params.get("city") ?? ""}, ${params.get("state") ?? ""}`) : null;
+    }),
   );
   return [...new Set(cities.filter((city) => city !== null))];
 }
 
+// A saved answer, or null when there is none or it is damaged, so a damaged one is fetched again rather than failing
+// every search and Home lookup that reads it.
 async function readSaved(file: string): Promise<SavedResponse | null> {
-  const saved = await readJson(file);
-  return saved === null ? null : savedResponse.parse(saved);
+  const json = await readJson(file).catch(() => undefined);
+  if (json === null) return null;
+  const saved = savedResponse.safeParse(json);
+  if (saved.success) return saved.data;
+  console.error(`A saved RentCast answer is damaged, so it counts as missing: ${file}`);
+  return null;
 }
 
 function toSnapshot(saved: SavedResponse, source: Source, ageDays: number): Snapshot {

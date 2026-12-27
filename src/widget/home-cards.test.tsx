@@ -822,6 +822,19 @@ test("switching the City applies it and clears the ZIPs, which belong to the old
   ]);
 });
 
+test("typing back the search's own city, in any casing, brings its ZIPs back, so fixing a typo loses nothing", () => {
+  const criteria: Criteria = { ...austinForSale, zips: { codes: ["78704"], priority: "must" } };
+  const refinements = openEditor(criteria, []);
+
+  setValue(row("City").getByRole("textbox"), "Austin, T");
+  expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("");
+  setValue(row("City").getByRole("textbox"), "austin, tx");
+  expect((row("ZIPs").getByLabelText("ZIP codes") as HTMLInputElement).value).toBe("78704");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({ ...criteria, city: "austin, TX" });
+});
+
 test("while a Refinement is updating, the chips don't open the editor, so no edit is lost", () => {
   render(<HomeCards {...editable()} onRefine={() => {}} refining="updating" />);
 

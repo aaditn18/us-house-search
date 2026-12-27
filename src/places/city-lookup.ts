@@ -5,14 +5,15 @@ import { type City, cityOf, partsOf } from "../homes/cities.ts";
 import type { Point } from "./geoapify-places.ts";
 
 /** A city's area as west, south, east and north, reaching a little past the city. */
-export type Bounds = { west: number; south: number; east: number; north: number };
+export type CityBounds = { west: number; south: number; east: number; north: number };
 
 /** Where a city is: its centre, which addresses are searched near, and its bounds, which places are listed within. */
-export type CityArea = { city: City; center: Point; bounds: Bounds };
+export type CityArea = { city: City; center: Point; bounds: CityBounds };
 
 /**
  * A city as found: its official spelling, and its area when it was looked up; null when it couldn't be (no key, or the
- * lookup failed), so the search goes on under the name as typed. Or no US city by that name at all.
+ * lookup failed), so the search goes on under the name as typed, its lower-case words capitalized. Or no US city by that
+ * name at all.
  */
 export type Located = { city: City; area: CityArea | null } | { notFound: City };
 
@@ -36,6 +37,8 @@ export type CityLookupSettings = {
   now?: () => Date;
 };
 
+// Enough for a city whose name other states share, should Geoapify rank another state's first.
+const RESULTS = 5;
 // As long as the lists of places, which the bounds are drawn for.
 const EXPIRES_AFTER_DAYS = 90;
 // About 7 miles: a Home at the city's edge still finds the places across the line, as Austin's hand-drawn area did.
@@ -68,8 +71,8 @@ export function createCityLookup({
   now = () => new Date(),
 }: CityLookupSettings): CityLookup {
   const dir = join(cacheDir, "geoapify", "cities");
-  // Two searches of one new city at once share one lookup.
-  const pending = new Map<City, Promise<Located>>();
+  // Two searches of one new city at once share one lookup, whatever its casing.
+  const pending = new Map<string, Promise<Located>>();
 
   async function send(request: SavedAnswer["request"], key: string): Promise<SavedAnswer | { error: string }> {
     const withKey = new URL(request.url);
@@ -83,11 +86,12 @@ export function createCityLookup({
   }
 
   async function lookUp(city: City, key: string): Promise<Located> {
+    // In lower case, so every casing of a city shares one saved answer.
     const params = new URLSearchParams({
-      text: city,
+      text: city.toLowerCase(),
       type: "city",
       filter: "countrycode:us",
-      limit: "1",
+      limit: String(RESULTS),
       format: "json",
     });
     // The request without its key, which is what gets hashed and saved.
@@ -101,7 +105,8 @@ export function createCityLookup({
     const durationMs = Math.round(performance.now() - started);
     if ("error" in fetched) {
       log({ event: "city_lookup", outcome: "failed", error: fetched.error, durationMs });
-      return { city, area: null };
+      // An expired answer still knows where the city is: a city's bounds outlast Geoapify's outage.
+      return read.success ? located(city, read.data) : asTyped(city);
     }
     await writeWhole(file, fetched);
     const found = located(city, fetched);
@@ -111,20 +116,32 @@ export function createCityLookup({
 
   return {
     find(city) {
-      if (!geoapifyKey) return Promise.resolve({ city, area: null });
-      const lookup = pending.get(city) ?? lookUp(city, geoapifyKey).finally(() => pending.delete(city));
-      pending.set(city, lookup);
+      if (!geoapifyKey) return Promise.resolve(asTyped(city));
+      const key = city.toLowerCase();
+      const lookup = pending.get(key) ?? lookUp(city, geoapifyKey).finally(() => pending.delete(key));
+      pending.set(key, lookup);
       return lookup;
     },
   };
 }
 
-// The city the answer found, under Geoapify's spelling, or none when its first result is no city in that state.
+// A city with no lookup to spell it: RentCast's city is case-sensitive, so a word typed all in lower case gets its
+// capital, and any other ("McAllen") is kept as typed.
+function asTyped(city: City): Located {
+  const { city: name, state } = partsOf(city);
+  const words = name.replaceAll(/\b[a-z]+\b/g, (word) => word[0]?.toUpperCase() + word.slice(1));
+  return { city: `${words}, ${state}`, area: null };
+}
+
+// The city the answer found, under Geoapify's spelling: its first result that is a city in the state asked for, or none.
 function located(asked: City, { body }: SavedAnswer): Located {
-  const result = cityResult.safeParse(body.results[0]);
-  const city = result.success ? cityOf(`${result.data.city}, ${result.data.state_code}`) : null;
-  if (!result.success || !city || partsOf(city).state !== partsOf(asked).state) return { notFound: asked };
-  const { lon, lat, bbox } = result.data;
+  const { state } = partsOf(asked);
+  const result = body.results
+    .map((entry) => cityResult.safeParse(entry))
+    .find((parsed) => parsed.success && parsed.data.state_code.toUpperCase() === state)?.data;
+  const city = result ? cityOf(`${result.city}, ${result.state_code}`) : null;
+  if (!result || !city) return { notFound: asked };
+  const { lon, lat, bbox } = result;
   const bounds = {
     west: Math.min(bbox.lon1, bbox.lon2) - PAD_DEGREES,
     south: Math.min(bbox.lat1, bbox.lat2) - PAD_DEGREES,

@@ -81,6 +81,11 @@ were fetched and whether they hold every **Listing** that search matches. A Snap
 is a **Sample**.
 _Avoid_: cache, cached set, city cache, dump
 
+**City Area**:
+Where a searched US city is, as its lookup finds it: its official spelling, its centre, which **Commute Location**
+addresses are searched near, and its bounds, padded a little past the city, which **Everyday Places** are listed within.
+_Avoid_: city box, region, coverage
+
 **Criterion**:
 One condition from the person's request that a **Home** is checked against, such as 3+ beds or under $600k, marked
 **Must-have** or **Nice-to-have**. A search's Criteria are all of them together.

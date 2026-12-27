@@ -215,6 +215,10 @@ export type ZillowListingLog = {
 };
 
 /** How a search_homes call ended. */
+// What ChatGPT is told to do when a search has no city.
+const MISSING_CITY =
+  "pass the US city the person named, with its two-letter state, as 'City, ST', or ask them which city and state they mean.";
+
 export type Outcome =
   "results" | "askedForCity" | "cityNotFound" | "noListings" | "mismatch" | "notCached" | "unavailable" | "failed";
 
@@ -402,9 +406,16 @@ export async function createServer({
     refines: number | null = null,
   ) => {
     const reply = replyFor(entry, { query, uncheckedRequests }, searched);
+    // What the chat remembers of this answer: its map, and, for a panel's Refinement, the Criteria a reload runs again.
+    const remember = (criteria: Criteria, map: ResultsMap | null) =>
+      chat?.shows(refines ?? searched.searchedAt, {
+        map,
+        refinement: refines === null ? null : { criteria, uncheckedRequests },
+      });
     // The city first, so a misspelled one costs no RentCast request, and a found one is searched under its own spelling.
     const located = await cities.find(asked.city);
     if ("notFound" in located) {
+      remember(asked, null);
       const summary = `No US city called ${located.notFound}. Check the spelling.`;
       const result = { city: located.notFound, criteria: asked, summary, ...nothing, title: titleFor(asked) };
       return reply("cityNotFound", { ...result, chips: chipsFor(asked, uncheckedRequests) });
@@ -412,11 +423,6 @@ export async function createServer({
     const criteria = { ...asked, city: located.city };
     // A city that couldn't be looked up has no area to find its places or addresses in, so neither can be checked.
     const { area } = located;
-    const remember = (map: ResultsMap | null) =>
-      chat?.shows(refines ?? searched.searchedAt, {
-        map,
-        refinement: refines === null ? null : { criteria, uncheckedRequests },
-      });
     const { city } = criteria;
     const change = chat?.last ? changeBetween(chat.last, criteria) : null;
     chat?.accept(criteria);
@@ -424,7 +430,7 @@ export async function createServer({
     const found = await provider.snapshot(city, kindFor[criteria.status]);
     if (found.error) entry.errors = [found.error];
     if (!isSnapshot(found)) {
-      remember(null);
+      remember(criteria, null);
       const unavailable = found.missing === "unavailable";
       const summary = unavailable
         ? `${city} listings can't be loaded right now, so there are no homes to show.`
@@ -440,7 +446,7 @@ export async function createServer({
     Object.assign(entry, { source, ageDays, skipped: parsed.skipped, skippedFields: parsed.skippedFields });
     // A real city RentCast has nothing listed in: "none match" would send the person loosening Criteria for nothing.
     if (parsed.homes.length === 0 && parsed.skipped === 0) {
-      remember(null);
+      remember(criteria, null);
       const summary = `RentCast lists no homes ${criteria.status === "forSale" ? "for sale" : "for rent"} in ${city}.`;
       const chips = chipsFor(criteria, uncheckedRequests);
       const result = { city, criteria, summary, ...nothing, chips, title: titleFor(criteria), change };
@@ -489,7 +495,7 @@ export async function createServer({
     // Loaded while ChatGPT gets round to calling the map tool, since a new picture took 5 s (spec #89's spike). A chat
     // without ids gets no map, so it costs no picture.
     if (chat && maps && mapPages[0]) void maps.loadAhead(mapPages[0].view);
-    remember(mapPages[0] ?? null);
+    remember(criteria, mapPages[0] ?? null);
     const staleDays = source === "stale" ? ageDays : null;
     const coverage = { checked: parsed.homes.length, listings: found.total, complete: found.complete };
     // Must-have ZIPs narrow the place, so the line names them where it says where the Homes are.
@@ -623,10 +629,12 @@ export async function createServer({
         const { uncheckedRequests } = args;
         // The schema has already checked a city given: one with no state never gets here.
         const { city } = args.criteria;
+        // ChatGPT left the city out: it fills it in from the person's words, or asks them, as the schema says of a
+        // city with no state. The query is never searched for a city, since any word may be one.
         if (!city) {
-          const summary = "Which city, and which state?";
-          const reply = replyFor(entry, { query, uncheckedRequests }, searched);
-          return reply("askedForCity", { city: null, criteria: null, summary, ...nothing });
+          entry.outcome = "askedForCity";
+          const text = `criteria.city is missing: ${MISSING_CITY}`;
+          return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const criteria = toCriteria(city, args.criteria);
         // An exact repeat of a query and Criteria this chat had rejected is accepted, with or without a reason, so
@@ -730,7 +738,7 @@ export async function createServer({
         const { city } = args.criteria;
         if (!city) {
           entry.outcome = "askedForCity";
-          const text = "criteria.city is needed: the panel's search always has a city.";
+          const text = `criteria.city is missing: ${MISSING_CITY}`;
           return { content: [{ type: "text" as const, text }], isError: true, _meta: searched };
         }
         const { uncheckedRequests } = args;

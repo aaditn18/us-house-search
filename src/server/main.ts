@@ -36,7 +36,9 @@ await readWidgetHtml("home-cards").catch((error: NodeJS.ErrnoException) => {
 
 // One JSON line per call, so the log can be parsed later without a logging library.
 const log = (entry: object) => console.log(JSON.stringify(entry));
-const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(rentCast), log });
+// One parsed copy of every cached Home, which the maps, the Quick Look and startup all read.
+const listings = cachedListings(rentCast);
+const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(listings), log });
 // A refill by fill-snapshots while the server was down may have dropped Homes: their saved maps go now.
 await mapImages?.prune().catch((error: unknown) => console.error("Map cleanup failed:", error));
 
@@ -47,7 +49,7 @@ createHttpServer({
   provider: createRentCastProvider(rentCast),
   maps: mapImages,
   memory: createChatMemory(),
-  cached: cachedListings(rentCast),
+  cached: listings,
   places: everydayPlaces,
   commutes: createCommuteTimes({ ...places, log }),
   cities,
@@ -61,7 +63,7 @@ createHttpServer({
 
 // Each cached Home's closest Everyday Places are worked out while the server already answers, in every city the cache
 // holds. A city never searched has no cached Homes, so its lists cost nothing until its first Snapshot.
-const homes = await cachedHomes(rentCast)().catch((error: unknown) => {
+const homes = await cachedHomes(listings)().catch((error: unknown) => {
   console.error("Everyday Places couldn't be prepared:", error);
   return [];
 });

@@ -46,7 +46,7 @@ async function startApp({
     publicUrl: "https://homes.example.dev",
     geoapifyKey,
     cacheDir,
-    homes: cachedHomes({ cacheDir, now }),
+    homes: cachedHomes(cachedListings({ cacheDir, now })),
     fetch: geoapify.fetch,
     now,
     log,

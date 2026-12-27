@@ -1,6 +1,6 @@
 # Demo script
 
-A ten-minute walk through the app in ChatGPT, over three cities: Austin, TX, Denver, CO and Raleigh, NC. Any US city
+A five-minute walk through the app in ChatGPT, over three cities: Austin, TX, Denver, CO and Raleigh, NC. Any US city
 works the same way; these three are only the ones warmed up ahead.
 
 ## Warm-up, an hour before
@@ -20,7 +20,7 @@ both ahead of time, so nothing in the demo waits.
 
    Each costs 2 RentCast requests and 1 Geoapify city lookup, or nothing while its Snapshots are under 14 days old.
    Each line ends with the count of RentCast requests in the last 31 days.
-3. Restart the server (`fly deploy`, or `npm run dev` again). At startup it works out the Everyday Places of every
+3. Restart the server (`fly apps restart`, or `npm run dev` again). At startup it works out the Everyday Places of every
    cached city; the log shows a `place_list` line for each list of places, then `road_miles` lines for the
    distances. Wait until the log goes quiet.
 4. In ChatGPT, refresh the app's tools in its settings, then run one search per city in a throwaway chat.

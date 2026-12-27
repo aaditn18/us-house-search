@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cityOf } from "../homes/cities.ts";
 import {
   type Change,
   type CriterionId,
@@ -354,14 +355,16 @@ export function CriteriaEditor({
             aria-label="City"
             value={form.city}
             // A ZIP and a Commute Location belong to one city, so a new City starts with none (the owner's decisions in
-            // #54 and #82), from the first letter that changes it.
+            // #54 and #82). Typing the search's own city back, in any casing, brings its own back.
             onChange={(event) => {
               const city = event.target.value;
+              const own = cityOf(city)?.toLowerCase() === search.criteria.city.toLowerCase();
+              const opened = formOf(search, addresses);
               setForm((last) => ({
                 ...last,
                 city,
-                ...(city === search.criteria.city
-                  ? {}
+                ...(own
+                  ? { zips: opened.zips, commutes: opened.commutes }
                   : { zips: { text: "", priority: last.zips.priority }, commutes: [] }),
               }));
             }}

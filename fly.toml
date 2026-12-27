@@ -2,11 +2,9 @@
 app = "us-house-search"
 primary_region = "iad"
 
-[build]
-
+# CACHE_DIR is /data/api, set in the Dockerfile, on the volume below.
 [env]
   PORT = "8000"
-  CACHE_DIR = "/data/api"
   RENTCAST_LIVE = "on"
   # The address ChatGPT loads map images from: the app's own, so change it with the app's name.
   PUBLIC_URL = "https://us-house-search.fly.dev"

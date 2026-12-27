@@ -1,7 +1,7 @@
 // The repo's API cache convention (CLAUDE.md, External APIs): one JSON file per response under
 // CACHE_DIR/<provider>/, named by the SHA-256 of the request's method, URL and body.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 
@@ -20,6 +20,15 @@ export async function readJson(file: string): Promise<unknown> {
     throw error;
   });
   return text === null ? null : JSON.parse(text);
+}
+
+/** The names of the cached answers in one folder, leaving out a write still in progress; none when there is no folder. */
+export async function cachedNames(dir: string): Promise<string[]> {
+  const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return names.filter((name) => name.endsWith(".json"));
 }
 
 /**

@@ -3,7 +3,7 @@
 // misspelled one costs nothing. Each Snapshot missing or older than 14 days costs one RentCast request; a fresh one
 // costs nothing.
 
-import { cachedHomes } from "../homes/cached-homes.ts";
+import { cachedHomes, cachedListings } from "../homes/cached-homes.ts";
 import { cityOf } from "../homes/cities.ts";
 import { COUNTED, createRentCastProvider, type ListingKind } from "../homes/rentcast-snapshots.ts";
 import { createMaps } from "../maps/geoapify-maps.ts";
@@ -41,6 +41,11 @@ for (const kind of ["sale", "rental"] satisfies ListingKind[]) {
   console.log(`${city} ${kind}: ${records} Listings (${snapshot.source}${part}).${stale}`);
 }
 // The refill may have dropped Homes, so their saved maps go too.
-const mapImages = createMaps({ ...maps, cacheDir: rentCast.cacheDir, homes: cachedHomes(rentCast), log: () => {} });
+const mapImages = createMaps({
+  ...maps,
+  cacheDir: rentCast.cacheDir,
+  homes: cachedHomes(cachedListings(rentCast)),
+  log: () => {},
+});
 await mapImages?.prune();
 console.log(`RentCast requests in the last ${COUNTED.days} days: ${await provider.requestsUsed()}.`);

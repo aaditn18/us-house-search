@@ -119,7 +119,7 @@ first fetch of a city live in its process.
 fly launch --no-deploy --copy-config   # once: pick the app's name, then set PUBLIC_URL in fly.toml to match
 fly volumes create cache --size 1      # once, in the app's region
 fly secrets set RENTCAST_API_KEY=… GEOAPIFY_API_KEY=… OPENROUTESERVICE_API_KEY=…
-fly deploy
+fly deploy --ha=false                  # one machine: a volume attaches to one, and so does Chat Memory
 ```
 
 Then add `https://<app>.fly.dev/mcp` in ChatGPT, as in step 3 above. `fly.toml` turns `RENTCAST_LIVE` on. The demo
