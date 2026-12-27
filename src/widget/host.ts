@@ -29,6 +29,11 @@ export type Host = {
   updateModelContext: (text: string) => Promise<void>;
   /** Sends text to the chat as the person's own message; fails when ChatGPT refuses it. */
   sendMessage: (text: string) => Promise<void>;
+  /**
+   * Opens a link in the person's browser, outside the widget, through MCP Apps' openLink, never ChatGPT's own
+   * openExternal (spec #68, Plan Changes); fails when ChatGPT refuses it.
+   */
+  openLink: (url: string) => Promise<void>;
 };
 
 function listeners<T extends unknown[]>() {
@@ -98,5 +103,23 @@ export function hostFrom(app: App): Host {
       const { isError } = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
       if (isError) throw new Error("ChatGPT refused the chat message.");
     },
+    openLink: async (url) => {
+      const { isError } = await app.openLink({ url });
+      if (isError) throw new Error("ChatGPT refused to open the link.");
+    },
   };
+}
+
+/**
+ * Keeps the CSS variable --safe-area-bottom at the bottom safe area ChatGPT reports in its host context, 0 when it
+ * reports none, so the Quick Look's foot clears any controls ChatGPT floats over the widget (spec #68, Plan Changes).
+ * Call it once the bridge has connected, when the first context has arrived.
+ */
+export function followSafeArea(app: App, root: { style: { setProperty(name: string, value: string): void } }) {
+  const apply = (bottom: number) => root.style.setProperty("--safe-area-bottom", `${bottom}px`);
+  apply(app.getHostContext()?.safeAreaInsets?.bottom ?? 0);
+  // ChatGPT sends only the fields that changed, so a change without insets keeps the last ones.
+  app.addEventListener("hostcontextchanged", ({ safeAreaInsets }) => {
+    if (safeAreaInsets) apply(safeAreaInsets.bottom);
+  });
 }

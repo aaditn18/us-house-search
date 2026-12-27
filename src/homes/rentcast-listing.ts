@@ -1,5 +1,16 @@
 import { z } from "zod";
-import type { Dollars, Home, HomeId, IsoDateTime, PropertyType, SquareFeet, Status } from "./home.ts";
+import { handoffUrl } from "./handoff.ts";
+import type {
+  Dollars,
+  Home,
+  HomeFacts,
+  HomeId,
+  IsoDateTime,
+  ListingEvent,
+  PropertyType,
+  SquareFeet,
+  Status,
+} from "./home.ts";
 
 // A fact RentCast may leave out of a record; we keep it as null so the card can say "unknown".
 const optionalFact = z
@@ -10,6 +21,41 @@ const optionalFact = z
 // A date RentCast may leave out or garble: kept as null, never a reason to skip the record. Both date fields share it,
 // so they stay equally lenient.
 const optionalDate = z.iso.datetime().nullish().catch(null);
+
+// A fact only the Quick Look shows: one RentCast leaves out or garbles is unknown, never a reason to skip the record.
+const lenientNumber = z
+  .number()
+  .nullish()
+  .catch(null)
+  .transform((value) => value ?? null);
+const lenientText = z
+  .string()
+  .min(1)
+  .nullish()
+  .catch(null)
+  .transform((value) => value ?? null);
+
+// One event of RentCast's history, keyed by the day it was listed; an unreadable one is left out, not the record.
+const historyEvent = z.object({
+  event: z.string().min(1),
+  price: lenientNumber,
+  removedDate: optionalDate.transform((date) => date ?? null),
+});
+const history = z
+  .record(z.string(), z.unknown())
+  .nullish()
+  .catch(null)
+  .transform((events): ListingEvent[] | null => {
+    if (!events) return null;
+    const read = Object.entries(events).flatMap(([date, value]) => {
+      const parsed = historyEvent.safeParse(value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !parsed.success) return [];
+      const { event, price, removedDate } = parsed.data;
+      return [{ date, event, price: price as Dollars | null, removedDate: removedDate as IsoDateTime | null }];
+    });
+    // ISO days sort as text; newest first.
+    return read.length === 0 ? null : read.sort((a, b) => b.date.localeCompare(a.date));
+  });
 
 // RentCast's property types, as its listings schema spells them.
 const propertyTypes = new Map<string, PropertyType>([
@@ -51,16 +97,34 @@ const listing = z.object({
   lastSeenDate: optionalDate
     // 0 (1970), not -Infinity, so two undated records compare as equal rather than NaN.
     .transform((date) => (date ? Date.parse(date) : 0)),
+  yearBuilt: lenientNumber,
+  lotSize: lenientNumber,
+  hoa: z
+    .object({ fee: z.number() })
+    .nullish()
+    .catch(null)
+    .transform((hoa) => hoa?.fee ?? null),
+  daysOnMarket: lenientNumber,
+  mlsName: lenientText,
+  mlsNumber: lenientText,
+  county: lenientText,
+  history,
 });
 
 /** RentCast's sale and long-term rental listings responses, as returned by its two endpoints. */
 export type RentCastListings = { forSale: unknown; forRent: unknown };
 
 /**
- * The Homes parsed from RentCast, how many records were skipped for lacking a field a Home needs, and the distinct
- * field paths that made them skip (never the values, so a log line holds no address).
+ * The Homes parsed from RentCast, each one's facts for the Quick Look, how many records were skipped for lacking a
+ * field a Home needs, and the distinct field paths that made them skip (never the values, so a log line holds no
+ * address).
  */
-export type ParsedListings = { homes: Home[]; skipped: number; skippedFields: string[] };
+export type ParsedListings = {
+  homes: Home[];
+  facts: Map<HomeId, HomeFacts>;
+  skipped: number;
+  skippedFields: string[];
+};
 
 /**
  * Turns RentCast's sale and rental listings responses into Homes, the most recently seen first.
@@ -74,16 +138,21 @@ export function homesFromRentCast({ forSale, forRent }: RentCastListings): Parse
   const skippedFields = new Set<string>();
   const parsed = records.flatMap(({ record, status }) => {
     const result = listing.safeParse(record);
-    if (result.success) return [{ seen: result.data.lastSeenDate, home: toHome(result.data, status) }];
+    if (result.success) {
+      const { data } = result;
+      return [{ seen: data.lastSeenDate, home: toHome(data, status), facts: toFacts(data) }];
+    }
     for (const issue of result.error.issues) skippedFields.add(issue.path.join(".") || "(record)");
     return [];
   });
   // A stable sort keeps sales before rentals on a tie, so the first Listing kept per id is the one that wins.
   parsed.sort((a, b) => b.seen - a.seen);
-  const byId = new Map<HomeId, Home>();
-  for (const { home } of parsed) if (!byId.has(home.id)) byId.set(home.id, home);
+  const byId = new Map<HomeId, (typeof parsed)[number]>();
+  for (const kept of parsed) if (!byId.has(kept.home.id)) byId.set(kept.home.id, kept);
+  const kept = [...byId.values()];
   return {
-    homes: [...byId.values()],
+    homes: kept.map(({ home }) => home),
+    facts: new Map(kept.map(({ home, facts }) => [home.id, facts])),
     skipped: records.length - parsed.length,
     skippedFields: [...skippedFields].sort(),
   };
@@ -98,6 +167,13 @@ function tagged(response: unknown, status: Status) {
 
 // The parse above is where these values cross the trust boundary, so this is the one place they get their brands.
 function toHome(record: z.infer<typeof listing>, status: Status): Home {
+  // The unit (addressLine2) keeps two apartments in one building apart.
+  const address = {
+    line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
+    city: record.city,
+    state: record.state,
+    zip: record.zipCode,
+  };
   return {
     id: record.id as HomeId,
     status,
@@ -107,17 +183,27 @@ function toHome(record: z.infer<typeof listing>, status: Status): Home {
     beds: record.bedrooms,
     baths: record.bathrooms,
     squareFeet: record.squareFootage as SquareFeet | null,
-    // The unit (addressLine2) keeps two apartments in one building apart.
-    address: {
-      line: [record.addressLine1, record.addressLine2].filter(Boolean).join(", "),
-      city: record.city,
-      state: record.state,
-      zip: record.zipCode,
-    },
+    address,
     location: { lat: record.latitude, lng: record.longitude },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: handoffUrl(address),
     matchReasons: [],
     similar: false,
+  };
+}
+
+function toFacts(record: z.infer<typeof listing>): HomeFacts {
+  const { price, squareFootage } = record;
+  return {
+    yearBuilt: record.yearBuilt,
+    lotSize: record.lotSize as SquareFeet | null,
+    hoaFee: record.hoa as Dollars | null,
+    pricePerSquareFoot: squareFootage ? ((Math.round((price / squareFootage) * 100) / 100) as Dollars) : null,
+    daysOnMarket: record.daysOnMarket,
+    mlsName: record.mlsName,
+    mlsNumber: record.mlsNumber,
+    county: record.county,
+    history: record.history,
   };
 }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { RESOURCE_MIME_TYPE, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { CachedListings } from "../homes/cached-homes.ts";
 import { cheaperMax } from "../homes/cheaper-max.ts";
 import { type CoveredCity, cityNames, coveredCityIn } from "../homes/covered-cities.ts";
 import {
@@ -14,8 +15,18 @@ import {
   titleFor,
 } from "../homes/criteria.ts";
 import { criteriaInput, statusOrder, toCriteria, uncheckedInput } from "../homes/criteria-input.ts";
+import { HANDOFF_ORIGIN } from "../homes/handoff.ts";
 import { type Headline, headlineFor } from "../homes/headline.ts";
-import type { Home, HomeRef, Searched, SearchResult, Status, WidgetHomes } from "../homes/home.ts";
+import type {
+  Home,
+  HomeRef,
+  OpenHome,
+  Searched,
+  SearchResult,
+  Status,
+  WidgetHomes,
+  ZillowListing,
+} from "../homes/home.ts";
 import { matchHomes, PANEL_HOMES, PLACES } from "../homes/match-homes.ts";
 import {
   checkQuery,
@@ -27,6 +38,7 @@ import {
 import { homesFromRentCast } from "../homes/rentcast-listing.ts";
 import type { ListingKind, ListingsProvider, NoSnapshot, Snapshot, Source } from "../homes/rentcast-snapshots.ts";
 import type { Maps } from "../maps/geoapify-maps.ts";
+import type { ListingPhotos, PhotoLookup } from "../photos/serpapi-photos.ts";
 import type { Chat, ChatIds, ChatMemory } from "./chat-memory.ts";
 
 const count = new Intl.NumberFormat("en-US");
@@ -128,12 +140,43 @@ export type ServerInputs = {
   provider: ListingsProvider;
   /** Reads the widget's complete HTML document, once per request, so a new build is served without a restart. */
   readWidgetHtml: () => Promise<string>;
-  /** Receives one entry per search_homes or refine_search call. */
-  log: (entry: SearchLog) => void;
+  /** Receives one entry per search_homes, refine_search, open_home or zillow_listing call. */
+  log: (entry: SearchLog | OpenHomeLog | ZillowListingLog) => void;
   /** Map images for the cards, or null when maps are off. */
   maps: Maps | null;
   /** Each chat's latest Criteria and rejected searches, shared by every request the process serves. */
   memory: ChatMemory;
+  /** Every cached Home and its facts, read with live fetching off, which open_home looks a Home up in. */
+  cached: () => Promise<CachedListings>;
+  /** Listing photos for the Quick Look, or null when they are off (ADR 0006). */
+  photos: ListingPhotos | null;
+};
+
+/**
+ * What each open_home call logs: how it ended and how long it took. Never the Home's id or address, the chat's ids or
+ * the search, so no Home is ever tied to a person.
+ */
+export type OpenHomeLog = { event: "open_home"; outcome: "details" | "unknownHome" | "failed"; durationMs: number };
+
+/**
+ * What each zillow_listing call logs: how the lookup ended, and why when no photos came, how many came, and the SerpApi
+ * requests used. Never the Home's id or address, the photos' addresses, the chat's ids or the search.
+ */
+export type ZillowListingLog = {
+  event: "zillow_listing";
+  /**
+   * How the lookup ended for the photos alone; whether a description came is the description field. off: photos are
+   * off, so nothing was looked up; noPhotos: they are on and none came, for the reason given.
+   */
+  outcome: "photosFromCache" | "photosFetched" | "noPhotos" | "off" | "unknownHome" | "failed";
+  noPhotos?: Extract<PhotoLookup, { noPhotos: unknown }>["noPhotos"] | "none";
+  /** How many listing photos the answer holds. */
+  photos: number;
+  /** Whether the answer holds Zillow's description, which the Quick Look then shows. */
+  description: boolean;
+  /** SerpApi requests the app sent in the cap's 31-day window, or null when photos are off. */
+  requestsUsed: number | null;
+  durationMs: number;
 };
 
 /** How a search_homes call ended. */
@@ -221,15 +264,34 @@ function replyFor(
 }
 
 /** Builds the US House Search MCP server: the search_homes tool and its widget. */
-export async function createServer({ provider, readWidgetHtml, log, maps, memory }: ServerInputs): Promise<McpServer> {
+export async function createServer({
+  provider,
+  readWidgetHtml,
+  log,
+  maps,
+  memory,
+  cached,
+  photos,
+}: ServerInputs): Promise<McpServer> {
   const widgetHtml = await readWidgetHtml();
   const server = new McpServer({ name: "us-house-search", version: "0.0.0" });
-  // The widget's script is inlined, so the only origin it loads anything from is ours, for the map images.
-  const csp = { resourceDomains: maps ? [maps.origin] : [] };
+  // The widget's script is inlined, so it loads images only from our origin, for the maps, and from Zillow's image
+  // servers when listing photos are on, which are shown from there and never copied (ADR 0006).
+  const csp = { resourceDomains: [maps?.origin, photos?.origin].filter((origin) => origin !== undefined) };
+  // ChatGPT reads redirect_domains only from its own CSP form, so it repeats the standard one: a Handoff to the
+  // Handoff Target then opens with no "Check this link is safe" dialog (spike #69).
+  const meta = {
+    ui: { csp },
+    "openai/widgetCSP": {
+      resource_domains: csp.resourceDomains,
+      connect_domains: [],
+      redirect_domains: [HANDOFF_ORIGIN],
+    },
+  };
   // ChatGPT caches a widget by its address, so the address carries a fingerprint of everything the resource serves:
-  // a new build or a new image origin gets a new address, and ChatGPT fetches it instead of showing the old one.
+  // a new build or a new CSP gets a new address, and ChatGPT fetches it instead of showing the old one.
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([widgetHtml, csp]))
+    .update(JSON.stringify([widgetHtml, meta]))
     .digest("hex")
     .slice(0, 12);
   const widgetUri = `ui://widget/home-cards-${fingerprint}.html`;
@@ -242,7 +304,7 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     }),
     { mimeType: RESOURCE_MIME_TYPE },
     async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: { ui: { csp } } }],
+      contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: widgetHtml, _meta: meta }],
     }),
   );
 
@@ -530,5 +592,95 @@ export async function createServer({ provider, readWidgetHtml, log, maps, memory
     },
   );
 
+  // The Quick Look's facts and map for one Home (spec #68): from the cached Snapshots only, so it never sends a RentCast
+  // request, and only for a cached Home, so nobody can look up other addresses through it.
+  const homeId = z.object({
+    id: z.string().min(1).max(300).describe("The id of a Home in a search_homes answer's _meta.homes."),
+  });
+  const unknownHome = {
+    content: [{ type: "text" as const, text: "No cached Home has this id: open only a Home from a search result." }],
+    isError: true,
+  };
+  registerAppTool(
+    server,
+    "open_home",
+    {
+      title: "Open one home",
+      description: "Only for the US House Search widget: one cached Home's facts and map for the Quick Look.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: homeId,
+    },
+    async ({ id }) => {
+      const started = performance.now();
+      let outcome: OpenHomeLog["outcome"] = "failed";
+      try {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
+          outcome = "unknownHome";
+          return unknownHome;
+        }
+        outcome = "details";
+        const answer: OpenHome = { facts: found.facts, mapUrl: maps?.urlFor(found.home, "quickLook") ?? null };
+        return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
+      } finally {
+        log({ event: "open_home", outcome, durationMs: Math.round(performance.now() - started) });
+      }
+    },
+  );
+
+  // One cached Home's listing photos and Zillow description, from one SerpApi lookup (ADR 0006): a call of its own so
+  // open_home's facts never wait for SerpApi. The widget asks only once a Home has stayed open, so stepping past one
+  // spends no request (spec #68, Plan Changes).
+  registerAppTool(
+    server,
+    "zillow_listing",
+    {
+      title: "One home's Zillow listing",
+      description:
+        "Only for the US House Search widget: one cached Home's listing photos and Zillow description for the Quick Look.",
+      // It reaches SerpApi only when listing photos are on.
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: photos !== null },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: homeId,
+    },
+    async ({ id }) => {
+      const started = performance.now();
+      const entry: Omit<ZillowListingLog, "durationMs"> = {
+        event: "zillow_listing",
+        outcome: "failed",
+        photos: 0,
+        description: false,
+        requestsUsed: null,
+      };
+      try {
+        const found = (await cached()).get(id as Home["id"]);
+        if (!found) {
+          entry.outcome = "unknownHome";
+          return unknownHome;
+        }
+        // Only a cached Home is looked up, so nobody can spend the photo quota on other addresses.
+        const looked = photos ? await photos.lookUp(found.home.address) : null;
+        const listing = looked && "photos" in looked ? looked : null;
+        const shown = listing?.photos ?? [];
+        Object.assign(entry, photoOutcome(looked), { photos: shown.length });
+        const answer: ZillowListing = { photos: shown, description: listing?.description ?? null };
+        entry.description = answer.description !== null;
+        return { content: [{ type: "text" as const, text: JSON.stringify(answer) }], structuredContent: answer };
+      } finally {
+        if (photos) entry.requestsUsed = await photos.requestsUsed().catch(() => null);
+        log({ ...entry, durationMs: Math.round(performance.now() - started) });
+      }
+    },
+  );
+
   return server;
+}
+
+// How a lookup ended, in zillow_listing's log words: no lookup when photos are off.
+function photoOutcome(looked: PhotoLookup | null): Pick<ZillowListingLog, "outcome" | "noPhotos"> {
+  if (!looked) return { outcome: "off" };
+  if ("noPhotos" in looked) return { outcome: "noPhotos", noPhotos: looked.noPhotos };
+  if (looked.photos.length === 0) return { outcome: "noPhotos", noPhotos: "none" };
+  return { outcome: looked.source === "cache" ? "photosFromCache" : "photosFetched" };
 }

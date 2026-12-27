@@ -40,6 +40,18 @@ The **Results Panel**'s view of one open **Home** beside a compact list of the o
 Reasons**, **Handoff** button and sample questions to ask ChatGPT about it.
 _Avoid_: home view, property view, details page, modal
 
+**Listing Photo**:
+One of a **Home**'s photos from its listing, found through SerpApi's Zillow lookup only once the Home has stayed open
+in the **Quick Look**, and shown from Zillow's own image servers (ADR 0006). Once found, the Home's first one takes the place of
+its map on its **Home Cards**.
+_Avoid_: image, picture (a Home's picture is its photo, its map or its street)
+
+**From Zillow**:
+The **Quick Look**'s section holding only Zillow's description of the **Home**, headed "Description", at the bottom,
+just above the button that opens it on Zillow. It comes from the same lookup as the **Listing Photos**, and the widget-only tool
+`zillow_listing` answers both. Every other fact is RentCast's, so the two sources never overlap.
+_Avoid_: Zillow data, extra details
+
 **Results Panel**:
 The whole view of one search's results in ChatGPT's side panel: its title and count, the search bar, the **Chips**
 and a grid of the **Home Cards** of every **Match** and **Similar Home** it shows. Only the chat's newest search holds

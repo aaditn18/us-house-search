@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Criteria, chipsFor } from "../homes/criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
+import type { Dollars, Home, HomeFacts, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 import { Widget } from "./widget.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 /**
  * A stand-in for ChatGPT's side of the MCP Apps bridge, keeping the Host contract: it hands a late listener the
@@ -17,7 +20,10 @@ afterEach(cleanup);
  * as its server tests pin down, and the host records each model context update and chat message, refusing the update
  * when `contextFails` and the first `refusedMessages` chat messages, as the bridge does by throwing. `holdNewest` keeps
  * is_newest_search's answer until `answerNewest()`, `keepsInline` is ChatGPT answering a panel request by keeping
- * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does.
+ * the widget in the chat, and `panelFails` a panel request that fails, as the bridge's timeout does. Each link the
+ * widget asks ChatGPT to open is recorded, and `linkFails` refuses them, as the bridge does by throwing. open_home
+ * answers with `details`, as its server tests pin down, and records each Home id it is asked for; zillow_listing answers
+ * with `photosFor`, no photos by default, and records each id too.
  */
 function fakeHost({
   offered = ["inline", "fullscreen"],
@@ -29,6 +35,9 @@ function fakeHost({
   holdNewest = false,
   keepsInline = false,
   panelFails = false,
+  linkFails = false,
+  details = async () => ({ isError: true }),
+  photosFor = async () => ({ structuredContent: { photos: [], description: null } }),
 }: {
   offered?: DisplayMode[];
   newest?: boolean | null;
@@ -39,6 +48,9 @@ function fakeHost({
   holdNewest?: boolean;
   keepsInline?: boolean;
   panelFails?: boolean;
+  linkFails?: boolean;
+  details?: (args: Record<string, unknown>) => Promise<ToolResult>;
+  photosFor?: (args: Record<string, unknown>) => Promise<ToolResult>;
 } = {}) {
   let mode: DisplayMode = "inline";
   let latest: ToolResult | null = null;
@@ -51,6 +63,9 @@ function fakeHost({
   const refines: Record<string, unknown>[] = [];
   const contexts: string[] = [];
   const messages: string[] = [];
+  const opened: string[] = [];
+  const homeRequests: unknown[] = [];
+  const photoRequests: unknown[] = [];
   let refusals = 0;
   // While held, is_newest_search waits for answerNewest(), as a slow round trip through ChatGPT does.
   let releaseNewest = () => {};
@@ -88,6 +103,14 @@ function fakeHost({
         refines.push(args);
         return refined(args);
       }
+      if (name === "open_home") {
+        homeRequests.push(args.id);
+        return details(args);
+      }
+      if (name === "zillow_listing") {
+        photoRequests.push(args.id);
+        return photosFor(args);
+      }
       if (name !== "is_newest_search") throw new Error(`No tool ${name}.`);
       await newestHeld;
       return { structuredContent: { newest } };
@@ -102,6 +125,10 @@ function fakeHost({
         throw new Error("ChatGPT refused the chat message.");
       }
       messages.push(text);
+    },
+    openLink: async (url) => {
+      if (linkFails) throw new Error("ChatGPT refused to open the link.");
+      opened.push(url);
     },
   };
   const deliver = (result: ToolResult) =>
@@ -121,6 +148,9 @@ function fakeHost({
     refines,
     contexts,
     messages,
+    opened,
+    homeRequests,
+    photoRequests,
     deliver,
     cancel,
     setMode: (next: DisplayMode) => act(() => setMode(next)),
@@ -142,10 +172,14 @@ function home(id: string, similar = false): Home {
     location: { lat: 30.30561, lng: -97.69873 },
     photoUrl: null,
     mapUrl: null,
+    detailsUrl: `https://www.zillow.com/homes/${id.replaceAll(" ", "-")}-Austin-TX-78723_rb/`,
     matchReasons: [],
     similar,
   };
 }
+
+const zillowButton = (address: string) =>
+  screen.getByRole("button", { name: `See property on Zillow, ${address}` }) as HTMLButtonElement;
 
 // search_homes's result as ChatGPT delivers it: the model's part in structuredContent, the full Homes and the time of
 // the search in _meta. A new result was made just now.
@@ -309,6 +343,57 @@ test("in the side panel, the Results Panel shows every Match and Similar Home th
   expect(within(within(panel).getByRole("list", { name: "Homes" })).getAllByRole("listitem")).toHaveLength(3);
   expect(within(panel).getByText("Similar")).toBeTruthy();
   expect(within(panel).getByText("2 matches · 1 similar")).toBeTruthy();
+});
+
+test.each([
+  ["the Results Panel's grid", true],
+  ["an earlier search's carousel", false],
+] as const)("a Home Card in %s opens that Home on Zillow through ChatGPT", async (_, newest) => {
+  const { host, opened, deliver } = fakeHost({ newest });
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr"), home("1907 Cedar Ave")]));
+  expect(screen.queryByRole("region", { name: "Results panel" }) !== null).toBe(newest);
+
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(opened).toEqual(["https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/"]);
+});
+
+test("a Home from a search made before Homes carried their link still opens its own Zillow page", async () => {
+  const { host, opened, deliver } = fakeHost({ newest: false });
+  render(<Widget host={host} />);
+  // ChatGPT serves an old chat's saved answer to the newest widget build (create-server.test.ts, older widget address).
+  const { detailsUrl: _, ...older } = home("222 West Ave, Unit 2304");
+  await deliver(searchResult([older as Home]));
+
+  await act(async () => fireEvent.click(zillowButton("222 West Ave, Unit 2304, Austin, TX 78723")));
+
+  expect(opened).toEqual(["https://www.zillow.com/homes/222-West-Ave-Unit-2304-Austin-TX-78723_rb/"]);
+});
+
+test("the Zillow button is a keyboard-reachable button named with its Home's address", async () => {
+  const { host, deliver } = fakeHost();
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+
+  const button = zillowButton("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(button.textContent).toBe("See property on Zillow");
+  expect(button.tabIndex).toBe(0);
+});
+
+test("when ChatGPT refuses to open a Home's link, the failure is logged and the card stays as it was", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { host, deliver } = fakeHost({ linkFails: true });
+  render(<Widget host={host} />);
+  await deliver(searchResult([home("4217 Berkman Dr")]));
+  const card = screen.getByRole("list", { name: "Homes" }).innerHTML;
+
+  await act(async () => fireEvent.click(zillowButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(errors).toHaveBeenCalledWith("Opening the Home's link failed:", expect.any(Error));
+  expect(screen.getByRole("list", { name: "Homes" }).innerHTML).toBe(card);
+  errors.mockRestore();
 });
 
 test("when a newer search takes the side panel, this one shows its carousel in the chat", async () => {
@@ -653,4 +738,707 @@ test("applying the All filters editor runs refine_search with the edited Criteri
   expect(contexts[0]).toContain(
     "These Criteria are the person's own: keep them, and if search_homes rejects a Status and price that disagree, resend them with mismatchReason other.",
   );
+});
+
+// open_home's answer for 11716 Norwegian Wood Dr, as its server test pins it down, with a second, older event.
+const facts = {
+  yearBuilt: 1983,
+  lotSize: 5619,
+  hoaFee: 350,
+  pricePerSquareFoot: 215.52,
+  daysOnMarket: 481,
+  mlsName: "UnlockMLS",
+  mlsNumber: "8822045",
+  county: "Travis",
+  history: [
+    { date: "2025-08-31", event: "Sale Listing", price: 250000, removedDate: null },
+    { date: "2024-03-02", event: "Sale Listing", price: 265000, removedDate: "2024-05-01T00:00:00.000Z" },
+  ],
+} as unknown as HomeFacts;
+const unknownFacts = {
+  yearBuilt: null,
+  lotSize: null,
+  hoaFee: null,
+  pricePerSquareFoot: null,
+  daysOnMarket: null,
+  mlsName: null,
+  mlsNumber: null,
+  county: null,
+  history: null,
+} satisfies HomeFacts;
+const answered =
+  (answer: HomeFacts = facts, mapUrl: string | null = null) =>
+  async (): Promise<ToolResult> => ({ structuredContent: { facts: answer, mapUrl } });
+
+const openButton = (address: string) => screen.getByRole("button", { name: `Open ${address}` });
+const quickLook = () => screen.getByRole("article");
+const factOf = (label: string) => within(quickLook()).getByText(label).nextElementSibling?.textContent;
+// Two Matches and a Similar Home, in the grid's order.
+const threeHomes = () => [home("4217 Berkman Dr"), home("1907 Cedar Ave"), home("6604 Shadywood Dr", true)];
+
+async function openedPanel(host: Parameters<typeof fakeHost>[0] = {}, homes = threeHomes()) {
+  const fake = fakeHost({ details: answered(), ...host });
+  render(<Widget host={fake.host} />);
+  await fake.deliver(editableResult(homes));
+  return fake;
+}
+
+test("clicking a card in the Results Panel opens the Quick Look on that Home, with its facts from open_home", async () => {
+  const { homeRequests } = await openedPanel();
+
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  const look = quickLook();
+  expect(within(look).getByRole("heading", { level: 3 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+  // The panel's title and count stay above the Quick Look, over the list and the open Home.
+  const panel = screen.getByRole("region", { name: "Results panel" });
+  expect(within(panel).getByRole("heading", { level: 2 }).textContent).toBe("3 bed homes for sale in Austin, TX");
+  expect(within(panel).getByText("2 matches · 1 similar")).toBeTruthy();
+  expect(within(look).getByText("$579,000")).toBeTruthy();
+  expect(within(look).getByText("3 bd · 2 ba · 1,740 sq ft")).toBeTruthy();
+  expect(within(look).getByText("For sale")).toBeTruthy();
+  expect(homeRequests).toEqual(["1907 Cedar Ave"]);
+  expect(screen.queryByRole("list", { name: "Homes" })).toBeNull();
+  // The grid's facts, from RentCast: each label beside its value.
+  expect(factOf("Property type")).toBe("Single-family");
+  expect(factOf("Year built")).toBe("1983");
+  expect(factOf("Lot size")).toBe("5,619 sq ft");
+  expect(factOf("HOA fee")).toBe("$350/mo");
+  expect(factOf("Price per sq ft")).toBe("$216");
+  expect(factOf("Days on market")).toBe("481");
+  expect(factOf("MLS")).toBe("UnlockMLS #8822045");
+  expect(factOf("County")).toBe("Travis");
+  // Only the newest listing event shows, as the Home's listing status; the older one stays out.
+  const status = within(look).getByRole("region", { name: "Listing status" });
+  expect(status.querySelector("p")?.textContent).toBe("Aug 31, 2025Listed for sale$250,000");
+  expect(within(look).queryByText(/Mar 2, 2024/)).toBeNull();
+});
+
+test("a Listing that came off the market says so in its listing status", async () => {
+  const removed = { date: "2024-03-02", event: "Sale Listing", price: 265000, removedDate: "2024-05-01T00:00:00.000Z" };
+  await openedPanel({ details: answered({ ...facts, history: [removed] } as unknown as HomeFacts) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  const status = within(quickLook()).getByRole("region", { name: "Listing status" });
+  expect(status.querySelector("p")?.textContent).toBe("Mar 2, 2024Listed for sale$265,000 · off market May 1, 2024");
+});
+
+test("each fact RentCast lacks says unknown, the listing status too", async () => {
+  await openedPanel({ details: answered(unknownFacts) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  for (const label of ["Year built", "Lot size", "HOA fee", "Price per sq ft", "Days on market", "MLS", "County"]) {
+    expect(factOf(label)).toBe("unknown");
+  }
+  expect(within(screen.getByRole("region", { name: "Listing status" })).getByText("unknown")).toBeTruthy();
+});
+
+test("a rent's price per square foot is per month, to the cent", async () => {
+  const rental: Home = {
+    ...home("907 W Annie St"),
+    status: "forRent",
+    price: { dollars: 1450 as Dollars, per: "month" },
+  };
+  await openedPanel({ details: answered({ ...facts, pricePerSquareFoot: 3.03 as Dollars }) }, [rental]);
+
+  await act(async () => fireEvent.click(openButton("907 W Annie St, Austin, TX 78723")));
+
+  expect(factOf("Price per sq ft")).toBe("$3.03/mo");
+});
+
+test("when open_home fails, the Quick Look still shows the Home and says its facts couldn't load", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  await openedPanel({ details: async () => ({ isError: true }) });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe("4217 Berkman Dr, Austin, TX 78723");
+  expect(within(quickLook()).getByText("Couldn't load this home's facts.")).toBeTruthy();
+  errors.mockRestore();
+});
+
+test("a Home whose facts failed to load asks once more when the person steps back to it, and one that loaded doesn't", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  let calls = 0;
+  const details = async () => (++calls === 1 ? { isError: true } : answered()());
+  const { homeRequests } = await openedPanel({ details });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(within(quickLook()).getByText("Couldn't load this home's facts.")).toBeTruthy();
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous home" })));
+  expect(factOf("Year built")).toBe("1983");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "1907 Cedar Ave", "4217 Berkman Dr"]);
+  errors.mockRestore();
+});
+
+test("the Quick Look says when its Home was listed, and Why it matched", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-14T15:00:00.000Z"));
+  try {
+    const reasons = { ...home("4217 Berkman Dr"), matchReasons: ["✓ Under $600k", "✗ 2 ba, not 3+ ba"] };
+    await openedPanel({}, [reasons]);
+
+    await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+    // Listed on 2026-11-02, twelve days before.
+    expect(within(quickLook()).getByText("Listed 12 days ago")).toBeTruthy();
+    const matched = within(within(quickLook()).getByRole("region", { name: "Why it matched" })).getAllByRole(
+      "listitem",
+    );
+    expect(matched.map((reason) => reason.textContent)).toEqual(["✓ Under $600k", "✗ 2 ba, not 3+ ba"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a compact card opens another Home, and the open one is marked as current", async () => {
+  const { homeRequests } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const list = screen.getByRole("list", { name: "Homes in this search" });
+  expect(within(list).getAllByRole("button")).toHaveLength(3);
+  expect(within(list).getByRole("button", { current: true }).textContent).toContain("4217 Berkman Dr");
+
+  await act(async () => fireEvent.click(within(list).getByRole("button", { name: /6604 Shadywood Dr/ })));
+
+  expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe(
+    "6604 Shadywood Dr, Austin, TX 78723",
+  );
+  expect(within(list).getByRole("button", { current: true }).textContent).toContain("6604 Shadywood Dr");
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "6604 Shadywood Dr"]);
+  // A compact card shows only the picture, price, beds, baths, square feet and street.
+  expect(within(list).getByRole("button", { current: true }).textContent).toBe(
+    "$579,0003 bd · 2 ba · 1,740 sq ft6604 Shadywood Dr",
+  );
+});
+
+test("the arrows step through the Matches and then the Similar Homes, and Home n of N follows", async () => {
+  await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  const heading = () => within(quickLook()).getByRole("heading", { level: 3 }).textContent;
+  const previous = screen.getByRole("button", { name: "Previous home" });
+  const next = screen.getByRole("button", { name: "Next home" });
+
+  expect([screen.getByText("Home 1 of 3"), previous.getAttribute("aria-disabled")]).toEqual([
+    expect.anything(),
+    "true",
+  ]);
+  await act(async () => fireEvent.click(next));
+  expect([heading(), screen.getByText("Home 2 of 3").textContent]).toEqual([
+    "1907 Cedar Ave, Austin, TX 78723",
+    "Home 2 of 3",
+  ]);
+  await act(async () => fireEvent.click(next));
+  expect(heading()).toBe("6604 Shadywood Dr, Austin, TX 78723");
+  expect(within(quickLook()).getByText("Similar")).toBeTruthy();
+  expect(next.getAttribute("aria-disabled")).toBe("true");
+  // Past the last Home, Next does nothing.
+  await act(async () => fireEvent.click(next));
+  expect(screen.getByText("Home 3 of 3")).toBeTruthy();
+  await act(async () => fireEvent.click(previous));
+  expect(heading()).toBe("1907 Cedar Ave, Austin, TX 78723");
+});
+
+test("Back to results shows the grid again with its Show more pages and scroll, and focus on the card it came from", async () => {
+  await openedPanel({}, manyHomes(30, "Copy St"));
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  window.scrollTo(0, 400);
+  await act(async () => fireEvent.click(openButton("14 Copy St, Austin, TX 78723")));
+  // The Quick Look starts at its top.
+  expect(window.scrollY).toBe(0);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(cardsShown()).toBe(20);
+  expect(window.scrollY).toBe(400);
+  expect(document.activeElement).toBe(openButton("14 Copy St, Austin, TX 78723"));
+});
+
+test("opening a Home puts keyboard focus on its heading, and the arrows keep it where it is", async () => {
+  await openedPanel();
+  const open = openButton("4217 Berkman Dr, Austin, TX 78723") as HTMLButtonElement;
+  // A real button, so the keyboard reaches it in the Tab order and Enter presses it.
+  expect([open.tagName, open.tabIndex]).toEqual(["BUTTON", 0]);
+
+  await act(async () => fireEvent.click(open));
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 3 }));
+  const next = screen.getByRole("button", { name: "Next home" });
+  next.focus();
+  await act(async () => fireEvent.click(next));
+  expect(document.activeElement).toBe(next);
+  await act(async () =>
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Homes in this search" })).getByRole("button", { name: /4217/ }),
+    ),
+  );
+  expect(document.activeElement).toBe(within(quickLook()).getByRole("heading", { level: 3 }));
+});
+
+test("the Zillow button on a card opens the link without opening the Quick Look, and the Quick Look has its own", async () => {
+  const { opened } = await openedPanel();
+
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+  expect(screen.queryByRole("article")).toBeNull();
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+  await act(async () => fireEvent.click(zillowButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(opened).toEqual([
+    "https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/",
+    "https://www.zillow.com/homes/1907-Cedar-Ave-Austin-TX-78723_rb/",
+  ]);
+});
+
+test("an earlier search's carousel has no way to open the Quick Look", async () => {
+  const { host, deliver } = fakeHost({ newest: false, details: answered() });
+  render(<Widget host={host} />);
+
+  await deliver(searchResult(threeHomes()));
+
+  expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+});
+
+test("the Quick Look shows the card's map until open_home's larger map has loaded, then the larger one", async () => {
+  const cardMap = "https://homes.example.dev/map/4217?v=1";
+  const largeMap = "https://homes.example.dev/map/4217?v=2&size=quickLook";
+  await openedPanel({ details: answered(facts, largeMap) }, [{ ...home("4217 Berkman Dr"), mapUrl: cardMap }]);
+  const shown = () => within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  const loading = () => quickLook().querySelector("img.sharper") as HTMLImageElement;
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  // The larger map loads out of sight, so the picture never sits empty while Geoapify draws it.
+  expect([shown().src, loading().src]).toEqual([cardMap, largeMap]);
+  await act(async () => fireEvent.load(loading()));
+  expect(shown().src).toBe(largeMap);
+  expect(within(quickLook()).getAllByRole("img", { name: /^Map of/ })).toHaveLength(1);
+});
+
+test("when the larger map fails, the card's map stays, and with no map at all the picture is the street", async () => {
+  const cardMap = "https://homes.example.dev/map/4217?v=1";
+  const details = async ({ id }: Record<string, unknown>) =>
+    answered(facts, id === "4217 Berkman Dr" ? "https://homes.example.dev/map/4217?v=2&size=quickLook" : null)();
+  await openedPanel({ details }, [{ ...home("4217 Berkman Dr"), mapUrl: cardMap }, home("1907 Cedar Ave")]);
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await act(async () => fireEvent.error(quickLook().querySelector("img.sharper") as HTMLImageElement));
+  const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(cardMap);
+  // A card map that fails too gives way to the street address, as on the card.
+  await act(async () => fireEvent.error(map));
+  expect(within(quickLook()).queryByRole("img", { name: /^Map of/ })).toBeNull();
+  expect(within(quickLook()).getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  expect(within(quickLook()).queryByRole("img")).toBeNull();
+  expect(within(quickLook()).getAllByText("1907 Cedar Ave").length).toBeGreaterThan(0);
+});
+
+test("a new search result closes the Quick Look", async () => {
+  const { deliver } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await deliver(editableResult([home("9 New St")]));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.getByText("9 New St, Austin, TX 78723")).toBeTruthy();
+});
+
+test("a new search result that closes the Quick Look tells the model no Home is open, and one with none says nothing", async () => {
+  const { contexts, deliver } = await openedPanel();
+  await deliver(editableResult([home("9 New St")]));
+  expect(contexts).toEqual([]);
+  await act(async () => fireEvent.click(openButton("9 New St, Austin, TX 78723")));
+
+  await deliver(editableResult([home("10 New St")]));
+
+  expect(contexts.at(-1)).toBe("The person went back to the results in the panel: no Home is open.");
+  expect(contexts).toHaveLength(2);
+});
+
+test("a Refinement's answer that lands while a Home is open closes the Quick Look", async () => {
+  let answer = (_: ToolResult) => {};
+  await openedPanel({
+    refined: () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" }));
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(quickLook()).toBeTruthy();
+
+  await act(async () => answer(editableResult([home("9 New St")], withoutBeds)));
+
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.getByText("9 New St, Austin, TX 78723")).toBeTruthy();
+});
+
+test("below 720 px wide, the Quick Look shows only the open Home, with Back and the arrows", async () => {
+  // happy-dom's own control of the window's size, which matchMedia follows.
+  const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: { width: number }): void } };
+  happyDOM.setViewport({ width: 600 });
+  try {
+    await openedPanel();
+
+    await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+    expect(screen.queryByRole("list", { name: "Homes in this search" })).toBeNull();
+    for (const name of ["Back to results", "Previous home", "Next home"]) expect(screen.getByRole("button", { name }));
+  } finally {
+    happyDOM.setViewport({ width: 1024 });
+  }
+});
+
+test("opening a Home tells the model which Home is open, with its position, address and RentCast id", async () => {
+  const { contexts, messages } = await openedPanel();
+
+  await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+
+  expect(contexts).toEqual([
+    'The person opened Home 2 of 3 in the panel: 1907 Cedar Ave, Austin, TX 78723 (RentCast id 1907 Cedar Ave). Until they open another or go back to the results, "this home" or "it" means this Home.',
+  ]);
+  expect(messages).toEqual([]);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  expect(contexts.at(-1)).toBe("The person went back to the results in the panel: no Home is open.");
+});
+
+test("after a panel Refinement, opening a Home keeps the Refinement in the model's context", async () => {
+  const { contexts } = await openedPanel({ refined: async () => editableResult(threeHomes(), withoutBeds) });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(contexts).toHaveLength(2);
+  const [refinement, opened] = contexts;
+  expect(opened).toContain(refinement);
+  expect(opened).toContain("The person changed the search in the panel: removed 3+ bd.");
+  expect(opened).toContain("The person opened Home 1 of 3 in the panel: 4217 Berkman Dr, Austin, TX 78723");
+});
+
+test("a new chat search drops the earlier panel Refinement from what an opened Home tells the model", async () => {
+  const { contexts, deliver } = await openedPanel({ refined: async () => editableResult(threeHomes(), withoutBeds) });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove 3+ bd" })));
+  await deliver(editableResult(threeHomes()));
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(contexts.at(-1)).not.toContain("changed the search in the panel");
+});
+
+test("when ChatGPT refuses the open Home's context update, nothing is sent to the chat", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { messages } = await openedPanel({ contextFails: true });
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  expect(messages).toEqual([]);
+  expect(quickLook()).toBeTruthy();
+  errors.mockRestore();
+});
+
+// Listing photos (ticket #72): zillow_listing's photos, on Zillow's image servers, as its server test pins them down.
+const photo = (n: number) => `https://photos.zillowstatic.com/fp/${n}-uncropped_scaled_within_1536_1152.jpg`;
+const threePhotos = [photo(1), photo(2), photo(3)];
+const cardMap = "https://homes.example.dev/map/4217?v=1";
+const withPhotos = async ({ id }: Record<string, unknown>): Promise<ToolResult> => ({
+  structuredContent: { photos: id === "4217 Berkman Dr" ? threePhotos : [], description: null },
+});
+// How long a Home stays open before its photos are asked for (spec #68, Plan Changes).
+const DWELL_MS = 500;
+// The clock is a boundary, so these tests run it by hand: a Home's photos come only after it has stayed open.
+async function photoPanel() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  return openedPanel({ photosFor: withPhotos }, mappedHomes());
+}
+const stay = () => act(async () => vi.advanceTimersByTimeAsync(DWELL_MS));
+async function openAndStay(address: string) {
+  await act(async () => fireEvent.click(openButton(address)));
+  await stay();
+}
+const mapOf = (id: string) => `${cardMap}&home=${encodeURIComponent(id)}`;
+const mappedHomes = () => threeHomes().map((listed) => ({ ...listed, mapUrl: mapOf(listed.id) }));
+const shownPhoto = () => within(quickLook()).getByRole("img", { name: /^Photo \d+ of 3/ }) as HTMLImageElement;
+const counter = () => within(quickLook()).getByText(/^\d+ \/ 3$/).textContent;
+
+test("a Home with listing photos opens on a gallery that steps by button and by arrow key, with an n / N counter", async () => {
+  await photoPanel();
+
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(shownPhoto().src).toBe(photo(1));
+  expect(shownPhoto().alt).toBe("Photo 1 of 3 of 4217 Berkman Dr");
+  expect(counter()).toBe("1 / 3");
+  // A screen reader hears the counter change as the photo steps.
+  expect(within(quickLook()).getByText("1 / 3").getAttribute("aria-live")).toBe("polite");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect([shownPhoto().src, counter()]).toEqual([photo(2), "2 / 3"]);
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("3 / 3");
+  // Past the last photo comes the first again.
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowRight" }));
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.keyDown(gallery, { key: "ArrowLeft" }));
+  expect(counter()).toBe("3 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Previous photo" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("the gallery swipes: a drag to the left shows the next photo, to the right the one before, and a tap neither", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
+  const swipe = (from: number, to: number) =>
+    act(async () => {
+      fireEvent.pointerDown(gallery, { clientX: from, pointerType: "touch" });
+      fireEvent.pointerUp(gallery, { clientX: to, pointerType: "touch" });
+    });
+
+  await swipe(300, 100);
+  expect(counter()).toBe("2 / 3");
+  await swipe(100, 300);
+  expect(counter()).toBe("1 / 3");
+  await swipe(200, 195);
+  expect(counter()).toBe("1 / 3");
+});
+
+test("the gallery's Map button shows the Home's map, and its Photos button the photo it was on", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+
+  const picture = within(quickLook()).getByRole("group", { name: "Picture" });
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Map" })));
+
+  const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(within(picture).getByRole("button", { name: "Map" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(picture).getByRole("button", { name: "Photos" }).getAttribute("aria-pressed")).toBe("false");
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Photos" })));
+  expect(counter()).toBe("2 / 3");
+});
+
+test("a gallery photo that fails to load shows the Home's map in its place", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  await act(async () => fireEvent.error(shownPhoto()));
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" })).toBeTruthy();
+  expect(counter()).toBe("1 / 3");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
+  expect(shownPhoto().src).toBe(photo(2));
+});
+
+test("with no photos, the Quick Look shows the map, with no gallery and no error", async () => {
+  await photoPanel();
+
+  await openAndStay("1907 Cedar Ave, Austin, TX 78723");
+
+  expect(within(quickLook()).getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  expect(within(quickLook()).queryByRole("group", { name: "Picture" })).toBeNull();
+  expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("once a Home's photos are found, its grid, compact and carousel cards show its first photo, and others keep their map", async () => {
+  const { setMode } = await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  const compact = screen.getByRole("list", { name: "Homes in this search" });
+  // A compact card's picture is decorative, since its street sits beside it.
+  expect([...compact.querySelectorAll("img")].map((img) => img.src)).toEqual([
+    photo(1),
+    mapOf("1907 Cedar Ave"),
+    mapOf("6604 Shadywood Dr"),
+  ]);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const cards = within(screen.getByRole("list", { name: "Homes" }));
+  expect((cards.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+  expect(cards.getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
+  // The same widget drops back into the chat as an earlier search's carousel, and keeps what it found.
+  await setMode("inline");
+  const carousel = within(screen.getByRole("list", { name: "Homes" }));
+  expect((carousel.getByRole("img", { name: "Photo of 4217 Berkman Dr" }) as HTMLImageElement).src).toBe(photo(1));
+});
+
+test("a card photo that fails to load falls back to the map, and the map to the street", async () => {
+  await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+  const card = () => within(screen.getByRole("list", { name: "Homes" }).children[0] as HTMLElement);
+
+  await act(async () => fireEvent.error(card().getByRole("img", { name: "Photo of 4217 Berkman Dr" })));
+  const map = card().getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
+  expect(map.src).toBe(mapOf("4217 Berkman Dr"));
+  await act(async () => fireEvent.error(map));
+
+  expect(card().queryByRole("img")).toBeNull();
+  expect(card().getAllByText("4217 Berkman Dr").length).toBeGreaterThan(0);
+});
+
+test("a Home's facts come at once, and its photos only once it has stayed open half a second", async () => {
+  const { homeRequests, photoRequests } = await photoPanel();
+
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  expect(homeRequests).toEqual(["4217 Berkman Dr"]);
+  expect(photoRequests).toEqual([]);
+  // Stepping on before half a second spends no photo request on the Home passed.
+  await act(async () => vi.advanceTimersByTimeAsync(DWELL_MS - 100));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+  await stay();
+
+  expect(homeRequests).toEqual(["4217 Berkman Dr", "1907 Cedar Ave", "6604 Shadywood Dr"]);
+  expect(photoRequests).toEqual(["6604 Shadywood Dr"]);
+});
+
+test("a Home whose photos were asked for is never asked again while the widget lives", async () => {
+  const { photoRequests } = await photoPanel();
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back to results" })));
+
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(photoRequests).toEqual(["4217 Berkman Dr"]);
+  expect(shownPhoto().src).toBe(photo(1));
+});
+
+test("stepping to the next Home shows only its own picture, never the one before beside it", async () => {
+  const errors = vi.spyOn(console, "error");
+  const sharper = (id: string) => `${mapOf(id)}&size=quickLook`;
+  const details = async ({ id }: Record<string, unknown>) => answered(facts, sharper(String(id)))();
+  await openedPanel({ details }, mappedHomes());
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await act(async () => fireEvent.load(quickLook().querySelector("img.sharper") as HTMLImageElement));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  const maps = [...quickLook().querySelectorAll(".tile")].map((tile) => tile.querySelector("img")?.alt);
+  expect(maps).toEqual(["Map of 1907 Cedar Ave"]);
+  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  errors.mockRestore();
+});
+
+// The From Zillow description (ticket #73), as zillow_listing answers it.
+const description = "Corner lot with a new roof.";
+async function zillowPanel(answer: string | null) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ photosFor: async () => ({ structuredContent: { photos: [], description: answer } }) });
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+}
+
+test("once a Home has stayed open, its description from Zillow shows at the bottom, just above the Zillow button", async () => {
+  await zillowPanel(description);
+
+  const section = within(quickLook()).getByRole("region", { name: "Description" });
+  expect(section.textContent).toBe(`Description${description}`);
+  // After RentCast's facts and listing status, and just before the Handoff button.
+  const status = within(quickLook()).getByRole("region", { name: "Listing status" });
+  const button = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
+  expect(status.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(section.nextElementSibling).toBe(button);
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
+test("a Home with Zillow's photos and no description credits Zillow too", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await openedPanel({ photosFor: withPhotos }, mappedHomes());
+  await openAndStay("4217 Berkman Dr, Austin, TX 78723");
+
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast and Zillow.")).toBeTruthy();
+});
+
+test("with no description from Zillow, no From Zillow section shows, and the data is RentCast's alone", async () => {
+  await zillowPanel(null);
+
+  expect(within(quickLook()).queryByRole("region", { name: "Description" })).toBeNull();
+  expect(within(quickLook()).getByText("Listing data from RentCast.")).toBeTruthy();
+});
+
+// The "Ask ChatGPT about it" questions (ticket #74), each sent as the person's own chat message.
+const askGroup = () => within(quickLook()).getByRole("region", { name: "Ask ChatGPT about it" });
+const question = (text: string) => within(askGroup()).getByRole("button", { name: text });
+const ask = (text: string) => act(async () => fireEvent.click(question(text)));
+const questions = ["Can you open this house on Redfin?", "What's the neighborhood like?", "Is this price fair?"];
+
+test.each(questions)(
+  "%s goes to the chat as one message with the open Home's address, and the Quick Look stays",
+  async (text) => {
+    const { messages, toolCalls } = await openedPanel();
+    await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
+    const calls = toolCalls.length;
+
+    await ask(text);
+
+    expect(messages).toEqual([`${text} 1907 Cedar Ave, Austin, TX 78723`]);
+    // The person asks: no tool runs, and the Quick Look stays on the same Home.
+    expect(toolCalls.length).toBe(calls);
+    expect(within(quickLook()).getByRole("heading", { level: 3 }).textContent).toBe("1907 Cedar Ave, Austin, TX 78723");
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+test("the questions sit under the Zillow button, below a label that is not a button, in the keyboard's Tab order", async () => {
+  await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  const group = askGroup();
+  expect(within(group).getByRole("heading", { level: 4 }).textContent).toBe("Ask ChatGPT about it");
+  expect(within(group).queryByRole("button", { name: "Ask ChatGPT about it" })).toBeNull();
+  const buttons = within(group).getAllByRole("button") as HTMLButtonElement[];
+  expect(buttons.map((button) => button.textContent)).toEqual(questions);
+  // Native buttons, so Tab reaches each and Enter or Space presses it.
+  for (const button of buttons) {
+    expect(button.type).toBe("button");
+    expect(button.disabled).toBe(false);
+    expect(button.tabIndex).toBe(0);
+  }
+  const handoff = within(quickLook()).getByRole("button", { name: /See property on Zillow/ });
+  expect(handoff.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("pressing a question twice before ChatGPT takes the message sends it once", async () => {
+  const { messages } = await openedPanel();
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await act(async () => {
+    fireEvent.click(question("Is this price fair?"));
+    fireEvent.click(question("Is this price fair?"));
+  });
+
+  expect(messages).toEqual(["Is this price fair? 4217 Berkman Dr, Austin, TX 78723"]);
+});
+
+test("when ChatGPT refuses a question, an alert shows beside the questions and nothing resends it", async () => {
+  const { messages } = await openedPanel({ refusedMessages: 1 });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+
+  await ask("What's the neighborhood like?");
+
+  expect(within(askGroup()).getByRole("alert").textContent).toBe("Couldn't send your question. Try again.");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(messages).toEqual([]);
+  // The person's own press sends it, and the alert goes.
+  await ask("What's the neighborhood like?");
+  expect(messages).toEqual(["What's the neighborhood like? 4217 Berkman Dr, Austin, TX 78723"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a refused question's alert stays with its Home: stepping to the next Home clears it", async () => {
+  await openedPanel({ refusedMessages: 1 });
+  await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
+  await ask("Is this price fair?");
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next home" })));
+
+  expect(screen.queryByRole("alert")).toBeNull();
 });

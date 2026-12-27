@@ -1,29 +1,19 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import {
-  type Change,
-  type Chip,
-  chipSource,
-  type RefinedSearch,
-  statusLabels,
-  withoutChip,
-} from "../homes/criteria.ts";
-import type { Home, SearchResult } from "../homes/home.ts";
+import { type Change, type Chip, chipSource, type RefinedSearch, withoutChip } from "../homes/criteria.ts";
+import type { Home, OpenHome, SearchResult, ZillowListing } from "../homes/home.ts";
 import { PLACES } from "../homes/match-homes.ts";
+import {
+  count,
+  facts,
+  fullAddress,
+  HandoffButton,
+  HomePicture,
+  MatchReasons,
+  priceText,
+  useSendOnce,
+} from "./card-parts.tsx";
 import { CriteriaEditor, type EditorRow } from "./criteria-editor.tsx";
-
-const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const count = new Intl.NumberFormat("en-US");
-
-// "3 bd", or "bd unknown" when the data has no value: the card never guesses or hides a gap.
-function fact(value: number | null, unit: string): string {
-  return value === null ? `${unit} unknown` : `${count.format(value)} ${unit}`;
-}
-
-// A bare lot has no beds, baths or square feet to show, so its card says what it is instead of three unknowns.
-function facts({ propertyType, beds, baths, squareFeet }: Home): string {
-  if (propertyType === "land" && beds === null && baths === null && squareFeet === null) return "Land";
-  return [fact(beds, "bd"), fact(baths, "ba"), fact(squareFeet, "sq ft")].join(" · ");
-}
+import { QuickLook } from "./quick-look.tsx";
 
 const priorityName = {
   must: "required",
@@ -33,6 +23,9 @@ const priorityName = {
 
 /** A Refinement in the Results Panel: the search it makes, and its Change, such as removed "3+ bd". */
 export type PanelRefinement = RefinedSearch & { change: Change };
+
+/** The Home open in the Quick Look: its place in the grid's order, from 1, of how many the search holds. */
+export type OpenedHome = { home: Home; position: number; of: number };
 
 /** Where the Home Cards show: the Results Panel's grid in ChatGPT's side panel, or a carousel in the chat. */
 export type Layout = "panel" | "carousel";
@@ -66,17 +59,25 @@ export function HomeCards({
   homes,
   layout,
   onRefine,
-  onSearch,
+  onSendMessage,
   draft = null,
   onDraft,
   refining = null,
   focusChips = false,
+  onOpenLink,
+  loadHome,
+  listings = {},
+  loadListing = () => {},
+  onOpenHome,
 }: {
   result: SearchResult;
   homes: Home[];
   layout: Layout;
-  /** Sends the search bar's text to ChatGPT as the person's own message, so ChatGPT stays the one parser (ADR 0003). */
-  onSearch?: (text: string) => Promise<void>;
+  /**
+   * Sends text to the chat as the person's own message: the search bar's, so ChatGPT stays the one parser (ADR 0003),
+   * and the Quick Look's questions.
+   */
+  onSendMessage?: (text: string) => Promise<void>;
   /** Text typed in the search bar and not sent, shown in place of the search's own words; null for those. */
   draft?: string | null;
   onDraft?: (text: string) => void;
@@ -86,21 +87,53 @@ export function HomeCards({
   refining?: "updating" | "failed" | null;
   /** Whether the chips take keyboard focus as they show: after a Refinement, whose × went with the old search. */
   focusChips?: boolean;
+  /** Opens a link in the person's browser, for each card's Handoff. */
+  onOpenLink: (url: string) => Promise<void>;
+  /** open_home's answer for one Home; without it, or in the carousel, a card opens no Quick Look (ADR 0004). */
+  loadHome?: (home: Home) => Promise<OpenHome | null>;
+  /** Each opened Home's photos and Zillow description, by its id, once zillow_listing has answered. */
+  listings?: Record<string, ZillowListing>;
+  /** Asks zillow_listing about one Home, at most once per Home. */
+  loadListing?: (home: Home) => void;
+  /** Hears which Home the Quick Look opens, or null when the person goes back to the results. */
+  onOpenHome?: (opened: OpenedHome | null) => void;
 }) {
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
   const [shown, setShown] = useState(PAGE);
-  // Whether ChatGPT refused the search bar's last message; nothing resends it by itself.
-  const [searchFailed, setSearchFailed] = useState(false);
-  // One message at a time, so a double press never sends the search twice; a ref, since both presses can come before
-  // a render.
-  const sending = useRef(false);
+  // A double press never sends the search twice, and a refused one says so.
+  const { failed: searchFailed, sendOnce } = useSendOnce("the search bar's text");
   const visible = homes.slice(0, layout === "panel" ? shown : PAGE);
   // After "Show more", keyboard focus moves to the first card it added, so it is never lost when the button goes.
   const gridRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
   }, [shown]);
+  // The Home open in the Quick Look, by its place in homes, and the card and scroll the person came from, which Back
+  // returns to. A new result or a Refinement's answer is a new HomeCards (the Widget keys it), so it closes.
+  const [open, setOpen] = useState<{ index: number; from: number; scrollY: number } | null>(null);
+  const backTo = useRef<{ from: number; scrollY: number } | null>(null);
+  const openable = layout === "panel" && loadHome !== undefined;
+  const showHome = (index: number) => {
+    const home = homes[index];
+    if (!home) return;
+    setOpen(open ? { ...open, index } : { index, from: index, scrollY: window.scrollY });
+    // The Quick Look starts at its top; Back restores the grid's scroll, read just above.
+    if (!open) window.scrollTo(0, 0);
+    onOpenHome?.({ home, position: index + 1, of: homes.length });
+  };
+  const back = () => {
+    backTo.current = open;
+    setOpen(null);
+    onOpenHome?.(null);
+  };
+  useEffect(() => {
+    if (open || !backTo.current) return;
+    const { from, scrollY } = backTo.current;
+    backTo.current = null;
+    window.scrollTo(0, scrollY);
+    gridRef.current?.children[from]?.querySelector<HTMLElement>(".open-home")?.focus({ preventScroll: true });
+  }, [open]);
   const chipsRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (focusChips) chipsRef.current?.focus();
@@ -201,9 +234,14 @@ export function HomeCards({
       aria-label="Homes"
       aria-busy={refining === "updating"}
     >
-      {visible.map((home) => (
+      {visible.map((home, index) => (
         // The server keeps one Home per property, so a RentCast id is unique within a result.
-        <HomeCard key={home.id} home={home} />
+        <HomeCard
+          key={home.id}
+          home={home}
+          onOpenLink={onOpenLink}
+          {...(openable ? { onOpen: () => showHome(index) } : {})}
+        />
       ))}
     </ul>
   );
@@ -241,17 +279,8 @@ export function HomeCards({
         onSubmit={(event) => {
           event.preventDefault();
           const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
-          if (!text || !onSearch || sending.current) return;
-          sending.current = true;
-          setSearchFailed(false);
-          onSearch(text)
-            .catch((error: unknown) => {
-              console.error("Sending the search bar's text to the chat failed:", error);
-              setSearchFailed(true);
-            })
-            .finally(() => {
-              sending.current = false;
-            });
+          if (!text || !onSendMessage) return;
+          sendOnce(() => onSendMessage(text));
         }}
       >
         <input
@@ -283,15 +312,37 @@ export function HomeCards({
       </ResultsPanel>
     );
   }
-  // The count line the model gets splits here: its count beside the title, the rest in the note under the grid.
+  // The count line the model gets splits here: its count beside the title, the rest in the note under the grid. Both
+  // stay above the Quick Look, over the list and the open Home (the owner's decision in #71).
+  const heading = (
+    <header className="heading">
+      {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
+      {result.title && <h2 className="title">{result.title}</h2>}
+      <p className="count">{countOf(result)}</p>
+    </header>
+  );
+  if (open && loadHome && onSendMessage) {
+    return (
+      <ResultsPanel>
+        {heading}
+        <QuickLook
+          homes={homes}
+          open={open.index}
+          onOpen={showHome}
+          onBack={back}
+          load={loadHome}
+          listings={listings}
+          loadListing={loadListing}
+          onOpenLink={onOpenLink}
+          onAsk={onSendMessage}
+        />
+      </ResultsPanel>
+    );
+  }
   const note = [result.note, updated && `${updated}.`].filter((part) => part !== null).join(" ");
   return (
     <ResultsPanel>
-      <header className="heading">
-        {/* An answer from before titles existed, which ChatGPT may replay, has none. */}
-        {result.title && <h2 className="title">{result.title}</h2>}
-        <p className="count">{countOf(result)}</p>
-      </header>
+      {heading}
       {searchBar}
       {chips}
       {editor}
@@ -315,56 +366,36 @@ export function HomeCards({
   );
 }
 
-function HomeCard({ home }: { home: Home }) {
-  const { status, price, address, mapUrl, matchReasons, similar } = home;
-  // A map that fails to load (maps off, Geoapify down, a blocked request) gives way to the street address.
-  const [mapFailed, setMapFailed] = useState(false);
-  const showMap = mapUrl !== null && !mapFailed;
+function HomeCard({
+  home,
+  onOpenLink,
+  onOpen,
+}: {
+  home: Home;
+  onOpenLink: (url: string) => Promise<void>;
+  /** Opens the Home in the Quick Look; only the Results Panel's cards have it. */
+  onOpen?: () => void;
+}) {
+  const address = fullAddress(home);
   return (
     // Focusable only from code, for "Show more": it stays out of the Tab order.
-    <li className="card" tabIndex={-1}>
-      <div className="tile">
-        {showMap ? (
-          <>
-            <img src={mapUrl} alt={`Map of ${address.line}`} onError={() => setMapFailed(true)} />
-            {/* The map is centered on the Home, so the pin sits at its center. */}
-            <span className="pin" aria-hidden="true" />
-          </>
-        ) : (
-          <span className="street">{address.line}</span>
-        )}
-        <span className="tags">
-          <span className={`tag ${status}`}>{statusLabels[status]}</span>
-          {similar ? <span className="tag similar">Similar</span> : <span className="tag match">Good match</span>}
-        </span>
-      </div>
+    <li className={onOpen ? "card openable" : "card"} tabIndex={-1}>
+      <HomePicture home={home} mapUrl={home.mapUrl} />
       <div className="body">
-        <p className="price">
-          {dollars.format(price.dollars)}
-          {price.per === "month" ? "/mo" : ""}
-        </p>
+        <p className="price">{priceText(home)}</p>
         <p className="facts">{facts(home)}</p>
-        <p className="address">
-          {address.line}, {address.city}, {address.state} {address.zip}
-        </p>
-        {matchReasons.length > 0 && (
-          <ul className="reasons" aria-label="How it fits your criteria">
-            {matchReasons.map((reason) => (
-              <li key={reason} className={reasonKind(reason)}>
-                {/* The mark alone takes the accent, as the mockup's ticks do; every mark is one character. */}
-                <span className="mark">{reason.slice(0, 1)}</span>
-                {reason.slice(1)}
-              </li>
-            ))}
-          </ul>
+        {onOpen ? (
+          // Its click area covers the whole card, under the Handoff button, so a click there never also opens the
+          // Quick Look (spike #69).
+          <button type="button" className="address open-home" aria-label={`Open ${address}`} onClick={onOpen}>
+            {address}
+          </button>
+        ) : (
+          <p className="address">{address}</p>
         )}
+        {home.matchReasons.length > 0 && <MatchReasons reasons={home.matchReasons} label="How it fits your criteria" />}
+        <HandoffButton home={home} onOpenLink={onOpenLink} />
       </div>
     </li>
   );
-}
-
-// Each Match Reason starts with its mark (see matchReasons in match-homes.ts): ✓ met, ✗ missed, ? unknown.
-function reasonKind(reason: string): "met" | "missed" | "unknown" {
-  if (reason.startsWith("✗")) return "missed";
-  return reason.startsWith("?") ? "unknown" : "met";
 }

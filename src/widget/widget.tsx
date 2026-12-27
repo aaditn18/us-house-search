@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeParts } from "../homes/criteria.ts";
-import type { Home, Searched, SearchResult, WidgetHomes } from "../homes/home.ts";
-import { HomeCards, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
+import { handoffUrl } from "../homes/handoff.ts";
+import type { Home, OpenHome, Searched, SearchResult, ZillowListing } from "../homes/home.ts";
+import { fullAddress } from "./card-parts.tsx";
+import { HomeCards, type OpenedHome, type PanelRefinement, ResultsPanel } from "./home-cards.tsx";
 import type { DisplayMode, Host, ToolResult } from "./host.ts";
 
 // How old an answer may be and still take the side panel, only when our server can't name the chat (ChatGPT sent no
@@ -42,10 +44,15 @@ type View =
 function answerOf({ isError, structuredContent, _meta }: ToolResult): { result: SearchResult; homes: Home[] } | null {
   // Our own server built both parts from parsed values, so they need no second parse here. The full Homes come in
   // _meta, which ChatGPT keeps from the model; without them the cards would sit empty under the count.
-  const homes = (_meta as Partial<WidgetHomes> | undefined)?.homes;
-  if (!isError && structuredContent && !homes) console.error("A search result arrived without _meta.homes");
-  return isError || !structuredContent || !homes ? null : { result: structuredContent as SearchResult, homes };
+  const sent = (_meta as { homes?: Older[] } | undefined)?.homes;
+  if (!isError && structuredContent && !sent) console.error("A search result arrived without _meta.homes");
+  if (isError || !structuredContent || !sent) return null;
+  const homes = sent.map((home) => ({ ...home, detailsUrl: home.detailsUrl ?? handoffUrl(home.address) }));
+  return { result: structuredContent as SearchResult, homes };
 }
+
+// A Home saved in a chat before #70, which ChatGPT still serves to the newest widget, has no detailsUrl.
+type Older = Omit<Home, "detailsUrl"> & Partial<Pick<Home, "detailsUrl">>;
 
 // What the model is told after a Refinement in the panel, for its next turn: its Change, and the search the panel now
 // shows, since the model never sees refine_search's answer (spec #49). ChatGPT keeps only a widget's last update, so it
@@ -63,13 +70,24 @@ function refinementContext(
   ].join(" ");
 }
 
+// What the model is told about the Home open in the Quick Look (spec #68), so "is it near a park?" is about it. It names
+// the Home by position, address and RentCast id, since a Home past the first 10 has no reference the model holds.
+function openHomeContext(opened: OpenedHome | null): string {
+  if (!opened) return "The person went back to the results in the panel: no Home is open.";
+  const { home, position, of } = opened;
+  return (
+    `The person opened Home ${position} of ${of} in the panel: ${fullAddress(home)} (RentCast id ${home.id}).` +
+    ' Until they open another or go back to the results, "this home" or "it" means this Home.'
+  );
+}
+
 /**
  * Tells the model about a panel refinement, or, when ChatGPT refuses that, sends it as the person's chat message, so the
  * chat and the panel never disagree.
  */
-async function tellModel(host: Host, refinement: PanelRefinement, result: SearchResult) {
+async function tellModel(host: Host, context: string, refinement: PanelRefinement) {
   try {
-    await host.updateModelContext(refinementContext(refinement, result));
+    await host.updateModelContext(context);
   } catch (error) {
     console.error("Updating the model's context failed, so the refinement goes to the chat:", error);
     await host
@@ -110,6 +128,26 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
   // The latest logger, read by the effect's listeners, so a new one never resubscribes them.
   const log = useRef(logTiming);
   log.current = logTiming;
+  // What the model was told about the latest panel Refinement, which an opened Home's update repeats, since ChatGPT
+  // keeps only a widget's last update; null once a new search_homes answer replaces that search.
+  const refinementNote = useRef<string | null>(null);
+  // Whether the model was last told a Home is open, so a new result that closes the Quick Look can say it closed.
+  const homeOpen = useRef(false);
+  // Each opened Home's listing photos, by its id, kept for as long as the widget lives, so its cards show its first
+  // photo in every result and in the carousel (spec #68); photos are asked for only when a Home opens, never to fill
+  // cards, and each Home at most once.
+  const [listings, setListings] = useState<Record<string, ZillowListing>>({});
+  const listingsAsked = useRef(new Set<string>());
+  const homes = useMemo(
+    () =>
+      view.kind === "results"
+        ? view.homes.map((home) => {
+            const photoUrl = listings[home.id]?.photos[0];
+            return photoUrl ? { ...home, photoUrl } : home;
+          })
+        : [],
+    [view, listings],
+  );
 
   useEffect(() => {
     const started = performance.now();
@@ -124,6 +162,13 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       }),
       host.onToolResult((delivered) => {
         mark("result");
+        refinementNote.current = null;
+        if (homeOpen.current) {
+          homeOpen.current = false;
+          host
+            .updateModelContext(openHomeContext(null))
+            .catch((error: unknown) => console.error("Telling the model the Quick Look closed failed:", error));
+        }
         const { _meta } = delivered;
         const answer = answerOf(delivered);
         setRefining(null);
@@ -183,7 +228,56 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       const arrival = last.kind === "results" ? last.arrival + 1 : 0;
       return { kind: "results", result: { ...answer.result, query }, homes: answer.homes, arrival, refined: true };
     });
-    await tellModel(host, refinement, answer.result);
+    // The Refinement's update replaces what an open Home told the model, and its answer closes the Quick Look.
+    homeOpen.current = false;
+    refinementNote.current = refinementContext(refinement, answer.result);
+    await tellModel(host, refinementNote.current, refinement);
+  };
+
+  // open_home's facts and larger map for the Quick Look, or null when the call fails. Stable, so the Quick Look asks
+  // once per Home.
+  const loadHome = useCallback(
+    async (home: Home): Promise<OpenHome | null> => {
+      try {
+        const { isError, structuredContent } = await host.callServerTool("open_home", { id: home.id });
+        // Our own server built the answer from parsed values, so it needs no second parse here.
+        return isError || !structuredContent ? null : (structuredContent as OpenHome);
+      } catch (error) {
+        console.error("Loading the Home's facts failed:", error);
+        return null;
+      }
+    },
+    [host],
+  );
+  // zillow_listing's photos and description for one Home, asked once: a failed call means neither, since the map
+  // stands in and the server stops SerpApi after a failure anyway. Stable, so the Quick Look's wait for a Home to stay
+  // open holds.
+  const loadListing = useCallback(
+    (home: Home) => {
+      if (listingsAsked.current.has(home.id)) return;
+      listingsAsked.current.add(home.id);
+      const found = (listing: ZillowListing) => setListings((known) => ({ ...known, [home.id]: listing }));
+      const nothing: ZillowListing = { photos: [], description: null };
+      host
+        .callServerTool("zillow_listing", { id: home.id })
+        // Our own server built the answer from parsed values, so it needs no second parse here.
+        .then(({ isError, structuredContent }) =>
+          found(isError || !structuredContent ? nothing : { ...nothing, ...(structuredContent as ZillowListing) }),
+        )
+        .catch((error: unknown) => {
+          console.error("Loading the Home's Zillow listing failed:", error);
+          found(nothing);
+        });
+    },
+    [host],
+  );
+  // An open Home is not worth a chat message, so a refused update is only logged (spec #68), unlike a Refinement's.
+  const tellOpenHome = (opened: OpenedHome | null) => {
+    homeOpen.current = opened !== null;
+    const context = [refinementNote.current, openHomeContext(opened)].filter((part) => part !== null).join(" ");
+    host
+      .updateModelContext(context)
+      .catch((error: unknown) => console.error("Telling the model which Home is open failed:", error));
   };
 
   const layout = mode === "fullscreen" ? "panel" : "carousel";
@@ -193,14 +287,19 @@ export function Widget({ host, logTiming = () => {} }: { host: Host; logTiming?:
       <HomeCards
         key={view.arrival}
         result={view.result}
-        homes={view.homes}
+        homes={homes}
         layout={layout}
         onRefine={(refinement) => void refine(refinement)}
-        onSearch={host.sendMessage}
+        onSendMessage={host.sendMessage}
         draft={draft}
         onDraft={setDraft}
         refining={refining}
         focusChips={view.refined ?? false}
+        onOpenLink={host.openLink}
+        loadHome={loadHome}
+        listings={listings}
+        loadListing={loadListing}
+        onOpenHome={tellOpenHome}
       />
     );
   }

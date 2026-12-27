@@ -134,9 +134,9 @@ These replace anything above that disagrees. The terms are in `GLOSSARY.md`.
 
 **What a person can ask for**
 - A **Commute Location** has a name, an address, a longest drive in minutes, and Required or Preferred. By car only:
-  walking, cycling and transit are "Can't check" (FOLLOWUPS row 36). With no time given, 30 minutes.
+  walking, cycling and transit are "Can't check" (FOLLOWUPS row 38). With no time given, 30 minutes.
 - An **Everyday Place** is a gym, grocery store, school or laundry, in miles by road to the closest one. "Near" is 1 mi
-  and "walking distance" 0.5 mi. Parks are "Can't check" (FOLLOWUPS row 35).
+  and "walking distance" 0.5 mi. Parks are "Can't check" (FOLLOWUPS row 37).
 - A Commute Location is told apart by its name and an Everyday Place by its kind, each with one Criterion and one Chip.
   At most 5 Commute Locations, and every one counts, never "either".
 - Said plainly is Required, said softly is Preferred. "Bonus" becomes "Preferred" everywhere the person reads it.
