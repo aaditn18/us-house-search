@@ -376,6 +376,19 @@ test("a Results Panel with no Homes shows only its message, with no title, count
   expect(screen.queryByText(/matches/)).toBeNull();
 });
 
+test("a Results Panel with no Homes shows the search bar above its chips and message, so the person can retype", () => {
+  const message = "San Francisco, CA listings aren't available yet, so there are no homes to show.";
+  const { result: searched } = inPanel([], { matches: 0 });
+  const chips: Chip[] = [{ label: "San Francisco, CA", priority: "must" }];
+  render(<HomeCards result={{ ...searched, summary: message, chips }} homes={[]} layout="panel" />);
+
+  const bar = screen.getByRole("searchbox", { name: "Search homes" }) as HTMLInputElement;
+  expect(bar.value).toBe("homes in Austin");
+  const criteria = screen.getByRole("list", { name: "Criteria" });
+  expect(bar.compareDocumentPosition(criteria)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(criteria.compareDocumentPosition(screen.getByText(message))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 test("a result with no updatedDaysAgo shows no Updated line", () => {
   render(<HomeCards {...result([forSale, forRent])} />);
 

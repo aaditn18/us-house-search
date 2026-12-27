@@ -233,10 +233,49 @@ export function HomeCards({
         </p>
       )
     );
-  // A result with no Homes is only its message, such as "Which city?" or a city not cached yet.
+  // The search bar, as the person's own chat message to ChatGPT, the one parser (ADR 0003).
+  const searchBar = (
+    <search>
+      <form
+        className="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
+          if (!text || !onSearch || sending.current) return;
+          sending.current = true;
+          setSearchFailed(false);
+          onSearch(text)
+            .catch((error: unknown) => {
+              console.error("Sending the search bar's text to the chat failed:", error);
+              setSearchFailed(true);
+            })
+            .finally(() => {
+              sending.current = false;
+            });
+        }}
+      >
+        <input
+          type="search"
+          name="query"
+          aria-label="Search homes"
+          defaultValue={draft ?? result.query}
+          onChange={(event) => onDraft?.(event.currentTarget.value)}
+        />
+        <button type="submit">Search</button>
+      </form>
+      {searchFailed && (
+        <p className="failed" role="alert">
+          Couldn't send your search. Try again.
+        </p>
+      )}
+    </search>
+  );
+  // A result with no Homes is only its message, such as "Which city?" or a city not cached yet, under the search bar
+  // and its chips (the owner's decision in #55), so the person can retype there.
   if (homes.length === 0) {
     return (
       <ResultsPanel>
+        {searchBar}
         {chips}
         {editor}
         {progress}
@@ -253,40 +292,7 @@ export function HomeCards({
         {result.title && <h2 className="title">{result.title}</h2>}
         <p className="count">{countOf(result)}</p>
       </header>
-      <search>
-        <form
-          className="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = String(new FormData(event.currentTarget).get("query") ?? "").trim();
-            if (!text || !onSearch || sending.current) return;
-            sending.current = true;
-            setSearchFailed(false);
-            onSearch(text)
-              .catch((error: unknown) => {
-                console.error("Sending the search bar's text to the chat failed:", error);
-                setSearchFailed(true);
-              })
-              .finally(() => {
-                sending.current = false;
-              });
-          }}
-        >
-          <input
-            type="search"
-            name="query"
-            aria-label="Search homes"
-            defaultValue={draft ?? result.query}
-            onChange={(event) => onDraft?.(event.currentTarget.value)}
-          />
-          <button type="submit">Search</button>
-        </form>
-        {searchFailed && (
-          <p className="failed" role="alert">
-            Couldn't send your search. Try again.
-          </p>
-        )}
-      </search>
+      {searchBar}
       {chips}
       {editor}
       {progress}
