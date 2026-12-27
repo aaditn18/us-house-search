@@ -2,11 +2,19 @@ import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { followSafeArea, type Host, hostFrom } from "./host.ts";
+import { browserChannel } from "./map-channel.ts";
+import { MapWidget } from "./map-widget.tsx";
 import { css } from "./styles.ts";
 import { type TimingMark, Widget } from "./widget.tsx";
 
 // Each step of taking the side panel, for a hand check with the browser console open (ticket #65).
 const logTiming = (mark: TimingMark) => console.info("us-house-search timing", JSON.stringify(mark));
+
+const root = document.getElementById("root");
+if (!root) throw new Error("The widget HTML has no #root element.");
+// Our server serves this one bundle for both widgets, and names the one it is.
+const isMap = root.dataset.widget === "results-map";
+const channel = browserChannel();
 
 /** Connects to ChatGPT through the MCP Apps bridge (ADR 0001) and hands the widget its Host. */
 function Main() {
@@ -31,14 +39,16 @@ function Main() {
       {error ? (
         <p>Could not connect to ChatGPT: {error.message}</p>
       ) : host && app ? (
-        <Widget host={host} logTiming={logTiming} />
+        isMap ? (
+          <MapWidget host={host} channel={channel} />
+        ) : (
+          <Widget host={host} channel={channel} logTiming={logTiming} />
+        )
       ) : (
-        <p>Searching homes…</p>
+        <p>{isMap ? "Opening the map…" : "Searching homes…"}</p>
       )}
     </>
   );
 }
 
-const root = document.getElementById("root");
-if (!root) throw new Error("The widget HTML has no #root element.");
 createRoot(root).render(<Main />);

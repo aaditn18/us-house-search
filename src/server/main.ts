@@ -8,6 +8,7 @@ import { createSerpApiPhotos } from "../photos/serpapi-photos.ts";
 import { createCommuteTimes } from "../places/commutes.ts";
 import { createEverydayPlaces } from "../places/everyday-places.ts";
 import { createChatMemory } from "./chat-memory.ts";
+import type { WidgetName } from "./create-server.ts";
 import { createHttpServer } from "./http.ts";
 import { featuresOff, readSettings } from "./settings.ts";
 
@@ -18,13 +19,14 @@ const widgetBundle = new URL("../../dist/widget.js", import.meta.url);
 // Read on every request, so a rebuild by `npm run dev`'s watcher is served without a restart.
 // shortcut: esbuild rewrites the bundle in place, so a request during a write can read part of it; upgrade (build to a
 // temporary file, then rename) if this ever serves anyone but the developer.
-const readWidgetHtml = async () => {
+// Both widgets are one bundle, which reads from #root which of them it is.
+const readWidgetHtml = async (widget: WidgetName) => {
   const widgetJs = await readFile(widgetBundle, "utf8");
   // A literal "</script" inside the inlined bundle would end the script tag early.
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module">${widgetJs.replaceAll("</script", "<\\/script")}</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root" data-widget="${widget}"></div><script type="module">${widgetJs.replaceAll("</script", "<\\/script")}</script></body></html>`;
 };
 // Fail at startup with a clear message when there is no bundle at all, rather than on the first request.
-await readWidgetHtml().catch((error: NodeJS.ErrnoException) => {
+await readWidgetHtml("home-cards").catch((error: NodeJS.ErrnoException) => {
   if (error.code !== "ENOENT") throw error;
   console.error(
     `No widget bundle at ${fileURLToPath(widgetBundle)}. Run \`npm run build:widget\` (or \`npm run dev\`) first.`,

@@ -146,8 +146,9 @@ _Avoid_: diff, delta
 
 **Chat Memory**:
 What the app keeps for one chat of one person: its latest accepted **Criteria**, the searches the **Query Check**
-rejected, and when its newest search was answered, so a refinement's change can be shown, no search is rejected twice,
-and only the newest search holds the **Results Panel**. Every search counts, even one that only asks for a city. In
+rejected, when its newest search was answered, which Homes that search's **Results Map** pins, and the **Results
+Panel**'s latest **Refinement** of it. So a refinement's change can be shown, no search is rejected twice, only the
+newest search holds the **Results Panel**, and the panel and its map come back as they were after a reload. Every search counts, even one that only asks for a city. In
 memory only, and gone 24 hours after the chat's last search.
 _Avoid_: session, history, conversation state
 

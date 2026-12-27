@@ -4,6 +4,10 @@ export const css = `
 :root {
   color-scheme: light dark;
   --accent: light-dark(#0F6E78, #138290);
+  /* A Match and a Similar Home, on the Home Cards' tags and the Results Map's pins: 3:1 or better on the white pins and
+     on both themes' surfaces. */
+  --match: #15803D;
+  --similar: #EA580C;
   --tint: light-dark(#DDF0F1, #123437);
   --text: var(--color-text-primary, light-dark(#0d0d0d, #ececec));
   --muted: var(--color-text-secondary, light-dark(#5F6B6D, #a3adaf));
@@ -156,11 +160,10 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .tag.forSale { background: var(--accent); color: #ffffff; }
 /* Outline in teal; the text takes the host text colour, since teal on a dark surface is below 4.5:1 contrast. */
 .tag.forRent { background: var(--surface); color: var(--text); }
-/* A Match's tag is outlined in teal, a Similar Home's in gray, so each card says which it is. The text takes the host
-   text colour, as on the For rent tag, since teal text on a dark surface is below 4.5:1 contrast. */
-.tag.match { background: var(--surface); color: var(--text); font-weight: 500; }
-/* Small and gray, so it reads as a note on the card rather than a second Status. */
-.tag.similar { background: var(--surface); color: var(--muted); border-color: var(--muted); font-weight: 500; }
+/* A Match's tag is outlined in green, a Similar Home's in orange, as on the Results Map, so each card says which it is.
+   The text takes the host text colour, as on the For rent tag, since those colours are below 4.5:1 on a dark surface. */
+.tag.match { background: var(--surface); color: var(--text); border-color: var(--match); font-weight: 500; }
+.tag.similar { background: var(--surface); color: var(--text); border-color: var(--similar); font-weight: 500; }
 .body { padding: 10px 12px 12px; }
 .body p { margin: 0; }
 .price { font-size: 18px; font-weight: 700; }
@@ -291,4 +294,44 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .questions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ask .failed { margin: 8px 0 0; }
 .quick-look .source { margin-top: 10px; font-size: 12px; color: var(--muted); }
+/* The Results Map in the chat. The street picture is light in both themes, so its pins and background are too. */
+.results-map { max-width: 700px; padding: 4px 0; }
+.results-map .range { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.map-area {
+  position: relative; overflow: hidden; aspect-ratio: 700 / 420; background: #eef1ee;
+  border-radius: var(--border-radius-lg, 12px);
+}
+.map-area img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.results-map ul { margin: 0; padding: 0; list-style: none; }
+/* A pin is a white bubble whose pointer's tip is on its Home. */
+.map-pin {
+  position: absolute; transform: translate(-50%, calc(-100% - 7px)); padding: 3px 8px; border-radius: 999px;
+  border: 2px solid var(--kind); background: #ffffff; color: #0d0d0d; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap;
+}
+.map-pin::after {
+  content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+  border: 6px solid transparent; border-bottom: 0; border-top: 8px solid var(--kind);
+}
+.map-pin.match { --kind: var(--match); }
+.map-pin.similar { --kind: var(--similar); }
+/* A group's button covers its whole pin, border and pointer included. */
+.map-pin button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.map-pin button::after { content: ""; position: absolute; inset: -4px -4px -10px; }
+.map-pin:has(button:focus-visible) { outline: 2px solid #0d0d0d; outline-offset: 2px; }
+.map-pin button:focus-visible { outline: none; }
+/* A group's prices, over the map and its pins. Unlike the pins, the list follows the host's theme, so its green and
+   orange are darker on light and lighter on dark, for 4.5:1 or better. */
+.results-map .group-list {
+  position: absolute; z-index: 1; box-sizing: border-box; overflow-y: auto; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--border-radius-lg, 12px); background: var(--surface);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3); font-size: 14px; font-weight: 600; line-height: 1.5;
+}
+.group-list .match { color: light-dark(#15803D, #4ADE80); }
+.group-list .similar { color: light-dark(#B45309, #FB923C); }
+.map-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; }
+.map-foot p { margin: 0; font-size: 12px; color: var(--muted); }
+.map-key { display: flex; gap: 6px; }
+/* Read by screen readers, never seen. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 `;

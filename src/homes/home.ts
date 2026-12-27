@@ -1,3 +1,4 @@
+import type { ResultsMap } from "../maps/results-map.ts";
 import type { CheaperMax } from "./cheaper-max.ts";
 import type { Change, Chip, Criteria } from "./criteria.ts";
 import type { Headline } from "./headline.ts";
@@ -132,10 +133,14 @@ export type HomeRef = {
 };
 
 /**
- * What search_homes gives only the widget, in the result's _meta: the full Homes it shows, and the full address each
- * Commute Location matched, by the name commuteKey gives it, which the editor shows.
+ * What search_homes gives only the widget, in the result's _meta: the full Homes it shows, the full address each
+ * Commute Location matched, by the name commuteKey gives it, which the editor shows, and the Results Map of each page
+ * of the grid, which an answer from before #94 lacks.
  */
-export type WidgetHomes = { homes: Home[]; addresses?: Record<string, string> };
+export type WidgetHomes = { homes: Home[]; addresses?: Record<string, string>; mapPages?: ResultsMap[] };
+
+/** What show_results_map gives only its widget, in _meta: the map, or null with nothing to map, and its search's time. */
+export type WidgetMap = { map: ResultsMap | null } & Partial<Searched>;
 
 /**
  * The time search_homes answered, in milliseconds since the epoch, in every answer's _meta: a widget asks for the side

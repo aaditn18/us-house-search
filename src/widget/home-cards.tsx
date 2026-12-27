@@ -71,6 +71,7 @@ export function HomeCards({
   listings = {},
   loadListing = () => {},
   onOpenHome,
+  onShowPage,
 }: {
   result: SearchResult;
   homes: Home[];
@@ -101,6 +102,8 @@ export function HomeCards({
   loadListing?: (home: Home) => void;
   /** Hears which Home the Quick Look opens, or null when the person goes back to the results. */
   onOpenHome?: (opened: OpenedHome | null) => void;
+  /** Hears which page of the grid the Results Panel loaded last, from 0, for the Results Map. */
+  onShowPage?: (page: number) => void;
 }) {
   // Pages through the Homes the result already holds, so "Show more" needs no server call. A new result is a new
   // HomeCards (the Widget keys it), so it starts again at the first page.
@@ -113,6 +116,12 @@ export function HomeCards({
   useEffect(() => {
     if (shown > PAGE) (gridRef.current?.children[shown - PAGE] as HTMLElement | undefined)?.focus();
   }, [shown]);
+  // The latest listener, so a new one never reports the same page again.
+  const showPage = useRef(onShowPage);
+  showPage.current = onShowPage;
+  useEffect(() => {
+    if (layout === "panel") showPage.current?.(shown / PAGE - 1);
+  }, [layout, shown]);
   // The Home open in the Quick Look, by its place in homes, and the card and scroll the person came from, which Back
   // returns to. A new result or a Refinement's answer is a new HomeCards (the Widget keys it), so it closes.
   const [open, setOpen] = useState<{ index: number; from: number; scrollY: number } | null>(null);

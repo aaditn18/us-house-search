@@ -10,6 +10,7 @@ import type { NotChecked, WhyNot } from "../homes/criteria.ts";
 import type { Miles, Minutes, PlaceKind } from "../homes/home.ts";
 import { createRentCastProvider, type ListingsProvider } from "../homes/rentcast-snapshots.ts";
 import { createMaps, type Maps } from "../maps/geoapify-maps.ts";
+import type { ResultsMap } from "../maps/results-map.ts";
 import { createSerpApiPhotos, type ListingPhotos } from "../photos/serpapi-photos.ts";
 import type { CommuteTimes } from "../places/commutes.ts";
 import type { EverydayPlaces } from "../places/everyday-places.ts";
@@ -25,7 +26,7 @@ async function connect(
     provider?: ListingsProvider;
     logged?: LogEntry[];
     maps?: Maps | null;
-    readWidgetHtml?: () => Promise<string>;
+    readWidgetHtml?: (widget: string) => Promise<string>;
     memory?: ChatMemory;
     cached?: () => Promise<CachedListings>;
     photos?: ListingPhotos | null;
@@ -1252,9 +1253,10 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
 
   const { tools } = await client.listTools();
 
-  // The other tools are the widget's own, which the model never sees (ADR 0004, spec #49).
+  // The tools after the map's are the widget's own, which the model never sees (ADR 0004, spec #49).
   expect(tools.map((tool) => tool.name)).toEqual([
     "search_homes",
+    "show_results_map",
     "refine_search",
     "is_newest_search",
     "open_home",
@@ -1262,7 +1264,7 @@ test("search_homes is advertised as a read-only tool that reaches real listings 
   ]);
   const visibility = ({ _meta }: { _meta?: unknown }) =>
     (_meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility;
-  expect(tools.slice(1).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
+  expect(tools.slice(2).map(visibility)).toEqual([["app"], ["app"], ["app"], ["app"]]);
   expect(tools[0]?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
   expect(tools[0]?.description).toContain("Only Austin, TX and San Francisco, CA are covered so far");
   // ChatGPT turns vague words into Criteria the app can filter on, by its own judgment, and the chips show the result.
@@ -1588,8 +1590,8 @@ const austinSaleTail =
   "sentences: what was found, what couldn't be checked, and what changed " +
   "or how you read vague words; the headline; " +
   "one next step as a question. Say the Homes and chips are in the panel, where the person can edit the chips, or " +
-  "they can just tell you what to change. Never list, tabulate, map or re-filter the Homes the cards show; never call a " +
-  "Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
+  "they can just tell you what to change. Never list, tabulate or re-filter the Homes the cards show, or draw a map of " +
+  "your own; never call a Similar Home a match; use a Home's reference only when the person asks about that Home; never describe who an " +
   "area suits or call it safe.";
 
 const austin = {
@@ -2615,7 +2617,7 @@ test("a headline that suggests a change tells ChatGPT to skip its own question",
   );
   const { tools } = await client.listTools();
   expect(tools[0]?.description).toContain(
-    "Reply as each result's text says: at most three sentences; never list, tabulate, map or re-filter the Homes",
+    "Reply as each result's text says: at most three sentences; never list, tabulate or re-filter the Homes",
   );
   // The line's colon introduces the cards; in the text, the Criteria start a new sentence.
   expect(text).toMatch(/similar homes? in Austin, TX\. Criteria: /);
@@ -2707,7 +2709,11 @@ test("refine_search is listed for the widget only, takes no typed words, and che
   });
 
   expect((tool?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility).toEqual(["app"]);
-  expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual(["criteria", "uncheckedRequests"]);
+  expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+    "criteria",
+    "searchedAt",
+    "uncheckedRequests",
+  ]);
   expect(invalid.isError).toBe(true);
   expect(JSON.stringify(invalid.content)).toContain("criteria.beds.min must be at most criteria.beds.max");
 });
@@ -3344,4 +3350,227 @@ test("search_homes tells ChatGPT how to fill Commute Locations", async () => {
   expect(description).toContain("then ask for the address");
   expect(description).toContain("30 minutes");
   expect(description).toContain("Walking, cycling, transit");
+});
+
+// The Results Map (spec #89): a second tool ChatGPT calls after search_homes, whose Homes code alone picks.
+const alexChat = chat("user-7f3a", "chat-91c2");
+const showMap = (client: Client, meta: Record<string, unknown> = alexChat) =>
+  client.callTool({ name: "show_results_map", arguments: {}, _meta: meta });
+const mapIn = (result: { _meta?: unknown }) => result._meta as { searchedAt?: number; map: ResultsMap | null };
+const textIn = (result: { content?: unknown }) => (result.content as { text: string }[])[0]?.text ?? "";
+// A must-have ZIP is never missed by a Similar Home either, so nothing is found.
+const nowhere = austinWith({ status: "forSale", zips: { codes: ["99999"], priority: "must" } });
+
+test("show_results_map pins the grid's first 10 Homes, in its order, and the model gets only a short text", async () => {
+  const client = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: sixtyForSale } })) });
+  const searched = await client.callTool({ ...austin, _meta: alexChat });
+  const { homes, searchedAt } = searched._meta as { homes: { id: string }[]; searchedAt: number };
+
+  const result = await showMap(client);
+
+  expect(mapIn(result).searchedAt).toBe(searchedAt);
+  const { map } = mapIn(result);
+  expect(map).toMatchObject({ first: 1, total: 50, view: { zoom: expect.any(Number) } });
+  expect(map?.homes.map(({ id }) => id)).toEqual(homes.slice(0, 10).map(({ id }) => id));
+  expect(map?.homes[0]).toEqual({
+    id: "100-Copy-St,-Austin,-TX-78723",
+    price: { dollars: 300000, per: "total" },
+    similar: false,
+    location: { lat: expect.any(Number), lng: expect.any(Number) },
+  });
+  // Nothing the model gets names a Home, so it can't re-list them or draw a map of its own.
+  const seen = JSON.stringify([result.content, result.structuredContent]);
+  expect(seen).not.toMatch(/Copy-St|300000|78723|"lat"/);
+  expect(textIn(result)).toContain("The map is on screen above your reply");
+  expect(textIn(result)).toContain("draw no map of your own");
+});
+
+test("search_homes gives the panel the map of each page Show more can load, and the model none of them", async () => {
+  const client = await connect({ provider: await liveProvider(fakeRentCast({ sale: { body: sixtyForSale } })) });
+
+  const result = await client.callTool({ ...austin, _meta: alexChat });
+
+  const { homes, mapPages } = result._meta as { homes: { id: string }[]; mapPages: ResultsMap[] };
+  expect(mapPages.map(({ first, total }) => [first, total])).toEqual([
+    [1, 50],
+    [11, 50],
+    [21, 50],
+    [31, 50],
+    [41, 50],
+  ]);
+  expect(mapPages.flatMap((page) => page.homes.map(({ id }) => id))).toEqual(homes.map(({ id }) => id));
+  expect(JSON.stringify(result.structuredContent)).not.toContain("mapPages");
+});
+
+test("show_results_map follows the chat's newest answer, and only that chat's", async () => {
+  const client = await connect();
+  await client.callTool({ ...austin, _meta: alexChat });
+  const newest = await client.callTool({
+    name: "search_homes",
+    arguments: { query: "homes to rent in Austin", criteria: austinWith({ status: "forRent" }) },
+    _meta: alexChat,
+  });
+
+  const shown = mapIn(await showMap(client)).map;
+  const otherChat = await showMap(client, chat("user-7f3a", "chat-5d10"));
+
+  expect(shown?.homes.map(({ id }) => id)).toEqual(
+    (newest._meta as { homes: { id: string }[] }).homes.map((h) => h.id),
+  );
+  expect(mapIn(otherChat).map).toBeNull();
+});
+
+test.each([
+  ["the chat never searched", null, alexChat],
+  ["ChatGPT sends no chat ids", austin, {}],
+  ["the newest search found no Homes", { ...austin, arguments: { query: "homes", criteria: nowhere } }, alexChat],
+  [
+    "the newest answer only asked for a city",
+    { ...austin, arguments: { query: "homes", criteria: { status: "forSale" } } },
+    alexChat,
+  ],
+])(
+  "when %s, show_results_map has nothing to map, which is no error, so ChatGPT doesn't retry",
+  async (_, last, meta) => {
+    const client = await connect();
+    await client.callTool({ ...austin, _meta: meta });
+    if (last) await client.callTool({ ...last, _meta: meta });
+    const asked = last ? client : await connect();
+
+    const result = await showMap(asked, meta);
+
+    expect(result.isError ?? false).toBe(false);
+    expect(mapIn(result).map).toBeNull();
+    expect(textIn(result)).toContain("There are no Homes to map");
+  },
+);
+
+test("ChatGPT is told to call the map tool after a search with Homes, and never after one without", async () => {
+  const client = await connect();
+  const { tools } = await client.listTools();
+  const tool = tools.find(({ name }) => name === "show_results_map");
+
+  const found = await client.callTool({ ...austin, _meta: alexChat });
+  const none = await client.callTool({
+    ...austin,
+    arguments: { query: "homes", criteria: nowhere },
+    _meta: alexChat,
+  });
+  const unnamed = await client.callTool(austin);
+
+  expect(textIn(found)).toContain("Now call show_results_map, before you reply.");
+  expect(textIn(none)).not.toContain("show_results_map");
+  // Without the chat's ids the map tool can't find the search.
+  expect(textIn(unnamed)).not.toContain("show_results_map");
+  expect(tools[0]?.description).toContain("When a result has Homes, call show_results_map next, before you reply");
+  expect(tool?.description).toContain("Never call it when a search found no Homes");
+  expect(tool?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+  expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual([]);
+});
+
+test("the map tool shows a widget of its own, at an address that changes with its build", async () => {
+  const readWidgetHtml = async (widget: string) => `<!doctype html><div id=root data-widget=${widget}></div>`;
+  const client = await connect({ readWidgetHtml });
+  const uriOf = async (name: string) => {
+    const tool = (await client.listTools()).tools.find((one) => one.name === name);
+    return String((tool?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri);
+  };
+
+  const [cards, map] = [await uriOf("search_homes"), await uriOf("show_results_map")];
+  const { contents } = await client.readResource({ uri: map });
+
+  expect(map).not.toBe(cards);
+  expect(map).toMatch(/^ui:\/\/widget\/results-map-[0-9a-f]{12}\.html$/);
+  expect(contents[0]).toMatchObject({ text: "<!doctype html><div id=root data-widget=results-map></div>" });
+});
+
+test("each map call logs how it ended, and never the search, its Homes or the chat's ids", async () => {
+  const logged: LogEntry[] = [];
+  const client = await connect({ logged });
+  await showMap(client);
+  await client.callTool({ ...austin, _meta: alexChat });
+  logged.splice(1);
+
+  await showMap(client);
+
+  expect(logged).toEqual([
+    { event: "show_results_map", outcome: "nothing", durationMs: expect.any(Number) },
+    { event: "show_results_map", outcome: "map", durationMs: expect.any(Number) },
+  ]);
+});
+
+// Refinements in the panel, and reloads (spec #89, FOLLOWUPS row 33): the memory ties both to the search they refined.
+const threeBeds = { ...austinWith({ status: "forSale" }), beds: { min: 3, max: 3, priority: "must" } };
+const searchedAtOf = (result: { _meta?: unknown }) => (result._meta as { searchedAt: number }).searchedAt;
+const idsIn = (homes: { id: string }[] | undefined) => homes?.map(({ id }) => id);
+const newestFor = async (client: Client, searchedAt: number) =>
+  (await client.callTool({ name: "is_newest_search", arguments: { searchedAt }, _meta: alexChat }))
+    .structuredContent as { newest: boolean; map?: ResultsMap | null; refinement?: Record<string, unknown> | null };
+
+test("a Refinement in the panel moves the chat's map to its Homes, and a reload gets the refined search back", async () => {
+  const client = await connect();
+  const searchedAt = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+  const original = await newestFor(client, searchedAt);
+
+  const refined = await refine(client, { criteria: threeBeds, uncheckedRequests: ["charming"], searchedAt }, alexChat);
+  const reloaded = await newestFor(client, searchedAt);
+
+  expect(original).toMatchObject({ newest: true, refinement: null, map: { total: 8 } });
+  const homes = idsIn((refined._meta as { homes: { id: string }[] }).homes.slice(0, 10));
+  expect(homes).not.toEqual(idsIn(original.map?.homes));
+  expect(idsIn(reloaded.map?.homes)).toEqual(homes);
+  expect(reloaded.refinement).toEqual({ criteria: threeBeds, uncheckedRequests: ["charming"] });
+  // ChatGPT may call the map tool only after the person refined.
+  expect(mapIn(await showMap(client))).toMatchObject({ searchedAt, map: reloaded.map });
+  // Running it again, as a restarted panel does, gives the same Homes.
+  const { criteria, uncheckedRequests } = reloaded.refinement as Record<string, unknown>;
+  const again = await refine(client, { criteria, uncheckedRequests, searchedAt }, alexChat);
+  expect(idsIn((again._meta as { homes: { id: string }[] }).homes.slice(0, 10))).toEqual(homes);
+});
+
+test("a Refinement that leaves no Homes leaves nothing to map, and a later one that finds some brings the map back", async () => {
+  const client = await connect();
+  const searchedAt = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+
+  await refine(client, { criteria: nowhere, searchedAt }, alexChat);
+  const none = await newestFor(client, searchedAt);
+  await refine(client, { criteria: threeBeds, searchedAt }, alexChat);
+  const some = await newestFor(client, searchedAt);
+
+  expect(none).toMatchObject({ newest: true, map: null });
+  expect(some.map?.homes.length).toBeGreaterThan(0);
+});
+
+test("a newer search replaces the last one's Refinement, and refining the older one no longer touches the map", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const client = await connect();
+    vi.setSystemTime(new Date("2026-12-27T22:16:05.000Z"));
+    const older = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+    await refine(client, { criteria: threeBeds, searchedAt: older }, alexChat);
+    vi.setSystemTime(new Date("2026-12-27T22:17:05.000Z"));
+    const newer = searchedAtOf(await client.callTool({ ...austin, _meta: alexChat }));
+    const before = await newestFor(client, newer);
+
+    await refine(client, { criteria: nowhere, searchedAt: older }, alexChat);
+    // A widget from before this feature doesn't say which search it refines.
+    await refine(client, { criteria: nowhere }, alexChat);
+
+    expect(before.refinement).toBeNull();
+    expect(await newestFor(client, newer)).toEqual(before);
+    // An earlier search is told only that it isn't the newest, so it keeps its own Homes.
+    expect(await newestFor(client, older)).toEqual({ newest: false });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("after a server restart no Refinement is remembered, so the panel and the map both fall back to the original", async () => {
+  const before = await connect();
+  const searchedAt = searchedAtOf(await before.callTool({ ...austin, _meta: alexChat }));
+  await refine(before, { criteria: threeBeds, searchedAt }, alexChat);
+
+  const after = await connect();
+
+  expect(await newestFor(after, searchedAt)).toEqual({ newest: false });
 });
