@@ -9,6 +9,7 @@ const allOn = {
   PUBLIC_URL: "https://homes.example.dev",
   PHOTO_SOURCE: "serpapi",
   SERPAPI_API_KEY: "serp-key",
+  OPENROUTESERVICE_API_KEY: "ors-key",
 };
 
 test("with nothing set, live fetching and maps are off and the defaults hold", () => {
@@ -17,6 +18,7 @@ test("with nothing set, live fetching and maps are off and the defaults hold", (
     rentCast: { apiKey: undefined, live: false, cacheDir: join(process.cwd(), ".cache", "api") },
     maps: { geoapifyKey: undefined, publicUrl: undefined },
     photos: { source: "none", apiKey: undefined },
+    places: { geoapifyKey: undefined, openRouteServiceKey: undefined },
   });
 });
 
@@ -30,6 +32,7 @@ test("empty values, as a copied .env.example leaves them, count as unset", () =>
     PUBLIC_URL: "",
     PHOTO_SOURCE: "",
     SERPAPI_API_KEY: "",
+    OPENROUTESERVICE_API_KEY: "",
   });
 
   expect(settings).toEqual(readSettings({}));
@@ -58,6 +61,8 @@ test("listing photos come from SerpApi only when PHOTO_SOURCE is serpapi", () =>
 });
 
 const photosOff = "Listing photos are off: PHOTO_SOURCE is none, so the Quick Look shows the map.";
+const placesOff = (missing: string) =>
+  `Everyday Places are off: ${missing} not set, so only distances already saved are checked.`;
 const rentCastOff = "Live RentCast data is off: RENTCAST_API_KEY is not set, so only cached Snapshots are served.";
 test.each([
   [
@@ -66,6 +71,7 @@ test.each([
       rentCastOff,
       "Maps are off: GEOAPIFY_API_KEY and PUBLIC_URL are not set, so cards show the address instead of a map.",
       photosOff,
+      placesOff("GEOAPIFY_API_KEY and OPENROUTESERVICE_API_KEY are"),
     ],
   ],
   [{ ...allOn, PHOTO_SOURCE: "none" }, [photosOff]],
@@ -80,8 +86,12 @@ test.each([
   ],
   [
     { ...allOn, GEOAPIFY_API_KEY: "" },
-    ["Maps are off: GEOAPIFY_API_KEY is not set, so cards show the address instead of a map."],
+    [
+      "Maps are off: GEOAPIFY_API_KEY is not set, so cards show the address instead of a map.",
+      placesOff("GEOAPIFY_API_KEY is"),
+    ],
   ],
+  [{ ...allOn, OPENROUTESERVICE_API_KEY: "" }, [placesOff("OPENROUTESERVICE_API_KEY is")]],
   [{ ...allOn, PUBLIC_URL: "" }, ["Maps are off: PUBLIC_URL is not set, so cards show the address instead of a map."]],
   [allOn, []],
 ])("startup names each feature that is off, and why, with %o", (env, off) => {

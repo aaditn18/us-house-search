@@ -1,0 +1,46 @@
+{
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Hornsby-Dunlap Elementary School",
+        "lon": -97.5877394,
+        "lat": 30.2471432,
+        "categories": ["education", "education.school"],
+        "place_id": "5120060b80a16558c0594d3555013b3f3e40f00102f9011ea8221e00000000920320486f726e7362792d44756e6c617020456c656d656e74617279205363686f6f6c"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.5879821880012, 30.246994097998414]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lively Middle School",
+        "lon": -97.7504948,
+        "lat": 30.2440088,
+        "categories": ["education", "education.school"],
+        "place_id": "51c5909b0c087058c059fabf20b8703e3e40f00102f901429c3d0b000000009203144c6976656c79204d6964646c65205363686f6f6c"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.75049128715462, 30.24390745925482]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Crockett Early College High School",
+        "lon": -97.7968511,
+        "lat": 30.2131059,
+        "categories": ["education", "education.school"],
+        "place_id": "5115023de4017358c05950a8808093363e40f00102f901fe91210c0000000092032243726f636b657474204561726c7920436f6c6c6567652048696768205363686f6f6c"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.79699045141054, 30.21318820134212]
+      }
+    }
+  ]
+}

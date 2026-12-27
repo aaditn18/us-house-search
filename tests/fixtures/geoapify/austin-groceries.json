@@ -1,0 +1,55 @@
+{
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "H-E-B",
+        "lon": -97.8214887,
+        "lat": 30.0879179,
+        "categories": ["building", "building.commercial", "commercial", "commercial.supermarket"],
+        "place_id": "51bf9fef40937458c05998f5e18181163e40f00102f90186304c0f00000000920305482d452d42"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.82148764992506, 30.0879136253985]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "H-E-B",
+        "lon": -97.7546883,
+        "lat": 30.2387456,
+        "categories": [
+          "building",
+          "building.commercial",
+          "commercial",
+          "commercial.food_and_drink",
+          "commercial.food_and_drink.organic",
+          "commercial.supermarket",
+          "wheelchair",
+          "wheelchair.yes"
+        ],
+        "place_id": "5177f5ff484c7058c059405b298c1d3d3e40f00102f901fa62a04900000000920305482d452d42"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.75465607639295, 30.23873210916213]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Desi Brothers",
+        "lon": -97.8306502,
+        "lat": 30.2125425,
+        "categories": ["commercial", "commercial.supermarket"],
+        "place_id": "519dda745f297558c05995826e2f69363e40f00103f901deb43b2a0200000092030d446573692042726f7468657273"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-97.8306502, 30.2125425]
+      }
+    }
+  ]
+}

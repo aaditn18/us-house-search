@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { type Chip, type Criteria, chipsFor } from "../homes/criteria.ts";
-import type { Dollars, Home, HomeId, IsoDateTime, SearchResult, SquareFeet } from "../homes/home.ts";
+import type { Dollars, Home, HomeId, IsoDateTime, Miles, SearchResult, SquareFeet } from "../homes/home.ts";
 import { HomeCards, type Layout, type PanelRefinement } from "./home-cards.tsx";
 
 afterEach(cleanup);
@@ -138,7 +138,7 @@ test("shows each Criterion as a chip above the cards, marked as a must-have for 
 test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and by name", () => {
   const chips: Chip[] = [
     { label: "Under $600k", priority: "must" },
-    { label: "Bonus: Townhouse", priority: "nice" },
+    { label: "Preferred: Townhouse", priority: "nice" },
     { label: "Can't check: charming", priority: "unchecked" },
   ];
   render(<HomeCards {...result([forSale], undefined, chips)} />);
@@ -146,8 +146,8 @@ test("tells must-haves, nice-to-haves and Unchecked Requests apart by look and b
   const row = screen.getByRole("list", { name: "Criteria" });
   const chip = (label: string) => within(row).getByText(label);
   expect(chip("Under $600k").className).toBe("chip must");
-  expect(chip("Bonus: Townhouse").className).toBe("chip nice");
-  expect(chip("Bonus: Townhouse").getAttribute("aria-label")).toBe("Bonus: Townhouse, bonus");
+  expect(chip("Preferred: Townhouse").className).toBe("chip nice");
+  expect(chip("Preferred: Townhouse").getAttribute("aria-label")).toBe("Preferred: Townhouse, preferred");
   expect(chip("Can't check: charming").className).toBe("chip unchecked");
   expect(chip("Can't check: charming").getAttribute("aria-label")).toBe("Can't check: charming, not applied");
 });
@@ -618,7 +618,7 @@ test("the editor changes a Criterion's bounds and switches another between Must-
     removed: [],
     changed: [
       { from: "Under $600k", to: "Under $540k" },
-      { from: "3+ bd", to: "Bonus: 3+ bd" },
+      { from: "3+ bd", to: "Preferred: 3+ bd" },
     ],
   });
 });
@@ -704,13 +704,13 @@ test.each([
   expect(row("ZIPs").getByRole("alert").textContent).toBe(message);
 });
 
-test("each Criterion's priority reads Required or Bonus", () => {
+test("each Criterion's priority reads Required or Preferred", () => {
   openEditor();
 
   const options = row("Beds")
     .getAllByRole("option")
     .map((option) => option.textContent);
-  expect(options).toEqual(["Required", "Bonus"]);
+  expect(options).toEqual(["Required", "Preferred"]);
 });
 
 test("an Unchecked Request row with every request removed says what Apply does", () => {
@@ -840,4 +840,106 @@ test("closing the editor hands keyboard focus back to the chip that opened it", 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   expect(document.activeElement).toBe(chip);
+});
+
+const nearGymAndSchool: Criteria = {
+  ...austinForSale,
+  nearby: [
+    { kind: "gym", maxMiles: 1 as Miles, priority: "must" },
+    { kind: "school", maxMiles: 0.5 as Miles, priority: "nice" },
+  ],
+};
+
+test("removing one Everyday Place's chip keeps the other", () => {
+  const refinements: PanelRefinement[] = [];
+  render(<HomeCards {...editableWith(nearGymAndSchool, [])} onRefine={(refinement) => refinements.push(refinement)} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove Gym within 1 mi" }));
+
+  expect(refinements).toEqual([
+    {
+      criteria: { ...austinForSale, nearby: [{ kind: "school", maxMiles: 0.5, priority: "nice" }] },
+      uncheckedRequests: [],
+      change: { added: [], removed: ["Gym within 1 mi"], changed: [] },
+    },
+  ]);
+});
+
+test("the last Everyday Place's × leaves a search with none, even when its chip says it can't be checked", () => {
+  const criteria: Criteria = { ...austinForSale, nearby: [{ kind: "gym", maxMiles: 1 as Miles, priority: "must" }] };
+  const refinements: PanelRefinement[] = [];
+  const props = editableWith(criteria, []);
+  const chips = chipsFor(criteria, [], { "nearby:gym": "loading" });
+  render(
+    <HomeCards
+      {...props}
+      result={{ ...props.result, chips }}
+      onRefine={(refinement) => refinements.push(refinement)}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove Can't check: gym within 1 mi, still loading" }));
+
+  expect(refinements[0]?.criteria).toEqual(austinForSale);
+});
+
+test("an Everyday Place's chip opens the editor at its own row", () => {
+  render(<HomeCards {...editableWith(nearGymAndSchool, [])} onRefine={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Preferred: School within 0.5 mi" }));
+
+  expect(document.activeElement).toBe(row("Nearby").getByLabelText("Closest school within, in miles"));
+});
+
+test("the Nearby section adds, changes and removes each Everyday Place on its own", () => {
+  const refinements = openEditor(nearGymAndSchool, []);
+  const miles = (name: string) => row("Nearby").getByLabelText(`Closest ${name} within, in miles`);
+
+  setValue(miles("gym"), "2");
+  setValue(miles("school"), "");
+  setValue(miles("laundry"), "0.5");
+  setValue(row("Nearby").getByLabelText("Priority for laundry"), "nice");
+  apply();
+
+  expect(refinements).toEqual([
+    {
+      criteria: {
+        ...austinForSale,
+        nearby: [
+          { kind: "gym", maxMiles: 2, priority: "must" },
+          { kind: "laundry", maxMiles: 0.5, priority: "nice" },
+        ],
+      },
+      uncheckedRequests: [],
+      change: {
+        added: ["Preferred: Laundry within 0.5 mi"],
+        removed: ["Preferred: School within 0.5 mi"],
+        changed: [{ from: "Gym within 1 mi", to: "Gym within 2 mi" }],
+      },
+    },
+  ]);
+});
+
+test("applying another edit keeps the Everyday Places, and a new City keeps them too", () => {
+  const refinements = openEditor(nearGymAndSchool, []);
+
+  setValue(row("Beds").getByLabelText("Min"), "3");
+  setValue(row("City").getByRole("combobox"), "San Francisco, CA");
+  apply();
+
+  expect(refinements[0]?.criteria).toEqual({
+    ...nearGymAndSchool,
+    city: "San Francisco, CA",
+    beds: { min: 3, priority: "must" },
+  });
+});
+
+test.each(["0", "11"])("the editor refuses %s miles to an Everyday Place, and says what is wrong", (value) => {
+  const refinements = openEditor(nearGymAndSchool, []);
+
+  setValue(row("Nearby").getByLabelText("Closest gym within, in miles"), value);
+  apply();
+
+  expect(refinements).toEqual([]);
+  expect(row("Nearby").getByRole("alert").textContent).toBe("The distance to a gym must be from 0.1 to 10 miles.");
 });

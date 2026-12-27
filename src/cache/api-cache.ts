@@ -33,6 +33,15 @@ export async function writeWhole(file: string, value: unknown): Promise<void> {
   await rename(temp, file);
 }
 
+/**
+ * Why a request got no answer, safe to log: a cause's code or an error's name, such as TimeoutError. The error's own
+ * message is left out, since it can quote the URL, and with it the key.
+ */
+export function unreachable(reason: unknown): { unreachable: string } {
+  const failure = reason as { cause?: { code?: unknown }; name?: unknown } | null;
+  return { unreachable: String(failure?.cause?.code ?? failure?.name ?? "no code") };
+}
+
 /** A provider's cap on the app's own requests: at most this many in any window of this many days. */
 export type RequestCap = { requests: number; days: number };
 

@@ -17,6 +17,10 @@ export const propertyTypes = [
 ] as const;
 export type PropertyType = (typeof propertyTypes)[number];
 
+/** The kinds of Everyday Place (GLOSSARY.md) a search can ask to be near. */
+export const placeKinds = ["gym", "grocery", "school", "laundry"] as const;
+export type PlaceKind = (typeof placeKinds)[number];
+
 // A brand keeps two values of one primitive type apart, so a price can never be passed where square feet belong.
 declare const brand: unique symbol;
 type Branded<T, Name extends string> = T & { readonly [brand]: Name };
@@ -27,8 +31,13 @@ export type HomeId = Branded<string, "HomeId">;
 export type Dollars = Branded<number, "Dollars">;
 /** An area in square feet. */
 export type SquareFeet = Branded<number, "SquareFeet">;
+/** A distance by road in miles. */
+export type Miles = Branded<number, "Miles">;
 /** A date and time in ISO 8601 form, such as "2026-11-02T00:00:00.000Z". */
 export type IsoDateTime = Branded<string, "IsoDateTime">;
+
+/** The one place of a kind closest to a Home by road; its name is null when the data has none. */
+export type ClosestPlace = { miles: Miles; name: string | null };
 
 /** One property the app shows in results (GLOSSARY.md: Home). A null fact is unknown, never guessed. */
 export type Home = {
@@ -44,6 +53,8 @@ export type Home = {
   squareFeet: SquareFeet | null;
   address: { line: string; city: string; state: string; zip: string };
   location: { lat: number; lng: number };
+  /** The closest Everyday Place of each kind worked out for this search; null when no road leads to any. */
+  nearby?: Partial<Record<PlaceKind, ClosestPlace | null>>;
   /** The Home's first listing photo, once the widget has opened it and found one (ADR 0006); the server sends null. */
   photoUrl: string | null;
   /** Where the card loads a map of the Home's location, or null when maps are off. */

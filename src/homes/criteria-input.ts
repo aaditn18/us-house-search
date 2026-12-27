@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CoveredCity } from "./covered-cities.ts";
 import type { Bounds, Criteria, Priority, Range } from "./criteria.ts";
-import { type Dollars, propertyTypes, type SquareFeet } from "./home.ts";
+import { type Dollars, type Miles, placeKinds, propertyTypes, type SquareFeet } from "./home.ts";
 import { SALE_PRICE_FROM } from "./query-check.ts";
 
 // The trust boundary where a search's Criteria arrive, from ChatGPT (search_homes) or from the Results Panel
@@ -76,6 +76,8 @@ function rangeInput<T extends z.ZodType<number>>(name: string, bound: T, [least,
 export const ROOMS_MOST = 20;
 /** The largest size a search takes, in square feet. */
 export const SQUARE_FEET_MOST = 100_000;
+/** The shortest and longest distance to an Everyday Place a search takes, in miles. */
+export const PLACE_MILES = { least: 0.1, most: 10 } as const;
 /** The most ZIPs a search takes. */
 export const ZIPS_MOST = 10;
 
@@ -129,6 +131,24 @@ export const criteriaInput = z.object({
     )
     .optional()
     .describe("The property types the person accepts; a Home of any of them qualifies. Land only when asked for."),
+  nearby: z
+    .array(
+      z.object({
+        kind: z.enum(placeKinds).describe("gym, grocery (a supermarket), school, or laundry (a laundromat)."),
+        maxMiles: z
+          .number()
+          .min(PLACE_MILES.least)
+          .max(PLACE_MILES.most)
+          .describe("The most miles by road to the closest one: 1 for 'near', 0.5 for 'walking distance'."),
+        priority,
+      }),
+    )
+    .max(placeKinds.length)
+    .refine((places) => new Set(places.map(({ kind }) => kind)).size === places.length, {
+      message: "criteria.nearby takes one entry per kind",
+    })
+    .optional()
+    .describe("Everyday places the person wants close by, one entry per kind, each checked on its own."),
 });
 
 export const uncheckedInput = z
@@ -169,7 +189,7 @@ const once = <V>(items: V[]) => [...new Set(items)];
 
 /** The parsed argument as Criteria: ranges without empty bounds, prices as Dollars, ZIPs and types without repeats. */
 export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInput>): Criteria {
-  const { status, price, zips, beds, baths, squareFeet, propertyTypes } = input;
+  const { status, price, zips, beds, baths, squareFeet, propertyTypes, nearby } = input;
   const zipCodes: Criteria["zips"] = zips && {
     codes: once(zips.codes),
     ...(zips.priority === "nice"
@@ -192,6 +212,7 @@ export function toCriteria(city: CoveredCity, input: z.output<typeof criteriaInp
     ...(bathRange ? { baths: bathRange } : {}),
     ...(sizeRange ? { squareFeet: sizeRange } : {}),
     ...(types ? { propertyTypes: types } : {}),
+    ...(nearby?.length ? { nearby: nearby.map((place) => ({ ...place, maxMiles: place.maxMiles as Miles })) } : {}),
   };
   const priced = rangeOf<Dollars>(price);
   return { city, status, ...facts, ...(priced ? { price: priced } : {}) };
