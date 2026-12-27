@@ -1140,6 +1140,8 @@ test("a Home with listing photos opens on a gallery that steps by button and by 
   expect(shownPhoto().src).toBe(photo(1));
   expect(shownPhoto().alt).toBe("Photo 1 of 3 of 4217 Berkman Dr");
   expect(counter()).toBe("1 / 3");
+  // A screen reader hears the counter change as the photo steps.
+  expect(within(quickLook()).getByText("1 / 3").getAttribute("aria-live")).toBe("polite");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
   expect([shownPhoto().src, counter()]).toEqual([photo(2), "2 / 3"]);
   const gallery = within(quickLook()).getByRole("region", { name: "Photos of 4217 Berkman Dr" });
@@ -1172,19 +1174,20 @@ test("the gallery swipes: a drag to the left shows the next photo, to the right 
   expect(counter()).toBe("1 / 3");
 });
 
-test("the gallery's Map tab shows the Home's map, and its Photos tab the photo it was on", async () => {
+test("the gallery's Map button shows the Home's map, and its Photos button the photo it was on", async () => {
   await openedPanel({ details: withPhotos }, mappedHomes());
   await act(async () => fireEvent.click(openButton("4217 Berkman Dr, Austin, TX 78723")));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next photo" })));
 
-  const tabs = within(quickLook()).getByRole("tablist", { name: "Picture" });
-  await act(async () => fireEvent.click(within(tabs).getByRole("tab", { name: "Map" })));
+  const picture = within(quickLook()).getByRole("group", { name: "Picture" });
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Map" })));
 
   const map = within(quickLook()).getByRole("img", { name: "Map of 4217 Berkman Dr" }) as HTMLImageElement;
   expect(map.src).toBe(mapOf("4217 Berkman Dr"));
   expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
-  expect(within(tabs).getByRole("tab", { name: "Map" }).getAttribute("aria-selected")).toBe("true");
-  await act(async () => fireEvent.click(within(tabs).getByRole("tab", { name: "Photos" })));
+  expect(within(picture).getByRole("button", { name: "Map" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(picture).getByRole("button", { name: "Photos" }).getAttribute("aria-pressed")).toBe("false");
+  await act(async () => fireEvent.click(within(picture).getByRole("button", { name: "Photos" })));
   expect(counter()).toBe("2 / 3");
 });
 
@@ -1206,7 +1209,7 @@ test("with no photos, the Quick Look shows the map, with no gallery and no error
   await act(async () => fireEvent.click(openButton("1907 Cedar Ave, Austin, TX 78723")));
 
   expect(within(quickLook()).getByRole("img", { name: "Map of 1907 Cedar Ave" })).toBeTruthy();
-  expect(within(quickLook()).queryByRole("tablist")).toBeNull();
+  expect(within(quickLook()).queryByRole("group", { name: "Picture" })).toBeNull();
   expect(within(quickLook()).queryByRole("img", { name: /^Photo/ })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -36,7 +36,8 @@ export async function writeWhole(file: string, value: unknown): Promise<void> {
 /** A provider's cap on the app's own requests: at most this many in any window of this many days. */
 export type RequestCap = { requests: number; days: number };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** One day in milliseconds, which every cache's age and every cap's window counts in. */
+export const DAY_MS = 24 * 60 * 60 * 1000;
 // When each request was sent, newest last, so the cap counts the app's own requests.
 const ledgerEntries = z.array(z.iso.datetime());
 

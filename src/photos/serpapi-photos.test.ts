@@ -1,6 +1,6 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { expect, test } from "vitest";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { expect, test, vi } from "vitest";
 import { emptyCacheDir } from "../../tests/rentcast-fixtures.ts";
 import { fakeSerpApi, recorded, testHomes } from "../../tests/serpapi-fixtures.ts";
 import { cacheFile, writeWhole } from "../cache/api-cache.ts";
@@ -147,7 +147,8 @@ test("the spike's six saved answers are served from the cache with no request", 
   const found = await Promise.all(Object.values(testHomes).map((address) => photos.lookUp(address)));
 
   expect(serpApi.requests).toEqual([]);
-  expect(found.map((answer) => ("photos" in answer ? answer.photos.length : answer))).toEqual([5, 14, 24]);
+  // Each Home's photo count as the spike found it, on Zillow's page too.
+  expect(found.map((answer) => ("photos" in answer ? answer.photos.length : answer))).toEqual([70, 5, 14, 35, 4, 24]);
 });
 
 test("the 201st request in 31 days is not sent, the count survives a restart, and the oldest age out", async () => {
@@ -173,6 +174,9 @@ test.each([
   ["an answer with no property", { status: 200, body: { search_parameters: {} } }],
   ["a network error", { unreachable: new TypeError("fetch failed") }],
   ["a rejection that isn't an Error", { unreachable: "aborted" }],
+  ["a timeout", { unreachable: new DOMException("The operation timed out.", "TimeoutError") }],
+  // Only SerpApi's no-results wording means not found: any other error, such as an account's, is a failure.
+  ["an error that isn't no results", { status: 200, body: { error: "Your account has run out of searches." } }],
 ])("after %s the lookup is no photos, and no more requests are sent until a restart", async (_, serve) => {
   const { photos, serpApi, cacheDir } = await photosWith({ serpApi: fakeSerpApi(serve) });
 
@@ -220,4 +224,30 @@ test.each([
 
   expect(photos).toBeNull();
   expect(serpApi.requests).toEqual([]);
+});
+
+test("a timeout is reported as one, so it can be told apart from an outage", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const timedOut = { unreachable: new DOMException("The operation timed out.", "TimeoutError") };
+  const { photos } = await photosWith({ serpApi: fakeSerpApi(timedOut) });
+
+  await photos.lookUp(testHomes.windslow);
+
+  expect(errors.mock.calls.flat().join(" ")).toContain("TimeoutError");
+  errors.mockRestore();
+});
+
+test("a damaged saved answer counts as none, so it is fetched again and replaced", async () => {
+  const cacheDir = await emptyCacheDir();
+  const request = recorded.windslow?.request ?? { method: "GET", url: "" };
+  const file = cacheFile(join(cacheDir, "serpapi"), request);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, "{");
+  const { photos, serpApi } = await photosWith({ cacheDir });
+
+  const found = await photos.lookUp(testHomes.windslow);
+
+  expect(found).toMatchObject({ source: "live" });
+  expect(serpApi.requests).toHaveLength(1);
+  expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ request });
 });

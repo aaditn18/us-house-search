@@ -225,13 +225,13 @@ body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, "Segoe
 .quick-look article p { margin: 0; }
 /* The Quick Look's larger map loads under the shown one, out of sight, until HomePicture swaps it in. */
 .tile img.sharper { opacity: 0; pointer-events: none; }
-.picture-tabs { display: flex; gap: 4px; margin: 0 0 8px; }
-.picture-tabs button {
+.picture-switch { display: flex; gap: 4px; min-width: 0; margin: 0 0 8px; padding: 0; border: 0; }
+.picture-switch button {
   min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
   color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.picture-tabs button[aria-selected="true"] { border-color: var(--accent); background: var(--tint); }
-.picture-tabs button:focus-visible, .gallery:focus-visible, .photo-step:focus-visible {
+.picture-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); }
+.picture-switch button:focus-visible, .gallery:focus-visible, .photo-step:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 /* A horizontal drag is the gallery's swipe, so only vertical scrolling stays with the page. */

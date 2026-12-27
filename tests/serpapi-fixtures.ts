@@ -15,7 +15,7 @@ export const recorded: Record<string, Recorded> = Object.fromEntries(
   ),
 );
 
-// SerpApi's documented answer to a search with no results: a 200 whose JSON holds an `error` and no results.
+// SerpApi's documented answer to a search with no results: a 200 whose JSON holds this `error` and no results.
 const noResults = { error: "Zillow hasn't returned any results for this query." };
 
 type Served = { status: number; body: unknown } | { unreachable: unknown };
@@ -45,7 +45,10 @@ export function fakeSerpApi(serve?: Served) {
 
 /** The address of each test Home as SerpApi was asked for it, which is its Home's address. */
 export const testHomes = {
+  deVerne: { line: "2006 De Verne St", city: "Austin", state: "TX", zip: "78704" },
   windslow: { line: "6301 Windslow Ct", city: "Austin", state: "TX", zip: "78723" },
   westAve: { line: "222 West Ave, Unit 2304", city: "Austin", state: "TX", zip: "78701" },
+  norwegianWood: { line: "11716 Norwegian Wood Dr", city: "Austin", state: "TX", zip: "78758" },
+  duval: { line: "4909 Duval St", city: "Austin", state: "TX", zip: "78751" },
   duvalApt: { line: "3000 Duval St, Apt 303", city: "Austin", state: "TX", zip: "78705" },
 };

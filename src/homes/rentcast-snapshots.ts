@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { cacheFile, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
+import { cacheFile, DAY_MS, type RequestCap, readJson, requestLedger, writeWhole } from "../cache/api-cache.ts";
 import { type CoveredCity, coveredCities } from "./covered-cities.ts";
 
 /** Which RentCast listings endpoint a Snapshot comes from. */
@@ -44,7 +44,6 @@ export type RentCastSettings = {
 
 // RentCast's most per request; a city with more Listings than this is cached as a Sample (ADR 0002).
 const LIMIT = 500;
-const DAY_MS = 24 * 60 * 60 * 1000;
 // A Snapshot is refreshed once it is this old (spec #11).
 const EXPIRES_AFTER_DAYS = 14;
 // RentCast bills past 50 requests a month and has no hard cap, so the app stops itself at 45 in any 31 days: that

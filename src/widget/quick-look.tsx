@@ -189,62 +189,61 @@ function Picture({ home, answer }: { home: Home; answer: OpenHome | null }) {
   const step = (by: number) => setAt((index) => (index + by + photos.length) % photos.length);
   return (
     <div className="picture">
-      <div className="picture-tabs" role="tablist" aria-label="Picture">
+      {/* Two toggle buttons rather than tabs, so each is one Tab stop that Enter or Space presses. */}
+      <fieldset className="picture-switch" aria-label="Picture">
         {(["photos", "map"] as const).map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
+          <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
             {name === "photos" ? "Photos" : "Map"}
           </button>
         ))}
-      </div>
-      <div role="tabpanel" aria-label={tab === "photos" ? "Photos" : "Map"}>
-        {tab === "map" ? (
-          map
-        ) : (
-          // A swipe is read from pointer events, so a touch, a pen or a mouse drag all step.
-          <section
-            className="gallery"
-            aria-roledescription="carousel"
-            aria-label={`Photos of ${line}`}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: the group takes focus so its arrow keys step the photos.
-            tabIndex={0}
-            onKeyDown={(event) => {
-              const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-              if (by === 0) return;
-              event.preventDefault();
-              step(by);
-            }}
-            onPointerDown={(event) => {
-              start.current = event.clientX;
-            }}
-            onPointerUp={(event) => {
-              const moved = start.current === null ? 0 : event.clientX - start.current;
-              start.current = null;
-              if (Math.abs(moved) >= SWIPE_PX) step(moved < 0 ? 1 : -1);
-            }}
-            onPointerCancel={() => {
-              start.current = null;
-            }}
-          >
-            {/* Keyed by photo, so one that failed gives way to the map for itself alone. */}
-            <HomePicture
-              key={photos[at]}
-              home={home}
-              mapUrl={home.mapUrl}
-              photoUrl={photos[at] ?? null}
-              photoAlt={`Photo ${count.format(at + 1)} of ${count.format(photos.length)} of ${line}`}
-            />
-            <button type="button" className="photo-step previous" aria-label="Previous photo" onClick={() => step(-1)}>
-              ‹
-            </button>
-            <button type="button" className="photo-step next" aria-label="Next photo" onClick={() => step(1)}>
-              ›
-            </button>
-            <span className="counter">
-              {count.format(at + 1)} / {count.format(photos.length)}
-            </span>
-          </section>
-        )}
-      </div>
+      </fieldset>
+      {tab === "map" ? (
+        map
+      ) : (
+        // A swipe is read from pointer events, so a touch, a pen or a mouse drag all step.
+        <section
+          className="gallery"
+          aria-roledescription="carousel"
+          aria-label={`Photos of ${line}`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the group takes focus so its arrow keys step the photos.
+          tabIndex={0}
+          onKeyDown={(event) => {
+            const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+            if (by === 0) return;
+            event.preventDefault();
+            step(by);
+          }}
+          onPointerDown={(event) => {
+            start.current = event.clientX;
+          }}
+          onPointerUp={(event) => {
+            const moved = start.current === null ? 0 : event.clientX - start.current;
+            start.current = null;
+            if (Math.abs(moved) >= SWIPE_PX) step(moved < 0 ? 1 : -1);
+          }}
+          onPointerCancel={() => {
+            start.current = null;
+          }}
+        >
+          {/* Keyed by photo, so one that failed gives way to the map for itself alone. */}
+          <HomePicture
+            key={photos[at]}
+            home={home}
+            mapUrl={home.mapUrl}
+            photoUrl={photos[at] ?? null}
+            photoAlt={`Photo ${count.format(at + 1)} of ${count.format(photos.length)} of ${line}`}
+          />
+          <button type="button" className="photo-step previous" aria-label="Previous photo" onClick={() => step(-1)}>
+            ‹
+          </button>
+          <button type="button" className="photo-step next" aria-label="Next photo" onClick={() => step(1)}>
+            ›
+          </button>
+          <span className="counter" aria-live="polite">
+            {count.format(at + 1)} / {count.format(photos.length)}
+          </span>
+        </section>
+      )}
     </div>
   );
 }

@@ -2882,7 +2882,11 @@ test("with photos on, open_home adds the Home's listing photos, looked up once b
 const noImages = { property_results: { images: [] }, schools: [], tax_history: [], price_history: [] };
 
 test.each([
-  ["Zillow doesn't know the address", { status: 200, body: { error: "No results." } }, "notFound"],
+  [
+    "Zillow doesn't know the address",
+    { status: 200, body: { error: "Zillow hasn't returned any results for this query." } },
+    "notFound",
+  ],
   ["the request fails", { status: 500, body: {} }, "failed"],
   ["the answer has no photos", { status: 200, body: noImages }, "none"],
 ])("when %s, open_home answers only RentCast's facts and logs why there are no photos", async (_, served, why) => {
